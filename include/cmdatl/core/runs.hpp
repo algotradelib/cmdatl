@@ -219,7 +219,10 @@ inline std::optional<std::pair<std::string, std::string>> interval_refusal(
   }
   return std::make_pair(
     std::string("bars.interval"),
-    "bars.interval = \"" + interval + "\": a run on this account trades " + runs +
+    "bars.interval = \"" + interval + "\": " +
+      (runs.empty() ?
+          std::string("this account's broker serves no interval a run trades") :
+          "a run on this account trades " + runs) +
       " (a week or a month cannot be told finished while it is read)"
   );
 }
