@@ -8,12 +8,13 @@
 // the account's journal, kept across runs.
 // What an earlier run left owed on the run's symbols, the library's recovery settles from the broker's lists before
 // anything is placed there; owed on another symbol, the run refuses to start.
-// It starts only with no order resting on the account but an earlier run's own (the library's withdraw cancels every
-// working order): `inherited_orders` says which rows the account's journal owns.
+// It starts only with no order resting on the account but an earlier run's own: `inherited_orders` says which rows the
+// account's journal owns, and an order the run did not place would count against its cap and target.
 // The account's holdings of its symbols are its position from the start: every sellable share of them is its to sell.
 // The daily allowance is what the journal leaves today; with none left, a run that inherits owed orders still starts,
 // to settle them, and places nothing.
-// A signal or a closed output withdraws; removing the armed file quiesces.
+// A signal or a closed output withdraws the orders the run can show it placed (the boundary's ownership rule,
+// `order_claims`), and leaves every other resting, named in the reply; removing the armed file quiesces.
 //
 // Generic over its sessions and clock, so the tests drive it with the library's mock client; `main.cpp` builds the
 // broker's sessions from the logins `cmdatl run` hands over on descriptor 3 (`builtin_account.hpp`).
@@ -187,6 +188,26 @@ inline json::array owed_rows(const std::vector<Owed>& owed) {
   return rows;
 }
 
+/**
+ * @brief A working order as the heartbeat and the reply's `left_resting` show it.
+ * @tparam Tag The broker's tag.
+ * @param row The order.
+ * @return Its order id, symbol, side, quantity and, when it has one, price.
+ */
+template <typename Tag>
+json::object working_row(const atl::WorkingOrder<Tag>& row) {
+  json::object order{
+    {"order_id", row.order_.order_id_},
+    {"symbol", row.order_.instrument_.symbol_},
+    {"side", row.order_.side_ == atl::OrderSide::BUY ? "buy" : "sell"},
+    {"quantity", row.order_.quantity_.str()},
+  };
+  if (row.order_.price_) {
+    order["price"] = row.order_.price_->str();
+  }
+  return order;
+}
+
 /** @brief How often the run writes a heartbeat with what it last read. */
 inline constexpr std::chrono::seconds ACCOUNT_HEARTBEAT{60};
 
@@ -334,16 +355,7 @@ public:
     if (answer) {
       json::array rows;
       for (const auto& row : answer.value().orders_) {
-        json::object order{
-          {"order_id", row.order_.order_id_},
-          {"symbol", row.order_.instrument_.symbol_},
-          {"side", row.order_.side_ == atl::OrderSide::BUY ? "buy" : "sell"},
-          {"quantity", row.order_.quantity_.str()},
-        };
-        if (row.order_.price_) {
-          order["price"] = row.order_.price_->str();
-        }
-        rows.push_back(std::move(order));
+        rows.push_back(working_row(row));
       }
       reads_->orders_ = std::make_pair(std::move(rows), now_());
     }
@@ -551,7 +563,8 @@ int run_account(
     const auto start_note = [](const std::string& line) {
       (void)write_line(line + "\n", STDERR_FILENO);
     };
-    // No order resting but an earlier run's own on the run's symbols: the withdraw cancels every order on the account.
+    // No order resting but an earlier run's own on the run's symbols: another's would count against the run's cap and
+    // target, and the run's stop leaves it.
     // The holdings of the run's symbols are its position: every sellable share of them is the run's to sell.
     json::object holdings_at_start;
     {
@@ -582,7 +595,7 @@ int run_account(
           base, Exit::REFUSED, "refused.orders_resting",
           std::to_string(unowned) +
             " order(s) rest on the account that the account's journal does not show an earlier run placing today on "
-            "this run's symbols; a run's withdraw cancels those listed in the account's market"
+            "this run's symbols; a run would count them against its cap and target, and its stop leaves them"
         );
       }
       auto read_held = read_at_start(
@@ -685,6 +698,12 @@ int run_account(
     guarded.set_stopping([&stop]() {
       return stop.intent().has_value();
     });
+    // Only an order the run can show it placed is withdrawn, by the rule the start and `order cancel` use, read from the
+    // journal as it stands at each cancellation's listing. A budgeted run's opening cancels go through it too: the
+    // start refused every order the journal does not own, so each is the run's.
+    guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
+      return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
+    });
     // A stop signal is taken at the edge of the broker call it arrived during, not at the loop's next sleep: an
     // iteration's reads can take many seconds at a broker's pace, and the loop takes a stop latched during an iteration
     // straight after it. Before each call too, so no placement leaves after the signal.
@@ -758,6 +777,9 @@ int run_account(
     wiring.final_step_ = std::chrono::seconds(3);
     wiring.start_note_ = start_note;
     wiring.start_budget_ = &market_waits;
+    wiring.withheld_ = [&guarded](const std::string& order_id) {
+      return guarded.withheld(order_id);
+    };
     const auto on_ready = [&]() {
       guard.check(now());
       json::object start{
@@ -793,13 +815,37 @@ int run_account(
     std::ostringstream diagnostics;
     Traded traded;
     std::string thrown;
+    // The orders another placed that rest at the end, from the finalization's last read; null when it did not read and
+    // classify the list.
+    json::value left_resting = nullptr;
+    // Settled when every listed order is another's: one of the run's own, or one it cannot tell, still rests.
+    const auto none_of_its_own_rests = [&]() {
+      left_resting = nullptr;
+      const auto orders = inner.working_orders();
+      if (!orders) {
+        return false;
+      }
+      const auto& rows = orders.value().orders_;
+      const auto claims =
+        order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
+      if (!claims.verified_) {
+        return false;
+      }
+      json::array others;
+      bool clear = true;
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (claims.rows_[i] == Claim::NOT_OURS) {
+          others.push_back(working_row(rows[i]));
+        } else {
+          clear = false;
+        }
+      }
+      left_resting = std::move(others);
+      return clear;
+    };
     try {
       traded = trade_on_rails(
-        session, market_session, journal, std::move(strategy), wiring, stop, clock, on_ready,
-        [&inner]() {
-          const auto orders = inner.working_orders();
-          return orders && orders.value().orders_.empty();
-        },
+        session, market_session, journal, std::move(strategy), wiring, stop, clock, on_ready, none_of_its_own_rests,
         [] {}, diagnostics
       );
     } catch (const std::exception& error) {
@@ -879,6 +925,7 @@ int run_account(
       {"guard", guard_refused},
       {"pricing", traded.pricing_refused_},
       {"signal", signal_refused},
+      {"not_owned", guarded.not_owned()},
     };
     if (
       thrown.empty() && traded.outcome_ == Outcome::CLEAN &&
@@ -925,13 +972,15 @@ int run_account(
       );
     }
     body["owed_at_end"] = owed;
+    body["left_resting"] = left_resting;
     if (exit != Exit::OK) {
       body["error"] = json::object{{"code", code}, {"message", message}, {"next", ACCOUNT_UNKNOWN_NEXT}};
     }
     body["result"] = exit == Exit::OK ? "ended" : "unknown";
     (void)events.write(
       json::object{
-        {"event", "end"}, {"at", at_text(now())}, {"exit", static_cast<int>(exit)}, {"result", body["result"]}
+        {"event", "end"}, {"at", at_text(now())}, {"exit", static_cast<int>(exit)}, {"result", body["result"]},
+        {"left_resting", left_resting}
       }
     );
     return write_run_reply(body, exit);

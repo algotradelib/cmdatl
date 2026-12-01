@@ -4,7 +4,8 @@
 // the runner requires, then a finalization stage. cmdatl's own code for cmdatl's behaviour, on the library's public
 // API: it takes the run's journal as given (one writer per process), states the buying-power currencies, refuses a
 // program with `on_fill` before recovery, calls back once just before the loop starts, and after the loop reads the
-// broker until the runner has confirmed every order it sent, since a closing pass only sends its cancellations.
+// broker until the runner has confirmed every order it sent, since a closing pass only sends its cancellations; a
+// cancellation its boundary refused because the order is another's does not leave the closing pass incomplete.
 
 #include "../core/runs.hpp"
 #include "../system/process.hpp"
@@ -365,7 +366,42 @@ struct Wiring {
     std::function<std::optional<atl::strategy::MarketSession>()>
   )>
     session_to_boundary_;
+  /**
+   * @brief Whether the boundary's last refusal to cancel an order (by its broker id) was because the order is another's;
+   *   empty where the boundary withdraws every order (the mock run).
+   */
+  std::function<bool(const std::string&)> withheld_;
 };
+
+/**
+ * @brief Whether a closing pass got every instruction out but the cancellations the boundary refused because the
+ *   orders are another's: the pass makes one cancellation per row of the portfolio it read, which is the runner's
+ *   portfolio once the loop has returned, so those refusals are exactly its rows the boundary withheld; they are taken
+ *   off `closing_rejected_` and every other count stands.
+ * @tparam Tag The broker's tag.
+ * @param report The loop's report.
+ * @param working The runner's working orders after the loop.
+ * @param withheld The boundary's answer per order id; empty: nothing is taken off.
+ * @return Whether the closing pass is complete but for those.
+ */
+template <typename Tag>
+bool closing_complete_beside(
+  const atl::runner::LoopReport& report, const std::vector<atl::WorkingOrder<Tag>>& working,
+  const std::function<bool(const std::string&)>& withheld
+) {
+  std::size_t others = 0;
+  for (const auto& row : working) {
+    if (withheld && withheld(row.ref_.primary_)) {
+      ++others;
+    }
+  }
+  if (others == 0 || others > report.closing_rejected_) {
+    return report.closing_complete();
+  }
+  auto counted = report;
+  counted.closing_rejected_ -= others;
+  return counted.closing_complete();
+}
 
 /** @brief How the wiring ended, and the loop's report when the loop ran. */
 struct Traded {
@@ -420,7 +456,8 @@ struct counts_pricing_refusals<
  * @param stop The stop source the loop reads.
  * @param clock The clock, shared by the runner and the loop.
  * @param on_ready Called once, after recovery and reference data, just before the loop.
- * @param nothing_rests Whether the broker's own list shows no working order, read in the finalization stage.
+ * @param nothing_rests Whether the broker's own list shows no working order the run must still see go (on a broker's
+ *   account, none of its own), read in the finalization stage once a round while the runner owes nothing.
  * @param on_closed Called once, right after the session is closed to placements.
  * @param err Where the recovery and the loop's report are printed for the operator.
  * @return How it ended.
@@ -613,7 +650,7 @@ Traded trade_on_rails(
     return traded;
   }
   const bool closing = report.stopped_by_ && atl::runner::stop_intent_closes(*report.stopped_by_);
-  if (closing && !report.closing_complete()) {
+  if (closing && !closing_complete_beside(report, bound.context().portfolio().working_, wiring.withheld_)) {
     traded.outcome_ = Outcome::CLOSING_INCOMPLETE;
     return traded;
   }
@@ -625,14 +662,23 @@ Traded trade_on_rails(
   // order until the history is read. Nothing is placed from here on.
   session.close();
   on_closed();
-  const auto settled = [&]() {
-    return bound.obligations().empty() && nothing_rests() && !bound.local_failure();
+  // The broker's list is read once a round, and only once the runner owes nothing.
+  std::optional<bool> rests_clear;
+  const auto settled_now = [&]() {
+    rests_clear.reset();
+    if (!bound.obligations().empty() || bound.local_failure()) {
+      return false;
+    }
+    rests_clear = nothing_rests();
+    return *rests_clear;
   };
-  while (!settled() && traded.final_rounds_ < wiring.final_rounds_ && !bound.local_failure()) {
+  bool settled = settled_now();
+  while (!settled && traded.final_rounds_ < wiring.final_rounds_ && !bound.local_failure()) {
     ++traded.final_rounds_;
     shared_clock.wait_for(wiring.final_step_);
     (void)source.poll(atl::runner::PollKind::HOLDINGS, bound);
     (void)source.poll(atl::runner::PollKind::WORKING_ORDERS, bound);
+    settled = settled_now();
   }
   err << "finalization: " << traded.final_rounds_ << " round(s), " << bound.obligations().size() << " owed\n";
   if (const auto failure = bound.local_failure()) {
@@ -641,10 +687,12 @@ Traded trade_on_rails(
     err << "LOCAL FAILURE: " << *failure << '\n';
     return traded;
   }
-  if (!settled()) {
+  if (!settled) {
+    // Read once more when the last round did not, so the reply names what rests.
+    const bool clear = rests_clear ? *rests_clear : nothing_rests();
     traded.outcome_ = Outcome::OWED_AT_END;
     traded.detail_ = std::to_string(bound.obligations().size()) + " order(s) owed, " +
-      (nothing_rests() ? "none resting" : "some resting") + " after " + std::to_string(traded.final_rounds_) +
+      (clear ? "none resting" : "some resting") + " after " + std::to_string(traded.final_rounds_) +
       " finalization round(s)";
     return traded;
   }

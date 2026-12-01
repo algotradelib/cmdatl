@@ -571,7 +571,8 @@ inline std::vector<Command> command_list() {
       "lines, its reply last, whatever "
       "the output format. Settings are read as strategy backtest reads them. The operator's file limits every order "
       "the run places, and no setting changes it. Ctrl-C, SIGTERM or SIGHUP withdraws the run: no new orders, its "
-      "resting orders cancelled; under nohup, SIGHUP is ignored. The agent commands do not see a run's mock market."
+      "own resting orders cancelled, others' left; under nohup, SIGHUP is ignored. The agent commands do not see a "
+      "run's mock market."
     )
     .example("cmdatl run dip.toml")
     .example("cmdatl run dip.toml params.lookback=21")
@@ -593,7 +594,8 @@ inline std::vector<Command> command_list() {
     .returns("stopped", "why the run stopped placing: end, signal, not_armed, lock_lost or event_log")
     .returns(
       "refused",
-      "orders refused, by whom: boundary (the operator's limits or the market), guard, pricing; signal, once stopping"
+      "orders refused, by whom: boundary (the operator's limits or the market), guard, pricing; signal, once stopping; "
+      "on a broker account, not_owned: cancellations of orders the run cannot show it placed"
     )
     .returns("from", "the run's first instant, market time")
     .returns("to", "the date of the data's last bar")
@@ -609,6 +611,11 @@ inline std::vector<Command> command_list() {
       "on a broker account, why holdings_at_end is null: the broker's code, else the error's kind; null when read"
     )
     .returns("owed_at_end", "orders the run's journal still waits on")
+    .returns(
+      "left_resting",
+      "on a broker account, orders others placed, left resting: order_id, symbol, side, quantity, price; null when the "
+      "last order list was not read"
+    )
     .exits({Exit::OK, Exit::FAILED, Exit::USAGE, Exit::REFUSED, Exit::UNKNOWN, Exit::PROGRAM, Exit::INTERRUPTED})
     .sends()
     .on_config(runs::run_reply));
