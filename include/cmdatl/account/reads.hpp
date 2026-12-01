@@ -247,6 +247,7 @@ json::array positions_json(Desk& desk, const std::optional<std::string>& only) {
     row["average_price"] = p.average_purchase_price_.str();
     row["last_price"] = p.last_price_.str();
     row["market_value"] = p.market_value_.amount_.str();
+    row["currency"] = p.market_value_.currency_.str();
     rows.push_back(std::move(row));
   }
   return rows;
@@ -426,6 +427,7 @@ json::array orders_json(const Working& working) {
     row["filled"] = o.execution_.filled_quantity_.str();
     row["price"] = o.price_ ? json::value(o.price_->str()) : json::value(nullptr);
     row["status"] = o.status_ == algotradelib::OrderStatus::PARTIAL_FILLED ? "partial" : "pending";
+    row["currency"] = o.currency_.str();
     rows.push_back(std::move(row));
   }
   return rows;

@@ -58,7 +58,7 @@ inline std::vector<Command> command_list() {
     .returns("orders_accepted_now", "whether the preliminary gates of a placement pass now (a place still checks more)")
     .returns("not_accepted", "the gates that fail, in a fixed order; empty exactly when orders_accepted_now")
     .returns("orders_left_today", "placements the operator still allows today; null when the journal is damaged")
-    .returns("positions", "holdings: symbol, quantity, sellable, average_price, last_price, market_value")
+    .returns("positions", "holdings: symbol, quantity, sellable, average_price, last_price, market_value, currency")
     .returns(
       "cash", "the mock market's cash after every fill, before what resting buys reserve; null on a broker's account"
     )
@@ -89,7 +89,7 @@ inline std::vector<Command> command_list() {
     .example("cmdatl account --symbol 005930 --fields positions.quantity")
     .option("symbol", "SYMBOL", "only this instrument's rows")
     .returns("now", "the account's time, KST with its offset")
-    .returns("positions", "holdings: symbol, quantity, sellable, average_price, last_price, market_value")
+    .returns("positions", "holdings: symbol, quantity, sellable, average_price, last_price, market_value, currency")
     .returns(
       "cash", "the mock market's cash after every fill, before what resting buys reserve; null on a broker's account"
     )
@@ -341,7 +341,7 @@ inline std::vector<Command> command_list() {
   add(make_command({"order", "list"}, "Trade", "working orders")
     .example("cmdatl order list")
     .returns("now", "the account's time, KST with its offset")
-    .returns("orders", "working orders: order_id, symbol, side, quantity, filled, price, status")
+    .returns("orders", "working orders: order_id, symbol, side, quantity, filled, price, status, currency")
     .on_broker()
     .on_account(AccountKind::ORDER_LIST));
   add(make_command({"order", "release"}, "Trade", "operator only: settle an unknown order")
