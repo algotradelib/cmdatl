@@ -263,9 +263,11 @@ cmdatl auth login --broker toss # the client id and the client secret; asks Toss
 - Only KRX shares: a symbol whose reference data or quote is in another currency (a US share) is refused by `order plan` and `order place` (`refused.currency`, exit 3, nothing sent), refused at a run's start (`run.reference_unreadable`), and gives no price at the placement boundary.
 - Positions and working orders show their `currency`, so the US shares and orders the account holds from the app appear with `USD` beside the KRX ones in `KRW`.
 - A holding Toss reports as a fraction of a share is refused by the order commands (`refused.fractional_holding`, exit 3): the operator settles the fraction in the app.
-- Orders placed in the app, KRX or US, refuse a run's start while they rest (`refused.orders_resting`); a run stopped with a withdraw cancels every working order on the account, US ones included; a disarmed run with an order resting from the app ends exit 4 after its wait.
+- An order placed in the app that Toss lists, KRX or US, refuses a run's start while it rests (`refused.orders_resting`).
+  Toss's listing leaves out some order types (pre- and post-session closing-price orders) and shows no conditional order, so cmdatl cannot see those: the operator checks the app for pending and conditional orders, and for 주식 모으기 or 자동 주문, before starting a run.
+- A run stopped with a withdraw cancels the KRX orders Toss lists, the app's included, and never an order in another market (refused `other_market`, nothing sent); a US order resting at the end, or any order resting when a disarmed run ends, ends the run exit 4 after its wait.
   Toss's US day market (09:00-16:50 KST) overlaps KRX's hours, so place nothing in the app while a run is up.
-- A domestic order needs the account's 투자자지시 거래소 set to 통합 (SOR) in the app; otherwise Toss refuses it (`422`), and like every Toss refusal but a rate limit that is an unknown outcome: exit 4, the row owed and the symbol held until the operator's `order release`.
+- A domestic order needs the account's 투자자지시 거래소 set to 통합 (SOR) in the app, which the operator confirms before the first order; otherwise Toss refuses it (`422`), and like every Toss refusal but a rate limit that is an unknown outcome: exit 4, the row owed and the symbol held until the operator's `order release`.
 - Bars and quotes are KRX and NXT combined; a day order routed through SOR can rest on NXT and fill until 20:00.
 
 ### A run budget
