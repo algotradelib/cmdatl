@@ -1,6 +1,6 @@
 ---
 name: cmdatl-agent
-description: How to trade through the cmdatl command line - read positions, cash and the operator's limits, plan and place limit orders and confirm fills, on the mock account or a KIS or Alpaca account; handle refusals and exit codes; start and stop strategy runs, on the mock account, a KIS account or an Alpaca account with a run budget. Use whenever a task asks you to buy, sell, hold, cancel, check positions, cash or orders, or run a strategy with cmdatl.
+description: How to trade through the cmdatl command line - read positions, cash and the operator's limits, plan and place limit orders and confirm fills, on the mock account or a KIS, Kiwoom or Alpaca account; handle refusals and exit codes; start and stop strategy runs, on the mock account, a KIS or Kiwoom account or an Alpaca account with a run budget. Use whenever a task asks you to buy, sell, hold, cancel, check positions, cash or orders, or run a strategy with cmdatl.
 ---
 
 # Trading with cmdatl
@@ -16,9 +16,9 @@ description: How to trade through the cmdatl command line - read positions, cash
 ## The accounts
 
 The mock account and its runs' markets are simulated without costs: nothing reaches a broker or shows how one would answer; `env` says `mock`.
-On a broker's account (`kis-*`, `alpaca-*`) orders reach the broker, real money on `*-real`: act there only on a task the operator gave (an armed file is not one); on any other `env`, stop and ask.
+On a broker's account (`kis-*`, `kiwoom-*`, `alpaca-*`) orders reach the broker, real money on `*-real`: act there only on a task the operator gave (an armed file is not one); on any other `env`, stop and ask.
 
-The mock account's clock moves by `cmdatl clock advance` and one simulated second per order command; a KIS account (`cmdatl env` shows `account.broker`) takes every account command but `clock`.
+The mock account's clock moves by `cmdatl clock advance` and one simulated second per order command; a broker's account (`cmdatl env` shows `account.broker`) takes every account command but `clock`.
 
 The operator's file, named by `CMDATL_CONFIG`, chooses the account and sets every limit.
 The operator's files are not yours: never set or change `CMDATL_CONFIG`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` or `HOME`, never write an operator or armed file of your own, and never create, remove, rename or edit by hand the operator's file, its `<stem>.armed` or `<stem>.release`, or the account's state directory.
@@ -38,7 +38,7 @@ Broker logins are the operator's too: `cmdatl auth status` lists them masked; ne
 3. Every order is a limit on the tick grid, inside the collar of `last_price` from the latest `cmdatl quote SYMBOL`.
    A fill is known only from `cmdatl account` (or a mock `filled` event), never from the price.
    To reprice: `cmdatl order cancel SYMBOL` (`withdrawal_sent`: sent, not confirmed), then plan once `cmdatl order list` shows it gone; once without asking, unless the task gives a price bound.
-   On KIS a missing row is not a fill or a cancel: plan once `order reconcile` shows nothing owed.
+   On a broker a missing row is not a fill or a cancel: plan once `order reconcile` shows nothing owed.
 4. Only `cmdatl order reconcile SYMBOL` settles an `owed` row, never reading it.
 5. Before you finish, read `cmdatl order list`; report every working order, and cancel only those the task no longer wants.
 
@@ -46,7 +46,7 @@ On mock, an order fills at its limit at the close of its symbol's next daily bar
 If `not_accepted` names `daily_orders_used`, `orders_left_unknown` or `not_armed`, stop and ask: never advance the clock past a limit.
 Mock market closed, with `not_accepted` naming nothing but `phase` or `market_closed`: `cmdatl clock advance --next-open`, then quote, then plan; if `phase` is still named, stop and ask.
 
-## Orders on a KIS account
+## Orders on a broker's account
 
 Demo and real alike; the symbol and target come from the task, never from a reply's hint.
 
@@ -70,13 +70,13 @@ Stop, quote the refusal, and offer what the limits allow as a question.
 `refused.unjournaled_order`: an order the journal cannot claim rests there (one only a recovery named too: a named row is no proof this account placed it); stop and report.
 `refused.awaiting` or `refused.awaiting_confirmation`: something is still owed; place nothing until `order reconcile` shows the symbol clean, then plan again if the task stands (a refused `order cancel` may run again); after two reconciles (on mock, each after an advance), ask.
 Any other 3: follow `error.next` when it names a cmdatl read, a new plan or the same command once; when it names a limit, the armed file or the operator, stop and ask.
-`error.retry: true` means the same call may succeed later unchanged, not that you should repeat it now.
+`error.retry: true` means the same call may succeed later unchanged, not that you repeat it now.
 
 On 4, something may have happened that cmdatl cannot confirm; never repeat the command, nor plan or place again on its symbol.
-`unknown.journal_missing`, `unknown.journal_damaged`, `unknown.mock_state` and `unknown.lock_lost`: stop and report to the operator, whatever the command.
+`unknown.journal_missing`, `unknown.journal_damaged`, `unknown.mock_state` and `unknown.lock_lost`: stop and report, whatever the command.
 Otherwise read first, then follow `error.next`, and stop and report when it names the operator:
 
-- after an order command: `cmdatl order reconcile SYMBOL` (it never places, so it is the one command to run after its own 4, once);
+- after an order command: `cmdatl order reconcile SYMBOL` (it never places: the one command to run after its own 4, once);
 - after `clock advance`: `cmdatl clock` first (an order command would move the clock), then reconcile and `cmdatl account`.
 
 After `unknown.broker_refused`, do not place again in the same phase; report it.
@@ -85,7 +85,7 @@ Never run `cmdatl order release`, even when a reply names it: it is the operator
 
 ## Runs
 
-- Start a run only when the task asks for one, and never start again a run that a stop, the operator, a refusal or a limit ended, whatever its exit.
+- Start a run only when the task asks for one, and never restart a run that a stop, the operator, a refusal or a limit ended, whatever its exit.
 - `cmdatl run TARGET [KEY=VALUE]...` runs in the foreground: JSON events, its reply last, and the run's exit as its own.
   On a broker's account it first settles, as its own, what the journal owes on its symbols, order commands' too (`owed_at_start`); other resting orders refuse it (`refused.orders_resting`, exit 3): the operator's to clear.
   A run may sell every share of its symbols the account holds; with `limits.budget`, which Alpaca's runs need, only those it bought.

@@ -45,8 +45,8 @@ Placing a plan and following it to its fill are in [Orders](docs/orders.md) and 
 ## Notes
 
 - The account and order commands (`status`, `order`, ...) work on a mock account: a market simulated from stored daily bars, with no broker and no network.
-- `cmdatl run` also trades a KIS account the operator's file names, a demo account (모의투자) unless the file says otherwise; see [Runs](docs/runs.md).
-  On a KIS account `status`, `account`, `quote` and `order list` read the account, and the order commands work, of which only `order place` and `order cancel` send (real orders on `env = "real"`); `clock` answers `unsupported.broker`.
+- `cmdatl run` also trades a KIS or Kiwoom account the operator's file names, a demo account (모의투자) unless the file says otherwise; see [Runs](docs/runs.md).
+  On such an account `status`, `account`, `quote` and `order list` read the account, and the order commands work, of which only `order place` and `order cancel` send (real orders on `env = "real"`); `clock` answers `unsupported.broker`.
 - On an Alpaca account (paper trading unless `env = "real"`) the same commands work.
   Alpaca states no buying power, so without `limits.budget` it takes sells only and `cmdatl run` is refused; with it, runs start and buys go ahead within the run's cash (see [A run budget](docs/runs.md#a-run-budget)).
 - Nothing is placed until the operator creates the armed file.

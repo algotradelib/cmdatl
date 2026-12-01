@@ -579,7 +579,7 @@ TEST_CASE("the agent guide's order rules each on its own account") {
 #if !defined(_WIN32)
 TEST_CASE("the agent guide's KIS procedure runs as written on a broker's account") {
   const auto agent = skill("agent");
-  const auto at = agent.find("## Orders on a KIS account");
+  const auto at = agent.find("## Orders on a broker's account");
   REQUIRE(at != std::string::npos);
   const auto section = agent.substr(at, agent.find("\n## ", at + 1) - at);
   // The procedure's command lines, in its numbered steps' order: a changed procedure changes this case too.
