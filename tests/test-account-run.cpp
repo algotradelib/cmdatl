@@ -1274,6 +1274,21 @@ TEST_CASE("a run on a KIS account reads its own login, and on demo the real one 
   CHECK(!cmdatl::runs::read_run_logins(*real.config_, kis, &store, documents));
   CHECK(store.asked_ == std::vector<std::string>{"kis/real"});
   CHECK(documents[1].empty());
+  // Toss has no demo: an operator file that does not write env = "real" is refused before any login is read.
+  text = kis_config();
+  text.replace(text.find("\"kis\""), 5, "\"toss\"");
+  fixture.write_config(text);
+  const auto toss = cmdatl::load_operator_config();
+  REQUIRE(toss.state_ == cmdatl::ConfigSnapshot::State::OK);
+  store.asked_.clear();
+  refused = cmdatl::runs::read_run_logins(*toss.config_, cmdatl::auth::lookup_broker("toss", ""), &store, documents);
+  REQUIRE(refused);
+  CHECK(refused->body_.at("error").as_object().at("code").as_string() == "config.invalid");
+  CHECK(
+    std::string(refused->body_.at("error").as_object().at("message").as_string())
+      .find("toss has no demo environment: ") == 0
+  );
+  CHECK(store.asked_.empty());
 }
 
 TEST_CASE("a run on a broker folder's account reads its own login, bound to the folder, never a data vendor's") {
@@ -1882,7 +1897,7 @@ TEST_CASE("a run's last holdings read is read again after a rate refusal, a sign
   const auto note = [&notes](const std::string& line) {
     notes.push_back(line);
   };
-  const std::vector<std::string> symbols{"005930"};
+  const std::vector<atl::InstrumentId> symbols{cmdatl::kr("005930")};
   // The signal that stopped the run is still noted: the waits run all the same.
   cmdatl::interruption = 1;
   client->fail_next(atl::mock::Call::HOLDINGS, rate_refusal());

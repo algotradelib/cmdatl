@@ -133,16 +133,16 @@ struct EndHoldings {
  * @tparam Clock The clock: `wait_for(duration)`.
  * @tparam Note A callable taking a line, for the operator.
  * @param session The session.
- * @param symbols The run's symbols.
+ * @param ids The run's instruments.
  * @param clock The clock waited on.
  * @param note Told before each wait.
  * @return The holdings, or why they are not known.
  */
 template <typename Session, typename Clock, typename Note>
-EndHoldings holdings_at_end(Session& session, const std::vector<std::string>& symbols, Clock& clock, Note&& note) {
+EndHoldings holdings_at_end(Session& session, const std::vector<atl::InstrumentId>& ids, Clock& clock, Note&& note) {
   EndHoldings out;
-  for (const auto& symbol : symbols) {
-    out.held_[symbol] = nullptr;
+  for (const auto& id : ids) {
+    out.held_[id.symbol_] = nullptr;
   }
   StartBudget budget;
   budget.token_waited_ = true;
@@ -158,14 +158,12 @@ EndHoldings holdings_at_end(Session& session, const std::vector<std::string>& sy
     out.error_ = code.empty() ? json::value(replay::category_word(held.error().category_)) : json::value(code);
     return out;
   }
-  for (const auto& symbol : symbols) {
-    out.held_[symbol] = "0";
+  auto net = net_holdings<typename Session::BrokerTag>(held.value().positions_, ids);
+  if (!net) {
+    out.error_ = "overflow";
+    return out;
   }
-  for (const auto& position : held.value().positions_) {
-    if (out.held_.contains(position.instrument_.symbol_)) {
-      out.held_[position.instrument_.symbol_] = position.quantity_.str();
-    }
-  }
+  out.held_ = std::move(*net);
   return out;
 }
 
@@ -255,16 +253,16 @@ public:
   /**
    * @brief Wraps a session.
    * @param inner The session; borrowed.
-   * @param symbols The run's symbols, the holdings recorded.
+   * @param ids The run's instruments, the holdings recorded.
    * @param now The clock.
    * @param reads Where the answers are recorded; borrowed.
    * @param on_call Called before and after each broker call (the run takes a stop signal there); may be empty.
    */
   RecordingSession(
-    Inner& inner, std::vector<std::string> symbols, std::function<std::chrono::system_clock::time_point()> now,
+    Inner& inner, std::vector<atl::InstrumentId> ids, std::function<std::chrono::system_clock::time_point()> now,
     LastReads& reads, std::function<void()> on_call = {}
   )
-  : inner_(&inner), symbols_(std::move(symbols)), now_(std::move(now)), reads_(&reads), on_call_(std::move(on_call)) {}
+  : inner_(&inner), ids_(std::move(ids)), now_(std::move(now)), reads_(&reads), on_call_(std::move(on_call)) {}
 
   /** @brief Forwarded. */
   void close() noexcept {
@@ -312,16 +310,9 @@ public:
       return inner_->holdings();
     });
     if (answer) {
-      json::object held;
-      for (const auto& symbol : symbols_) {
-        held[symbol] = "0";
+      if (auto held = net_holdings<BrokerTag>(answer.value().positions_, ids_)) {
+        reads_->holdings_ = std::make_pair(std::move(*held), now_());
       }
-      for (const auto& position : answer.value().positions_) {
-        if (held.contains(position.instrument_.symbol_)) {
-          held[position.instrument_.symbol_] = position.quantity_.str();
-        }
-      }
-      reads_->holdings_ = std::make_pair(std::move(held), now_());
     }
     return answer;
   }
@@ -391,7 +382,7 @@ private:
   }
 
   Inner* inner_;
-  std::vector<std::string> symbols_;
+  std::vector<atl::InstrumentId> ids_;
   std::function<std::chrono::system_clock::time_point()> now_;
   LastReads* reads_;
   std::function<void()> on_call_;
@@ -704,7 +695,7 @@ int run_account(
     };
     LastReads reads;
     reads.currency_ = trading_market.currency_;
-    RecordingSession<GuardedSession<Inner, Market>> session(guarded, run.symbols_, now, reads, take_signal);
+    RecordingSession<GuardedSession<Inner, Market>> session(guarded, run.ids_, now, reads, take_signal);
     // The market-data reads (bars, quotes) go through their own session, which is asked for no account read.
     LastReads market_reads;
     RecordingSession<Market> market_session(market, {}, now, market_reads, take_signal);
@@ -921,7 +912,7 @@ int run_account(
     body["stopped"] = guard.stopped_.empty() ? json::value(nullptr) : json::value(guard.stopped_);
     body["ended_at"] = at_text(now());
     // The broker's own figures for the run's symbols, read once more.
-    auto holdings = holdings_at_end(inner, run.symbols_, clock, start_note);
+    auto holdings = holdings_at_end(inner, run.ids_, clock, start_note);
     body["holdings_at_end"] = std::move(holdings.held_);
     body["holdings_at_end_error"] = std::move(holdings.error_);
     json::array owed;

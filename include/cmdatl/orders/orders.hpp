@@ -55,6 +55,7 @@ inline const std::vector<std::string> ORDER_ERRORS{
   "refused.daily_order_limit",
   "refused.order_value",
   "refused.no_buying_power",
+  "refused.fractional_holding",
 };
 
 /**
@@ -330,25 +331,22 @@ inline Reply from_once(const sending::OnceResult& result, json::object body) {
 }
 
 /**
- * @brief The holding of a symbol, from the session's holdings.
+ * @brief The holding of an instrument, from the session's holdings: every row of it summed, rows of the same symbol in
+ *   another market left out.
  * @tparam Desk The desk.
  * @param desk The desk.
- * @param symbol The symbol.
- * @return The quantity (0 when none), or nothing when holdings could not be read.
+ * @param instrument The instrument.
+ * @return The quantity (0 when none), or nothing when holdings could not be read or do not sum.
  */
 template <typename Desk>
-std::optional<algotradelib::Decimal64> held_of(Desk& desk, const std::string& symbol) {
+std::optional<algotradelib::Decimal64> held_of(Desk& desk, const algotradelib::InstrumentId& instrument) {
   const auto holdings = desk.session().holdings();
   if (!holdings) {
     return std::nullopt;
   }
-  algotradelib::Decimal64 held(0, 0);
-  for (const auto& position : holdings.value().positions_) {
-    if (position.instrument_.symbol_ == symbol) {
-      held = position.quantity_;
-    }
-  }
-  return held;
+  algotradelib::strategy::Portfolio<typename Desk::Session::BrokerTag> portfolio;
+  portfolio.positions_ = holdings.value().positions_;
+  return portfolio.net_quantity_of(instrument);
 }
 
 /**
@@ -570,9 +568,16 @@ Precheck precheck(
       return {"refused.not_armed", "the operator's armed file does not exist: " + config.armed_path()};
     }
   }
-  held = held_of(account.desk(), symbol);
+  held = held_of(account.desk(), instrument_of(account.market(), symbol));
   if (!held) {
     return {"refused.holdings_unread", "the holdings could not be read"};
+  }
+  held = atl::decimal_normalized(*held);
+  if (held->scale() != 0) {
+    return {
+      "refused.fractional_holding",
+      "the account holds " + held->str() + " of " + symbol + "; cmdatl's orders take whole shares"
+    };
   }
   const auto change = std::llabs(wanted - std::stoll(held->str()));
   if (change == 0) {
@@ -668,8 +673,8 @@ Reply plan_reply(const Invocation& invocation, BasicAccount<Desk>& account, Outp
     plan.target_ = target;
     plan.limit_ = limit;
     plan.snapshot_ = snapshot_of(
-      account.desk().session(), account.config().scope(), symbol, target, limit, journal_size(account),
-      account.market().currency_
+      account.desk().session(), account.config().scope(), instrument_of(account.market(), symbol), target, limit,
+      journal_size(account), account.market().currency_
     );
     const auto issued = account.desk().live_now();
     plan.sim_ = nanos(issued);
@@ -753,8 +758,8 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
     );
   }
   const auto snapshot = snapshot_of(
-    account.desk().session(), account.config().scope(), plan->symbol_, plan->target_, plan->limit_,
-    journal_size(account), account.market().currency_
+    account.desk().session(), account.config().scope(), instrument_of(account.market(), plan->symbol_), plan->target_,
+    plan->limit_, journal_size(account), account.market().currency_
   );
   // Its age on the live clock, after the snapshot's reads and just before it is used: it bounds admission, not the
   // broker's receipt.
@@ -940,7 +945,7 @@ Reply reconcile_reply(const Invocation& invocation, BasicAccount<Desk>& account,
       json::object row;
       row["symbol"] = symbol;
       ReconcileRow state;
-      const auto held = held_of(account.desk(), symbol);
+      const auto held = held_of(account.desk(), instrument_of(account.market(), symbol));
       if (!held) {
         state = {"holdings_unread", Exit::REFUSED, "refused.holdings_unread"};
         row["detail"] = "the holdings could not be read";

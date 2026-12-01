@@ -116,13 +116,14 @@ struct Plan {
 };
 
 /**
- * @brief The text a plan's snapshot hashes: the account's scope, the request as typed, the holding of the symbol,
- *   each working order on the symbol as `order_id:filled`, the cash of the buying power (`none` where the broker states
- *   none) and the journal's size; a read that fails is written `?`, so a failure differs from every successful read.
+ * @brief The text a plan's snapshot hashes: the account's scope, the request as typed, the holding of the instrument
+ *   (every row of it summed), each working order on the instrument as `order_id:filled`, the cash of the buying power
+ *   (`none` where the broker states none) and the journal's size; a read that fails is written `?`, so a failure
+ *   differs from every successful read.
  * @tparam Session The session.
  * @param session The session.
  * @param scope The journal's scope.
- * @param symbol The symbol.
+ * @param instrument The instrument; its symbol is the one typed.
  * @param target The target, as typed.
  * @param limit The limit, as typed.
  * @param journal_size The journal's size in bytes, or nothing when it could not be read.
@@ -131,24 +132,24 @@ struct Plan {
  */
 template <typename Session>
 std::string snapshot_text(
-  Session& session, const std::string& scope, const std::string& symbol, const std::string& target,
+  Session& session, const std::string& scope, const algotradelib::InstrumentId& instrument, const std::string& target,
   const std::string& limit, std::optional<std::int64_t> journal_size, const algotradelib::Currency& currency
 ) {
-  std::string text = scope + "|" + symbol + "|" + target + "|" + limit;
+  std::string text = scope + "|" + instrument.symbol_ + "|" + target + "|" + limit;
   if (auto holdings = session.holdings()) {
-    algotradelib::Decimal64 held(0, 0);
+    std::optional<algotradelib::Decimal64> held(algotradelib::Decimal64(0, 0));
     for (const auto& position : holdings.value().positions_) {
-      if (position.instrument_.symbol_ == symbol) {
-        held = position.quantity_;
+      if (held && position.instrument_ == instrument) {
+        held = algotradelib::decimal_add(*held, position.quantity_);
       }
     }
-    text += "|held=" + held.str();
+    text += held ? "|held=" + held->str() : std::string("|held=?");
   } else {
     text += "|held=?";
   }
   if (auto working = session.working_orders()) {
     for (const auto& w : working.value().orders_) {
-      if (w.order_.instrument_.symbol_ == symbol) {
+      if (w.order_.instrument_ == instrument) {
         text += "|" + w.order_.order_id_ + ":" + w.order_.execution_.filled_quantity_.str();
       }
     }
@@ -173,7 +174,7 @@ std::string snapshot_text(
  * @tparam Session The session.
  * @param session The session.
  * @param scope The journal's scope.
- * @param symbol The symbol.
+ * @param instrument The instrument.
  * @param target The target, as typed.
  * @param limit The limit, as typed.
  * @param journal_size The journal's size in bytes, or nothing when it could not be read.
@@ -182,10 +183,10 @@ std::string snapshot_text(
  */
 template <typename Session>
 std::string snapshot_of(
-  Session& session, const std::string& scope, const std::string& symbol, const std::string& target,
+  Session& session, const std::string& scope, const algotradelib::InstrumentId& instrument, const std::string& target,
   const std::string& limit, std::optional<std::int64_t> journal_size, const algotradelib::Currency& currency
 ) {
-  return hex_digits(fnv1a(snapshot_text(session, scope, symbol, target, limit, journal_size, currency)), 16);
+  return hex_digits(fnv1a(snapshot_text(session, scope, instrument, target, limit, journal_size, currency)), 16);
 }
 
 /**
