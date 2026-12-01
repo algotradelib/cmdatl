@@ -29,6 +29,9 @@ namespace cmdatl {
  * broker number came from an acknowledgement (`ACCEPTED`) also written on `today`; every line of that placement names
  * that number or none, no other placement's line names it, and the row carries that number with the same instrument,
  * side and quantity, the same limit price when the row shows one, and an order date of `today` when the row shows one.
+ * A row whose date the broker did not state (`ordered_date_assumed_`, a Kiwoom working order) is dated `today` only by
+ * exactly one row of `dated` with its number, a stated date of `today` and the same instrument, side, quantity and price;
+ * a row with that number that disagrees, or none, leaves it unowned (its number may be another day's order's).
  * Day orders expire at the close, so a placement sent on an earlier day owns no working row, even when its
  * acknowledgement was written today (a process suspended between the broker's answer and its line); one whose send day
  * the journal does not show owns none; a placement whose acknowledgement was lost (no number in the journal, or one
@@ -41,12 +44,14 @@ namespace cmdatl {
  * @param market The account's market, whose day `today` is.
  * @param today The account's date (`market_day`), as days from 1970-01-01.
  * @param rows The working orders.
+ * @param dated Today's order history (`dated_orders`), the evidence for a row whose date was assumed; may be empty.
  * @return For each row, the journal id of the placement that owns it, or empty when none does.
  */
 template <typename Tag>
 std::vector<std::string> inherited_orders(
   const atl::runner::JournalReplay& replay, const std::vector<Owed>& owed, const std::vector<atl::InstrumentId>& ids,
-  const AccountMarket& market, std::int64_t today, const std::vector<atl::WorkingOrder<Tag>>& rows
+  const AccountMarket& market, std::int64_t today, const std::vector<atl::WorkingOrder<Tag>>& rows,
+  const std::vector<atl::OrderSnapshot>& dated = {}
 ) {
   const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
     return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
@@ -121,7 +126,24 @@ std::vector<std::string> inherited_orders(
     }
     const auto& line = *found->second.acknowledged_;
     const bool price_agrees = !order.price_ || (line.price_ && same(*order.price_, *line.price_));
-    const bool date_agrees = !order.ordered_at_ || (!order.ordered_date_assumed_ && on_today(*order.ordered_at_));
+    const auto corroborated = [&]() {
+      std::size_t matches = 0;
+      for (const auto& row : dated) {
+        if (row.order_id_ != order.order_id_) {
+          continue;
+        }
+        const bool agrees = !row.ordered_date_assumed_ && row.ordered_at_ && on_today(*row.ordered_at_) &&
+          row.instrument_ == order.instrument_ && row.side_ == order.side_ && same(row.quantity_, order.quantity_) &&
+          (!order.price_ || (row.price_ && same(*row.price_, *order.price_)));
+        if (!agrees) {
+          return false;
+        }
+        ++matches;
+      }
+      return matches == 1;
+    };
+    const bool date_agrees =
+      !order.ordered_at_ || (order.ordered_date_assumed_ ? corroborated() : on_today(*order.ordered_at_));
     if (
       !(order.instrument_ == line.instrument_) || order.side_ != line.side_ || !same(order.quantity_, line.quantity_) ||
       !price_agrees || !date_agrees
@@ -132,6 +154,45 @@ std::vector<std::string> inherited_orders(
     owners[at] = line.id_;
   }
   return owners;
+}
+
+/**
+ * @brief Today's order history on the symbols of the working rows whose date the broker did not state, the evidence
+ *   `inherited_orders` needs for them; nothing is read when no row's date was assumed (KIS, Toss).
+ *
+ * One page per symbol: a page that says more follow, or a failed read, adds nothing, so such a row stays unowned.
+ * @tparam Session The account's session.
+ * @tparam Tag The broker's tag.
+ * @param session The session.
+ * @param rows The working orders.
+ * @param date The account's date.
+ * @return The history's rows.
+ */
+template <typename Session, typename Tag>
+std::vector<atl::OrderSnapshot> dated_orders(
+  Session& session, const std::vector<atl::WorkingOrder<Tag>>& rows, const atl::Date& date
+) {
+  std::vector<std::string> symbols;
+  for (const auto& row : rows) {
+    const auto& symbol = row.order_.instrument_.symbol_;
+    if (row.order_.ordered_date_assumed_ && std::find(symbols.begin(), symbols.end(), symbol) == symbols.end()) {
+      symbols.push_back(symbol);
+    }
+  }
+  std::vector<atl::OrderSnapshot> out;
+  for (const auto& symbol : symbols) {
+    atl::OrderHistoryQuery query;
+    query.from_ = date;
+    query.to_ = date;
+    query.symbol_ = symbol;
+    auto page = session.order_history(query);
+    if (page && !page.value().next_cursor_) {
+      for (auto& order : page.value().orders_) {
+        out.push_back(std::move(order));
+      }
+    }
+  }
+  return out;
 }
 
 } // namespace cmdatl

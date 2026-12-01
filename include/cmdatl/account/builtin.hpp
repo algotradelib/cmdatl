@@ -16,6 +16,7 @@
 #include "../brokers/stores.hpp"
 #include "../core/builtins.hpp"
 #include "./account.hpp"
+#include "./market.hpp"
 #include "./operator.hpp"
 
 #include <algotradelib/broker>
@@ -117,6 +118,7 @@ std::optional<std::string> read_builtin_logins(
   }
   // One tape for every read, set on each config: bars never come from another book than the quotes.
   brokers::set_tape(trading);
+  brokers::set_holdings_scope(trading);
   if constexpr (facts.real_market_data_on_demo_) {
     if (!demo) {
       return std::nullopt;
@@ -200,7 +202,8 @@ AccountCheck confirm_account(Session& session, const std::string& number) {
  * @brief A built-in account's two sessions: the account's, and where the facts say so on demo the real login's with
  *   `no_account()`, for market data; every client paced at one request a second, on the shared token store and calendar cache.
  *
- * Constructing them sends nothing.
+ * For a broker that publishes no trading calendar the market-data session is `TradedToday` over it, which states today
+ * open once the operator file's first symbols have traded today. Constructing them sends nothing.
  * @tparam Client The broker's blocking client.
  */
 template <typename Client>
@@ -210,15 +213,20 @@ public:
   using Session = algotradelib::BlockingSession<Client>;
   /** @brief The broker's config. */
   using Config = typename algotradelib::BrokerTraits<Client>::Config;
+  /** @brief The session market data is read from: the broker's, or `TradedToday` over it without a calendar. */
+  using MarketSession =
+    std::conditional_t<algotradelib::BrokerCaps<Client>::has_calendar, Session, TradedToday<Session>>;
 
   /**
    * @brief Builds the sessions.
    * @param trading The account's config.
    * @param account The account.
    * @param market The real login's config on demo, or nothing (the account's session reads the market data).
+   * @param config The operator's file: the account's market and symbols.
    */
   BuiltinSessions(
-    Config trading, typename algotradelib::BrokerTraits<Client>::Account account, std::optional<Config> market
+    Config trading, typename algotradelib::BrokerTraits<Client>::Account account, std::optional<Config> market,
+    const OperatorConfig& config
   )
   : tls_(broker_tls()), stores_(run_client_stores()) {
     trading_.emplace(paced_client<Client>(*tls_, std::move(trading), stores_), std::move(account));
@@ -232,6 +240,11 @@ public:
     } else {
       static_cast<void>(market);
     }
+    if constexpr (!algotradelib::BrokerCaps<Client>::has_calendar) {
+      traded_.emplace(market_ ? *market_ : *trading_, account_market(config), config.limits_.symbols_);
+    } else {
+      static_cast<void>(config);
+    }
   }
 
   BuiltinSessions(const BuiltinSessions&) = delete;
@@ -243,8 +256,12 @@ public:
   }
 
   /** @brief The session market data is read from: the real login's on demo, else the account's. */
-  Session& market() {
-    return market_ ? *market_ : *trading_;
+  MarketSession& market() {
+    if constexpr (algotradelib::BrokerCaps<Client>::has_calendar) {
+      return market_ ? *market_ : *trading_;
+    } else {
+      return *traded_;
+    }
   }
 
 private:
@@ -252,6 +269,7 @@ private:
   algotradelib::network::ClientStores stores_;
   std::optional<Session> trading_;
   std::optional<Session> market_;
+  std::optional<TradedToday<Session>> traded_;
 };
 
 } // namespace cmdatl

@@ -342,7 +342,10 @@ Bound<Session> bind(
   const std::function<std::chrono::system_clock::time_point()>& now
 ) {
   atl::runner::JournalingExecutor<atl::live::SessionExecutor<Session>, atl::runner::FileJournal, DecisionClock>
-    executor(atl::live::SessionExecutor<Session>(session, atl::Venue::UNSPECIFIED), journal, DecisionClock{now});
+    executor(
+      atl::live::SessionExecutor<Session>(session, brokers::order_route_of<typename Session::Traits>()), journal,
+      DecisionClock{now}
+    );
   executor.set_id_prefix(std::to_string(nanos(std::chrono::system_clock::now())));
   return Bound<Session>(NoStrategy{}, limits, atl::live::default_series_capacity, std::move(executor));
 }
@@ -790,7 +793,8 @@ OnceResult once(
         claims.push_back(std::move(row));
       }
       const auto owners = inherited_orders<typename Session::BrokerTag>(
-        journal.replay(), claims, {request.instrument_}, config.market_, market_day(config.market_, at), working_rows
+        journal.replay(), claims, {request.instrument_}, config.market_, market_day(config.market_, at), working_rows,
+        dated_orders(session, working_rows, config.market_.window_.local_date(at))
       );
       for (std::size_t k = 0; k < owners.size(); ++k) {
         if (owners[k].empty()) {

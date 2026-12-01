@@ -19,6 +19,7 @@
 // broker's sessions from the logins `cmdatl run` hands over on descriptor 3 (`builtin_account.hpp`).
 
 #include "../account/account.hpp"
+#include "../account/capabilities.hpp"
 #include "../account/market.hpp"
 #include "../account/operator.hpp"
 #include "../account/owned_orders.hpp"
@@ -577,7 +578,8 @@ int run_account(
         );
       }
       const auto owners = inherited_orders<typename Inner::BrokerTag>(
-        replay, at_start.owed_, run.ids_, trading_market, today, orders.value().orders_
+        replay, at_start.owed_, run.ids_, trading_market, today, orders.value().orders_,
+        dated_orders(inner, orders.value().orders_, trading_market.window_.local_date(now()))
       );
       const auto unowned = static_cast<std::size_t>(std::count(owners.begin(), owners.end(), std::string()));
       if (unowned > 0) {
@@ -635,8 +637,9 @@ int run_account(
           )
         );
       }
+      // A session that proves today from the day's trades (`TradedToday`) does not cover it before the first one.
       const auto local = trading_market.window_.local_date(now());
-      if (!calendar.value().is_trading_day(local)) {
+      if (!ProvesTradingDay<Market>::value && !calendar.value().is_trading_day(local)) {
         return run_error(
           base, Exit::FAILED, "run.reference_unreadable", "the trading calendar does not cover today",
           "nothing was sent; start the run again"
@@ -728,7 +731,10 @@ int run_account(
       }
     }
     wiring.schedule_.tick_ = std::chrono::seconds(10);
-    wiring.schedule_.calendar_ = std::chrono::hours(6);
+    // A day proven from its trades is read every minute until it is (no request after); a broker's calendar, six-hourly.
+    wiring.schedule_.calendar_ = ProvesTradingDay<Market>::value ?
+      std::chrono::nanoseconds(std::chrono::seconds(60)) :
+      std::chrono::nanoseconds(std::chrono::hours(6));
     wiring.schedule_.bars_ = std::chrono::seconds(60);
     wiring.schedule_.holdings_ = std::chrono::seconds(10);
     wiring.schedule_.working_orders_ = std::chrono::seconds(10);
@@ -739,6 +745,7 @@ int run_account(
     wiring.bar_count_ = static_cast<int>(std::max<std::size_t>(run.warmup_, 1) + 1);
     wiring.maximum_portfolio_age_ = std::chrono::seconds(config.limits_.portfolio_age_);
     wiring.window_ = trading_market.window_;
+    wiring.default_route_ = brokers::order_route_of<typename Inner::Traits>();
     wiring.country_ = trading_market.country_;
     wiring.currency_ = trading_market.currency_;
     wiring.closing_wait_ = std::chrono::seconds(30);
@@ -761,6 +768,7 @@ int run_account(
         {"orders_left_today", left},
         {"owed_at_start", owed_rows(at_start.owed_)},
         {"warmup_bars", run.warmup_},
+        {"assumed", account_assumptions<Inner>()},
         {"pid", static_cast<std::int64_t>(::getpid())},
       };
       json::array listed;

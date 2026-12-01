@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../brokers/derive.hpp"
+
 #include <algotradelib/broker>
 
 #include <boost/json.hpp>
@@ -23,6 +25,25 @@ boost::json::object account_capabilities(bool clock) {
     {"trigger_price", Caps::has_trigger_price},
     {"clock", clock},
   };
+}
+
+/**
+ * @brief What cmdatl assumes about an account where its broker does not say: `trading_day_from_bars` where the broker
+ *   publishes no calendar (today trades once the operator file's first symbols have traded today, `TradedToday`), and
+ *   `holdings_valuation_only` where cmdatl states the holdings read's scope (`brokers::set_holdings_scope`).
+ * @tparam Session The account's trading session.
+ * @return The words; empty for a broker that states both.
+ */
+template <typename Session>
+boost::json::array account_assumptions() {
+  boost::json::array out;
+  if constexpr (!Session::Caps::has_calendar) {
+    out.emplace_back("trading_day_from_bars");
+  }
+  if constexpr (brokers::HasHoldingsScope<typename Session::Traits::Config>::value) {
+    out.emplace_back("holdings_valuation_only");
+  }
+  return out;
 }
 
 } // namespace cmdatl

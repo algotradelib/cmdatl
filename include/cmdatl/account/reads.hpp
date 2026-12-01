@@ -504,6 +504,7 @@ Reply status_reply(const Invocation& invocation, BasicAccount<Desk>& account, De
     body["data_end"] = nullptr;
   }
   body["capabilities"] = account_capabilities<typename Desk::Session::Caps>(Desk::simulated);
+  body["assumed"] = account_assumptions<typename Desk::Session>();
   body["state_dir"] = account.dir();
   return read_reply(account, std::move(body));
 }

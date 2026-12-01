@@ -110,7 +110,9 @@ public:
    */
   template <typename Program>
   int start(AccountRun& run, const OperatorConfig& effective, Program&& strategy) {
-    BuiltinSessions<Client> sessions(std::move(trading_config_), std::move(account_), std::move(market_config_));
+    BuiltinSessions<Client> sessions(
+      std::move(trading_config_), std::move(account_), std::move(market_config_), effective
+    );
     const auto check = confirm_account(sessions.trading(), effective.number_);
     if (!check.confirmed_) {
       return check.mismatch_ ?

@@ -94,7 +94,7 @@ inline const std::vector<ErrorSpec>& error_catalog() {
       "the broker folder's client does not state what a run needs; nothing was sent: trade it another way"},
     {"unsupported.broker", Exit::FAILED, false,
       "the clock commands work on the mock account only; on a built-in broker's account the reads and the order "
-      "commands work (only the operator can run order release), and cmdatl run trades a KIS account"},
+      "commands work (only the operator can run order release), and so does cmdatl run"},
     {"account.unreadable", Exit::FAILED, true,
       "the broker did not answer a holdings, buying-power or order-list read; nothing was sent: run the command again"},
     {"state.unavailable", Exit::FAILED, false,

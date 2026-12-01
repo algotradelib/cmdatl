@@ -108,14 +108,18 @@ add_executable(driver-no-data-facts ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-no-data-facts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts)
 target_compile_definitions(driver-no-data-facts PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
-# A KIS account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes (checked by a
-# test); it is never run here (it would call the broker).
-add_executable(driver-kis ${PROJECT_SOURCE_DIR}/driver/main.cpp)
-target_include_directories(driver-kis PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/kis
-)
-target_compile_definitions(driver-kis PRIVATE TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="kis")
-target_link_libraries(driver-kis PRIVATE cmdatl_core)
+# A KIS or Kiwoom account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes (checked
+# by a test); it is never run here (it would call the broker).
+foreach(broker IN ITEMS kis kiwoom)
+  add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
+  target_include_directories(driver-${broker} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
+  )
+  target_compile_definitions(driver-${broker} PRIVATE
+    TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}"
+  )
+  target_link_libraries(driver-${broker} PRIVATE cmdatl_core)
+endforeach()
 # An Alpaca account's driver, as a run's build compiles it: run by a test only up to its refusal (Alpaca states no
 # buying power, so no run starts without limits.budget), which comes before any login is read or the broker called.
 add_executable(driver-alpaca ${PROJECT_SOURCE_DIR}/driver/main.cpp)

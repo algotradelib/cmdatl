@@ -43,6 +43,8 @@ struct LoginField {
  * by count cannot page are `count_fetch_refused_` (KIS's `1m`, whose request never leaves its day).
  * `market_` is the market of its bars and its account (`kr` or `us`, `MARKETS`); `feed_` the feed a run's start line
  * names (`KRX`, or empty); `demo_bars_`: a backtest's fetch reads the demo login, not the real one.
+ * `order_route_`: the venue cmdatl names on an order it places, for a broker that requires one (`KRX`), or empty where
+ * the broker routes an unnamed order itself or takes no venue.
  */
 struct Facts {
   std::string_view name_;
@@ -63,6 +65,7 @@ struct Facts {
   std::string_view market_;
   std::string_view feed_;
   bool demo_bars_{false};
+  std::string_view order_route_;
 };
 
 /**
@@ -91,9 +94,9 @@ inline constexpr std::array<Facts, 4> FACTS{{
       {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", false}}},
     4, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_DEMO", "KIS_CANO", "KIS_ACNT_PRDT_CD"}}, 5, "kis-krx", "1m", "kr", "KRX",
     false},
-  {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", false, false, false,
+  {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
     "", {{{"appkey", "App key: ", false, "", false}, {"secretkey", "Secret key: ", true, "", false}}}, 2,
-    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false},
+    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false, "KRX"},
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", false, false, false,
     "", {{{"client_id", "Client id: ", false, "", false}, {"client_secret", "Client secret: ", true, "", false}}}, 2,
     {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false},

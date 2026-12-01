@@ -4,6 +4,7 @@
 // broker folders, `us` for Alpaca. Every account path takes its instruments, the calendar's country, the currency, the
 // account's day and the phase from here, never from a KRX constant.
 
+#include "../brokers/derive.hpp"
 #include "../core/builtins.hpp"
 #include "../core/time.hpp"
 #include "./operator.hpp"
@@ -12,9 +13,15 @@
 #include <algotradelib/strategy>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace cmdatl {
 
@@ -112,6 +119,153 @@ algotradelib::strategy::MarketPhase market_phase(
     return market.window_.phase(at, trading);
   }
 }
+
+/**
+ * @brief A market-data session for a broker that publishes no trading calendar (Kiwoom), stating one of its own: today,
+ *   open, once one of the account's first symbols has a daily bar dated today with volume, and no day before that.
+ *
+ * So the phase is the market's window on a day the broker's own trades show, and `UNKNOWN` (every placement refused)
+ * before the day's first trade, on a holiday and at a weekend; it never assumes a day trades. A proof is kept for the
+ * rest of the day, so later answers make no request; until then each answer reads up to `PROBES` daily bars, and a
+ * failed read proves nothing. Every other call is forwarded.
+ * @tparam Session The broker's session.
+ */
+template <typename Session>
+class TradedToday {
+public:
+  /** @brief The broker's capabilities, with a calendar of one day and no session hours. */
+  struct Caps : Session::Caps {
+    /** @brief This session answers a calendar. */
+    static constexpr bool has_calendar = true;
+    /** @brief Of one day only. */
+    static constexpr bool has_calendar_range = false;
+    /** @brief With no session hours: the market's window phases it. */
+    static constexpr bool has_calendar_sessions = false;
+  };
+  /** @brief The broker's tag. */
+  using BrokerTag = typename Session::BrokerTag;
+  /** @brief The broker's traits. */
+  using Traits = typename Session::Traits;
+  /** @brief An order reference. */
+  using Ref = typename Session::Ref;
+  /** @brief How many of the account's symbols are read, in order, for the proof. */
+  static constexpr std::size_t PROBES = 3;
+
+  /** @brief The broker, as its messages name it. */
+  static constexpr std::string_view broker_name() {
+    return Session::broker_name();
+  }
+
+  /**
+   * @brief Borrows the session.
+   * @param session The broker's session; it must outlive this.
+   * @param market The account's market: the calendar's country, the instruments and the local date.
+   * @param symbols The operator file's `limits.symbols`; the first `PROBES` are read.
+   * @param now The clock.
+   */
+  TradedToday(
+    Session& session, AccountMarket market, std::vector<std::string> symbols,
+    std::function<Clock::time_point()> now =
+      [] {
+        return Clock::now();
+      }
+  )
+  : session_(&session), market_(std::move(market)), symbols_(std::move(symbols)), now_(std::move(now)) {}
+
+  /**
+   * @brief Today, open, once proven; else a calendar of no day.
+   * @param country The market; another than the account's is refused, nothing sent.
+   * @param from Ignored: the answer is always today's.
+   * @return The calendar, or the refusal.
+   */
+  algotradelib::Result<algotradelib::TradingCalendar> calendar(
+    algotradelib::Country country, std::optional<algotradelib::Date> from = std::nullopt
+  ) {
+    namespace atl = algotradelib;
+    static_cast<void>(from);
+    if (country != market_.country_) {
+      atl::BrokerError error;
+      error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
+      error.reached_broker_ = false;
+      error.broker_code_ = "calendar_unsupported";
+      error.message_ = "the account's trading day is known for its own market only";
+      return atl::Result<atl::TradingCalendar>(std::move(error));
+    }
+    const auto at = now_();
+    const auto today = market_.window_.local_date(at);
+    if (!proven_ || !(*proven_ == today)) {
+      proven_.reset();
+      for (std::size_t i = 0; i < symbols_.size() && i < PROBES && !proven_; ++i) {
+        atl::BarQuery query;
+        query.instrument_ = instrument_of(market_, symbols_[i]);
+        query.interval_ = atl::BarInterval::ONE_DAY;
+        query.count_ = 1;
+        const auto series = session_->bars(std::move(query));
+        if (series && traded_on(series.value(), today)) {
+          proven_ = today;
+        }
+      }
+    }
+    atl::TradingCalendar calendar;
+    calendar.country_ = country;
+    calendar.received_at_ = at;
+    if (proven_) {
+      atl::TradingDay day;
+      day.date_ = today;
+      day.open_ = true;
+      calendar.days_.push_back(day);
+    }
+    return atl::Result<atl::TradingCalendar>(std::move(calendar));
+  }
+
+  /** @brief Forwarded. @param instrument The instrument. @return The answer. */
+  auto quote(algotradelib::InstrumentId instrument) {
+    return session_->quote(std::move(instrument));
+  }
+  /** @brief Forwarded: the instrument's reference data. @param subject The instrument. @return The answer. */
+  auto instrument(algotradelib::InstrumentId subject) {
+    return session_->instrument(std::move(subject));
+  }
+  /** @brief Forwarded. @param instrument The instrument. @return The answer. */
+  auto price_limits(algotradelib::InstrumentId instrument) {
+    return session_->price_limits(std::move(instrument));
+  }
+  /** @brief Forwarded. @param query The query. @return The answer. */
+  auto bars(algotradelib::BarQuery query) {
+    return session_->bars(std::move(query));
+  }
+
+private:
+  /**
+   * @brief Whether a daily series' newest bar is dated today, at the market's offset, with volume.
+   * @param series The series.
+   * @param today The market's date.
+   * @return Whether it is.
+   */
+  bool traded_on(const algotradelib::BarSeries& series, const algotradelib::Date& today) const {
+    namespace atl = algotradelib;
+    if (series.bars_.empty() || !atl::decimal_less(atl::Decimal64(0, 0), series.bars_.back().volume_)) {
+      return false;
+    }
+    // A bar stamped at its end belongs to the instant before.
+    const auto stamp = series.stamp_ == atl::BarStamp::OPEN ?
+      series.bars_.back().timestamp_ :
+      series.bars_.back().timestamp_ - std::chrono::system_clock::duration(1);
+    return market_.window_.local_date(stamp) == today;
+  }
+
+  Session* session_;
+  AccountMarket market_;
+  std::vector<std::string> symbols_;
+  std::function<Clock::time_point()> now_;
+  std::optional<algotradelib::Date> proven_;
+};
+
+/** @brief Whether a market-data session states its trading day itself (`TradedToday`), so a run reads it often. */
+template <typename Market>
+struct ProvesTradingDay : std::false_type {};
+template <typename Session>
+struct ProvesTradingDay<TradedToday<Session>> : std::true_type {};
 
 /**
  * @brief The operator file's run budget as the library's limits: `run_budget_` in the account's currency and

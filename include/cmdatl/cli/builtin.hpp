@@ -57,7 +57,7 @@ public:
     if (const auto mismatch = read_builtin_logins<Client>(config, documents, trading, account, market, effective)) {
       return error_reply(Exit::FAILED, "auth.account_mismatch", *mismatch, ACCOUNT_MISMATCH_NEXT);
     }
-    sessions_.emplace(std::move(trading), std::move(account), std::move(market));
+    sessions_.emplace(std::move(trading), std::move(account), std::move(market), effective);
     const auto check = confirm_account(sessions_->trading(), effective.number_);
     if (!check.confirmed_) {
       return check.mismatch_ ?
@@ -73,7 +73,7 @@ public:
   }
 
   /** @brief The market-data session. */
-  typename BuiltinSessions<Client>::Session& market() {
+  typename BuiltinSessions<Client>::MarketSession& market() {
     return sessions_->market();
   }
 

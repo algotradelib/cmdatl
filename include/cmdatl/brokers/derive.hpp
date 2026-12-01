@@ -25,20 +25,61 @@ namespace brokers {
 inline constexpr std::array<std::string_view, 8> INTERVAL_WORDS{"1m", "5m", "15m", "30m", "1h", "1d", "1w", "1mo"};
 
 /**
+ * @brief A venue by its name (`algotradelib::venue_name`).
+ * @param name The name, such as `KRX`.
+ * @return The venue; `UNSPECIFIED` for an empty or unknown name.
+ */
+constexpr algotradelib::Venue venue_named(std::string_view name) {
+  for (const auto venue : algotradelib::all_venues) {
+    if (!name.empty() && algotradelib::venue_name(venue) == name) {
+      return venue;
+    }
+  }
+  return algotradelib::Venue::UNSPECIFIED;
+}
+
+/**
  * @brief The row of `builtin::FACTS` for a client, found at compile time; a client without one does not compile.
  * @tparam Client A blocking client.
  * @return The row.
  */
 template <typename Client>
 constexpr const builtin::Facts& facts_of() {
-  constexpr const builtin::Facts* row = builtin::find(algotradelib::BrokerTraits<Client>::name);
+  using Traits = algotradelib::BrokerTraits<Client>;
+  constexpr auto unnamed = algotradelib::Venue::UNSPECIFIED;
+  constexpr const builtin::Facts* row = builtin::find(Traits::name);
   static_assert(row != nullptr, "the client has no row in cmdatl's builtin::FACTS (core/builtins.hpp)");
   // A fixed window phases only KRX: any other market's phase comes from the broker's stated session hours.
   static_assert(
     row->market_ == "kr" || algotradelib::BrokerCaps<Client>::has_calendar_sessions,
     "a builtin::FACTS row outside the kr market needs a client that states its session hours (has_calendar_sessions)"
   );
+  // cmdatl names no venue where the broker sends an unnamed order where it sends a named one (KIS: KRX; Toss: nowhere
+  // in particular); a broker that needs one named gets the row's, which it must route to.
+  constexpr auto route = venue_named(row->order_route_);
+  static_assert(row->order_route_.empty() || route != unnamed, "a builtin::FACTS row names an unknown order_route_");
+  static_assert(
+    route == unnamed ?
+      Traits::effective_route(unnamed) == Traits::effective_route(algotradelib::Venue::KRX) :
+      Traits::effective_route(route) == route,
+    "a builtin::FACTS row's order_route_ does not match where its client sends an order"
+  );
   return *row;
+}
+
+/**
+ * @brief The venue cmdatl names on an order: the built-in row's `order_route_` for a session's traits (checked against
+ *   the client in `facts_of`), `UNSPECIFIED` for the mock, a broker folder's client, or a row that names none.
+ * @tparam Traits The session's traits.
+ * @return The venue.
+ */
+template <typename Traits>
+constexpr algotradelib::Venue order_route_of() {
+  if constexpr (builtin::find(Traits::name) != nullptr) {
+    return venue_named(builtin::find(Traits::name)->order_route_);
+  } else {
+    return algotradelib::Venue::UNSPECIFIED;
+  }
 }
 
 /**
@@ -65,6 +106,18 @@ template <typename Config>
 struct HasTokenIdentity<Config, std::void_t<decltype(std::declval<const Config&>().token_identity())>>
 : std::true_type {};
 
+/** @brief C++17 detection of a config's holdings settings (`holdings_venue_` and both scopes: Kiwoom). */
+template <typename Config, typename = void>
+struct HasHoldingsScope : std::false_type {};
+template <typename Config>
+struct HasHoldingsScope<
+  Config,
+  std::void_t<
+    decltype(std::declval<Config&>().holdings_venue_), decltype(std::declval<Config&>().holdings_position_scope_),
+    decltype(std::declval<Config&>().holdings_sellable_scope_)
+  >
+> : std::true_type {};
+
 /**
  * @brief Whether a config is a demo login's.
  * @param config The config.
@@ -89,6 +142,24 @@ template <typename Config>
 void set_tape(Config& config) {
   if constexpr (HasTape<Config>::value) {
     config.market_tape_ = decltype(config.market_tape_)::KRX;
+  } else {
+    static_cast<void>(config);
+  }
+}
+
+/**
+ * @brief States, where a config has the settings, what its holdings read covers, which the broker does not document
+ *   (Kiwoom): the KRX request, whose rows list every position and only take their price from the venue, and whose
+ *   tradable quantity covers the whole holding. An assertion, not a measurement: one KRX-bought demo share showed the
+ *   same rows on KRX and NXT (2026-10-06), and the operator checks the real account before its first order.
+ * @param config The config.
+ */
+template <typename Config>
+void set_holdings_scope(Config& config) {
+  if constexpr (HasHoldingsScope<Config>::value) {
+    config.holdings_venue_ = algotradelib::Venue::KRX;
+    config.holdings_position_scope_ = decltype(config.holdings_position_scope_)::VALUATION_ONLY;
+    config.holdings_sellable_scope_ = decltype(config.holdings_sellable_scope_)::WHOLE_HOLDING;
   } else {
     static_cast<void>(config);
   }

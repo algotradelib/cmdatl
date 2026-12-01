@@ -77,6 +77,9 @@ inline std::vector<Command> command_list() {
     .returns("quotes", "each allowed symbol, as quote's rows")
     .returns("data_end", "the last session's close in the mock data; null on a broker's account")
     .returns("capabilities", "what the account's broker offers")
+    .returns(
+      "assumed", "what cmdatl assumes where the broker does not say: trading_day_from_bars, holdings_valuation_only"
+    )
     .returns("state_dir", "the account's state directory")
     .on_broker()
     .on_account(AccountKind::STATUS));
@@ -175,7 +178,7 @@ inline std::vector<Command> command_list() {
     .returns("broker", "the broker")
     .returns("environment", "demo or real")
     .returns("key", "the key, masked")
-    .returns("account", "the account number, masked, for a broker whose login has one (KIS, Alpaca)")
+    .returns("account", "the account number, masked, for a broker whose login has one")
     .returns("adapter", "a broker folder's login: the folder it is bound to, canonical (no field of the login is shown)")
     .returns("store", "keychain")
     .returns("checked", "false: the broker has not seen the login")
@@ -205,7 +208,7 @@ inline std::vector<Command> command_list() {
     .returns("store", "keychain, or null where cmdatl has no credential store")
     .returns(
       "logins",
-      "one per stored login: broker, environment, key (masked), account (masked, KIS and Alpaca), store, checked, and "
+      "one per stored login: broker, environment, key (masked), account (masked, where the login has one), store, checked, and "
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"
     )
@@ -562,8 +565,8 @@ inline std::vector<Command> command_list() {
   add(make_command({"run"}, "Run", "run a strategy on its own mock market or a broker's account, in the foreground")
     .describe(
       "Builds the program's driver (CMake and a C++17 compiler are needed; builds are cached) and becomes it: the run "
-      "trades a mock market made from the settings' data or, when the operator's file names a broker account (KIS, "
-      "Alpaca with limits.budget, or a broker folder's), that account in real time, and prints its events as JSON "
+      "trades a mock market made from the settings' data or, when the operator's file names a broker account (a "
+      "built-in broker's, Alpaca's with limits.budget, or a broker folder's), that account in real time, and prints its events as JSON "
       "lines, its reply last, whatever "
       "the output format. Settings are read as strategy backtest reads them. The operator's file limits every order "
       "the run places, and no setting changes it. Ctrl-C, SIGTERM or SIGHUP withdraws the run: no new orders, its "
