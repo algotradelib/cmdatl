@@ -93,16 +93,16 @@ inline constexpr std::array<Facts, 4> FACTS{{
       {"account_number", "Account number (8 digits): ", false, "", true},
       {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", false}}},
     4, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_DEMO", "KIS_CANO", "KIS_ACNT_PRDT_CD"}}, 5, "kis-krx", "1m", "kr", "KRX",
-    false},
+    false, ""},
   {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
     "", {{{"appkey", "App key: ", false, "", false}, {"secretkey", "Secret key: ", true, "", false}}}, 2,
     {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false, "KRX"},
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", false, false, false,
     "", {{{"client_id", "Client id: ", false, "", false}, {"client_secret", "Client secret: ", true, "", false}}}, 2,
-    {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false},
+    {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false, ""},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, false, "",
     {{{"key_id", "API key ID: ", false, "", false}, {"secret_key", "Secret key: ", true, "", false}}}, 2,
-    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true},
+    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true, ""},
 }};
 
 /**
