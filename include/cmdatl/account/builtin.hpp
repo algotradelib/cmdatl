@@ -138,6 +138,28 @@ std::optional<std::string> read_builtin_logins(
   return std::nullopt;
 }
 
+/**
+ * @brief Refuses an operator file that permits a phase outside the window's open on a broker that publishes no
+ *   calendar: its day is proven only from the open (`TradedToday`), and it takes orders while the exchange is shut.
+ * @tparam Client The broker's blocking client.
+ * @param config The operator's file.
+ * @return The refusal's message, or nothing.
+ */
+template <typename Client>
+std::optional<std::string> calendarless_phases(const OperatorConfig& config) {
+  if constexpr (!algotradelib::BrokerCaps<Client>::has_calendar) {
+    for (const auto& phase : config.limits_.phases_) {
+      if (phase != "open") {
+        return std::string(brokers::facts_of<Client>().short_) + " publishes no trading calendar and takes orders " +
+          "while the exchange is shut, so limits.phases may list only open on its account, not " + phase;
+      }
+    }
+  } else {
+    static_cast<void>(config);
+  }
+  return std::nullopt;
+}
+
 /** @brief What `confirm_account` found. */
 struct AccountCheck {
   /** @brief The broker lists the operator file's account (or the broker lists none, and the login carries it). */

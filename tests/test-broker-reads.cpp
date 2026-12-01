@@ -1817,11 +1817,18 @@ TEST_CASE("without a broker's calendar a day opens only once its own bars show a
   fixture.paper_.arm();
   UndatedStandIn setup;
   const auto plan = std::vector<std::string>{"order", "plan", "005930", "--target", "1", "--limit", "78000"};
+  // Before the window opens, a trade today (an off-hours session) proves nothing, and nothing is read.
+  setup.times_ = {kst("2024-03-26T08:40")};
+  setup.bars_->traded_ = "2024-03-26";
+  auto ran = run_on(setup, {"status"});
+  INFO(ran.out_);
+  CHECK(reply_of(ran.out_).at("phase").as_string() == "unknown");
+  CHECK(setup.bars_->reads_ == 0);
   // A holiday (the newest bar is the day before) and the morning before the first trade read the same: unknown.
   setup.market_->advance_to(kst("2024-03-26T10:00"));
   setup.times_ = {kst("2024-03-26T10:00")};
   setup.bars_->traded_ = "2024-03-25";
-  auto ran = run_on(setup, {"status"});
+  ran = run_on(setup, {"status"});
   INFO(ran.out_);
   CHECK(reply_of(ran.out_).at("phase").as_string() == "unknown");
   ran = run_on(setup, plan);
@@ -1840,12 +1847,23 @@ TEST_CASE("without a broker's calendar a day opens only once its own bars show a
   CHECK(ran.exit_ == 0);
   CHECK(setup.trading().places_ == 1);
   CHECK(setup.bars_->reads_ == reads);
-  // At the window's close the proven day is post_close: refused, nothing more forwarded.
-  setup.times_ = {kst("2024-03-26T15:30")};
+  // A plan made before the window's close and placed after it: refused, nothing more forwarded.
+  const auto before_close = kst("2024-03-26T15:29") + std::chrono::seconds(50);
+  setup.market_->advance_to(before_close);
+  setup.times_ = {before_close};
   ran = run_on(setup, {"order", "plan", "000660", "--target", "1", "--limit", "180000"});
   INFO(ran.out_);
-  CHECK(code_of(ran.out_) == "refused.phase");
+  REQUIRE(ran.exit_ == 0);
+  setup.times_ = {kst("2024-03-26T15:30") + std::chrono::seconds(5)};
+  ran = run_on(setup, {"order", "place", std::string(reply_of(ran.out_).at("plan_id").as_string())});
+  INFO(ran.out_);
+  CHECK(ran.exit_ == 3);
   CHECK(setup.trading().places_ == 1);
+  // After midnight yesterday's proof is gone, and yesterday's bar proves nothing.
+  setup.times_ = {kst("2024-03-27T09:30")};
+  ran = run_on(setup, {"status"});
+  INFO(ran.out_);
+  CHECK(reply_of(ran.out_).at("phase").as_string() == "unknown");
 }
 
 TEST_CASE("on a broker's account an order command beside a run is busy and both count the journal's placements") {

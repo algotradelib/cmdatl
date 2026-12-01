@@ -38,6 +38,9 @@ public:
    * @return The refusal, or nothing.
    */
   std::optional<Reply> identify(const OperatorConfig& config, OperatorConfig& effective) {
+    if (const auto phases = calendarless_phases<Client>(config)) {
+      return error_reply(Exit::FAILED, "config.invalid", *phases, "the operator writes phases = [\"open\"]");
+    }
     std::unique_ptr<auth::CredentialStore> system;
     if (store_ == nullptr) {
       system = auth::open_store(auth::interaction_allowed(0));

@@ -893,6 +893,11 @@ TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from
     json::array{"trading_day_from_bars", "holdings_valuation_only"}
   );
   CHECK(cmdatl::account_assumptions<atl::BlockingSession<atl::kis::KisBlockingClient>>().empty());
+  // Its day is proven only from the open, and Kiwoom takes orders while KRX is shut: only open may be permitted.
+  auto wider = config;
+  wider.limits_.phases_ = {"open", "post_close"};
+  KiwoomBroker phased;
+  CHECK(phased.identify(json::object{}, wider, {demo}, effective, market_data));
   // A login stored before cmdatl learned the account is refused with the login to run again.
   KiwoomBroker unnamed;
   CHECK(unnamed.identify(

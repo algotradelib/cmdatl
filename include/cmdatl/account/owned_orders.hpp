@@ -126,7 +126,11 @@ std::vector<std::string> inherited_orders(
     }
     const auto& line = *found->second.acknowledged_;
     const bool price_agrees = !order.price_ || (line.price_ && same(*order.price_, *line.price_));
+    // The listed row and its one dated history row both state the acknowledged limit, and the history dates it today.
     const auto corroborated = [&]() {
+      const auto at_limit = [&line, &same](const std::optional<atl::Decimal64>& price) {
+        return line.price_ && price && same(*price, *line.price_);
+      };
       std::size_t matches = 0;
       for (const auto& row : dated) {
         if (row.order_id_ != order.order_id_) {
@@ -134,16 +138,16 @@ std::vector<std::string> inherited_orders(
         }
         const bool agrees = !row.ordered_date_assumed_ && row.ordered_at_ && on_today(*row.ordered_at_) &&
           row.instrument_ == order.instrument_ && row.side_ == order.side_ && same(row.quantity_, order.quantity_) &&
-          (!order.price_ || (row.price_ && same(*row.price_, *order.price_)));
+          at_limit(row.price_);
         if (!agrees) {
           return false;
         }
         ++matches;
       }
-      return matches == 1;
+      return matches == 1 && at_limit(order.price_);
     };
     const bool date_agrees =
-      !order.ordered_at_ || (order.ordered_date_assumed_ ? corroborated() : on_today(*order.ordered_at_));
+      order.ordered_date_assumed_ ? corroborated() : !order.ordered_at_ || on_today(*order.ordered_at_);
     if (
       !(order.instrument_ == line.instrument_) || order.side_ != line.side_ || !same(order.quantity_, line.quantity_) ||
       !price_agrees || !date_agrees

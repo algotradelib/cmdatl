@@ -79,6 +79,9 @@ public:
     const json::object& base, const OperatorConfig& config, const std::vector<std::string>& documents,
     OperatorConfig& effective, std::string& market_data
   ) {
+    if (const auto phases = calendarless_phases<Client>(config)) {
+      return run_error(base, Exit::FAILED, "config.invalid", *phases, "the operator writes phases = [\"open\"]");
+    }
     const bool demo = config.env_ == "demo";
     if (documents[0].empty() || (REAL_MARKET_DATA && demo && documents[1].empty())) {
       return run_error(

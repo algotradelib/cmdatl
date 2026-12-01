@@ -125,7 +125,8 @@ algotradelib::strategy::MarketPhase market_phase(
  *   open, once one of the account's first symbols has a daily bar dated today with volume, and no day before that.
  *
  * So the phase is the market's window on a day the broker's own trades show, and `UNKNOWN` (every placement refused)
- * before the day's first trade, on a holiday and at a weekend; it never assumes a day trades. A proof is kept for the
+ * before the window opens or the day's first trade, on a holiday and at a weekend; it never assumes a day trades, and
+ * a trade before the open (an off-hours session) proves nothing, so `PRE_OPEN` is never reached. A proof is kept for the
  * rest of the day, so later answers make no request; until then each answer reads up to `PROBES` daily bars, and a
  * failed read proves nothing. Every other call is forwarded.
  * @tparam Session The broker's session.
@@ -184,6 +185,9 @@ public:
     }
     const auto at = calendar.received_at_;
     const auto today = market_.window_.local_date(at);
+    if (at < market_.window_.opens_at(at)) {
+      return atl::Result<atl::TradingCalendar>(std::move(calendar));
+    }
     if (!proven_ || !(*proven_ == today)) {
       proven_.reset();
       for (std::size_t i = 0; i < symbols_.size() && i < PROBES && !proven_; ++i) {

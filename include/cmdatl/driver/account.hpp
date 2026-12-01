@@ -495,7 +495,9 @@ int run_account(
     const auto journal_path = run.account_dir_ + "/journal.jsonl";
     const auto scope = config.scope();
     const auto trading_market = account_market(config);
-    const auto today = market_day(trading_market, now());
+    // One instant dates the journal's day and the history read for the start's ownership check.
+    const auto started = now();
+    const auto today = market_day(trading_market, started);
     const auto replay = atl::runner::read_journal_file(journal_path);
     JournalView at_start;
     std::int64_t left = config.limits_.daily_orders_;
@@ -579,7 +581,7 @@ int run_account(
       }
       const auto owners = inherited_orders<typename Inner::BrokerTag>(
         replay, at_start.owed_, run.ids_, trading_market, today, orders.value().orders_,
-        dated_orders(inner, orders.value().orders_, trading_market.window_.local_date(now()))
+        dated_orders(inner, orders.value().orders_, trading_market.window_.local_date(started))
       );
       const auto unowned = static_cast<std::size_t>(std::count(owners.begin(), owners.end(), std::string()));
       if (unowned > 0) {

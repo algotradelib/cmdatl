@@ -1241,6 +1241,22 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
   auto assumed = history("7");
   assumed.ordered_date_assumed_ = true;
   CHECK(dated({assumed}) == std::vector<std::string>{""});
+  // A row with no time but an assumed date still needs the history; a listed or dated limit must be the acknowledged one.
+  auto timeless = other;
+  timeless.order_.ordered_at_.reset();
+  CHECK(
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {timeless}) ==
+    std::vector<std::string>{""}
+  );
+  auto unpriced = other;
+  unpriced.order_.price_.reset();
+  CHECK(
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {unpriced}, {history("7")}) ==
+    std::vector<std::string>{""}
+  );
+  auto repriced = history("7");
+  repriced.price_ = atl::Decimal64(RESTS + 100, 0);
+  CHECK(dated({repriced}) == std::vector<std::string>{""});
   auto mismatched = history("7");
   mismatched.quantity_ = atl::Decimal64(3, 0);
   CHECK(dated({mismatched, history("7")}) == std::vector<std::string>{""});
