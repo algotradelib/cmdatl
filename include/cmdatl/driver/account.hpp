@@ -192,7 +192,7 @@ inline json::array owed_rows(const std::vector<Owed>& owed) {
  * @brief A working order as the heartbeat and the reply's `left_resting` show it.
  * @tparam Tag The broker's tag.
  * @param row The order.
- * @return Its order id, symbol, side, quantity and, when it has one, price.
+ * @return Its order id, symbol, side, quantity, currency and, when it has one, price.
  */
 template <typename Tag>
 json::object working_row(const atl::WorkingOrder<Tag>& row) {
@@ -201,6 +201,7 @@ json::object working_row(const atl::WorkingOrder<Tag>& row) {
     {"symbol", row.order_.instrument_.symbol_},
     {"side", row.order_.side_ == atl::OrderSide::BUY ? "buy" : "sell"},
     {"quantity", row.order_.quantity_.str()},
+    {"currency", row.order_.currency_.str()},
   };
   if (row.order_.price_) {
     order["price"] = row.order_.price_->str();

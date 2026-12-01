@@ -613,8 +613,8 @@ inline std::vector<Command> command_list() {
     .returns("owed_at_end", "orders the run's journal still waits on")
     .returns(
       "left_resting",
-      "on a broker account, orders others placed, left resting: order_id, symbol, side, quantity, price; null when the "
-      "last order list was not read or not told apart"
+      "on a broker account, orders others placed, left resting: order_id, symbol, side, quantity, price, currency; null "
+      "when the last order list was not read or not told apart"
     )
     .exits({Exit::OK, Exit::FAILED, Exit::USAGE, Exit::REFUSED, Exit::UNKNOWN, Exit::PROGRAM, Exit::INTERRUPTED})
     .sends()

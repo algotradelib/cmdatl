@@ -885,6 +885,7 @@ TEST_CASE("an account run withdraws only its own order at a signal and names the
   std::vector<std::string> named;
   for (const auto& row : left) {
     CHECK(row.at("price").as_string() == "60000");
+    CHECK(row.at("currency").as_string() == "KRW");
     named.emplace_back(row.at("symbol").as_string());
   }
   std::sort(named.begin(), named.end());

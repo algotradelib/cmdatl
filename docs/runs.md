@@ -118,7 +118,7 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
   ```
 - Every 60 seconds it writes a `heartbeat` with the holdings of its symbols, the cash and the working orders as the run last read them, each with its `read_at` (a failed read leaves the old time showing), and the phase computed now from the calendar.
 - Ctrl-C, SIGTERM, SIGHUP or a closed output withdraw, as above, but only the orders the run can show it placed: the journal shows each sent and the broker acknowledged it today, with the same number, symbol, side, quantity and price, or the broker accepted it from this run today (listed, it must be the same order).
-  An order placed elsewhere while the run was up (the broker's app, another program) stays resting: the reply's and the `end` event's `left_resting` name it (`order_id`, `symbol`, `side`, `quantity`, `price`; `null` when the last order list was not read or could not be told apart), `not_owned` in `refused` counts the cancellations held back, and the exit stays 0 when that is all.
+  An order placed elsewhere while the run was up (the broker's app, another program) stays resting: the reply's and the `end` event's `left_resting` name it (`order_id`, `symbol`, `side`, `quantity`, `price`, `currency`; `null` when the last order list was not read or could not be told apart), `not_owned` in `refused` counts the cancellations held back, and the exit stays 0 when that is all.
   One the run cannot tell (any, with a damaged journal; one only a recovery sweep named; any on a symbol whose order the journal owes without a number) is not withdrawn either, and the run ends with exit 4; its own orders from this run still go.
   The end waits up to a minute for the broker to confirm, longer when a request is in flight.
   A signal is taken when the broker request in flight answers: the `stop` event follows it, and the withdraw starts once the iteration's remaining reads are done.
@@ -268,9 +268,9 @@ cmdatl auth login --broker toss # the client id and the client secret; asks Toss
 - A holding Toss reports as a fraction of a share is refused by the order commands (`refused.fractional_holding`, exit 3): the operator settles the fraction in the app.
 - An order placed in the app that Toss lists, KRX or US, refuses a run's start while it rests (`refused.orders_resting`).
   Toss's listing leaves out some order types (pre- and post-session closing-price orders) and shows no conditional order, so cmdatl cannot see those: the operator checks the app for pending and conditional orders, and for 주식 모으기 or 자동 주문, before starting a run.
-- A run stopped with a withdraw cancels the KRX orders Toss lists, the app's included, and never an order in another market: that cancel is refused at once (`other_market`, nothing sent), and the run ends exit 4 (`unknown.closing_incomplete`) without its finalization wait, the US order left resting.
-  A disarmed run with any order resting ends exit 4 (`unknown.owed_at_end`) after its wait.
-  Toss's US day market (about 09:00-17:00 KST, shifting with US daylight saving; Toss's trading-hours FAQ has the times) overlaps KRX's hours, so place nothing in the app while a run is up.
+- A run stopped with a withdraw cancels only the orders it can show it placed, as on a KIS account; an order placed in the app while the run was up, KRX or US, stays resting and is named in `left_resting` with its `currency` (`USD` for a US order), and the run ends exit 0 when that is all.
+  A disarmed run ends the same way when only such orders rest, and exit 4 (`unknown.owed_at_end`) after its wait when one of its own does.
+  Toss's US day market (about 09:00-17:00 KST, shifting with US daylight saving; Toss's trading-hours FAQ has the times) overlaps KRX's hours; an app order on a run's symbol counts against the run's cap and target, so place none there while a run is up.
 - A domestic order needs the account's 투자자지시 거래소 set to 통합 (SOR) in the app, which the operator confirms before the first order; otherwise Toss refuses it (`422`), and like every Toss refusal but a rate limit that is an unknown outcome: exit 4, the row owed and the symbol held until the operator's `order release`.
 - Bars and quotes are KRX and NXT combined; a day order routed through SOR can rest on NXT and fill until 20:00.
 
