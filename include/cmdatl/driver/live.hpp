@@ -546,6 +546,12 @@ Traded trade_on_rails(
       traded.start_read_ = reference.refused_;
       return traded;
     }
+    if (const auto& currency = reference.answer_.value().currency_; !(currency == wiring.currency_)) {
+      traded.outcome_ = Outcome::REFERENCE_UNREADABLE;
+      traded.detail_ = "reference data for " + instrument.symbol_ + ": in " + currency.str() + ", not the account's " +
+        wiring.currency_.str();
+      return traded;
+    }
     bound.context().set_instrument(std::move(reference.answer_.value()));
   }
   // The journal resolves recovered instruments; the currencies let the guard read buying power.

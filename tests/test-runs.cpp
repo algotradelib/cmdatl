@@ -853,6 +853,20 @@ TEST_CASE("the boundary's own checks, one by one, and the phase from an unreadab
   CHECK(!closed.error().reached_broker_);
   CHECK(closed.error().broker_code_ == "closed");
   CHECK(market.order_history({}).orders_.empty());
+  // A quote in another currency than the account's is no price: on a dollar account a won quote sends nothing.
+  auto dollars = policy;
+  dollars.market_.currency_ = atl::Currency::usd();
+  cmdatl::GuardedSession<atl::BlockingSession<atl::mock::MockClient>> foreign(
+    inner, dollars,
+    [&market] {
+      return market.now();
+    },
+    [](const cmdatl::PlacementEvent&) {}
+  );
+  const auto unpriced = foreign.place(sell);
+  REQUIRE(!unpriced);
+  CHECK(!unpriced.error().reached_broker_);
+  CHECK(unpriced.error().broker_code_ == "no_price");
 }
 
 /** @brief A broker session whose placements and cancellations throw, as a call that fails midway does. */

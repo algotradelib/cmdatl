@@ -92,6 +92,7 @@ inline const std::vector<OnceReason> ONCE_REASONS{
   {"released", OnceExit::DONE},
   {"not_armed", OnceExit::REFUSED},
   {"reference_unread", OnceExit::REFUSED},
+  {"currency", OnceExit::REFUSED},
   {"order_list_unread", OnceExit::REFUSED},
   {"holdings_unread", OnceExit::REFUSED},
   {"phase", OnceExit::REFUSED},
@@ -612,6 +613,14 @@ OnceResult once(
   }
   const auto rule = reference.value().price_rule_;
   const auto currency = reference.value().currency_;
+  // A symbol of another market (a US share on a Toss account) is priced, bought with and limited in another currency.
+  if (!(currency == config.market_.currency_)) {
+    return refuse(
+      "currency",
+      request.instrument_.symbol_ + "'s reference data is in " + currency.str() + "; the account trades in " +
+        config.market_.currency_.str()
+    );
+  }
   bound.context().set_instrument(std::move(reference.value()));
 
   // 4. The working-order listing, then the rest of the book.

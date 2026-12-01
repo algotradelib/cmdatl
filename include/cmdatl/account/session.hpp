@@ -256,7 +256,8 @@ public:
     std::optional<atl::Decimal64> mark;
     if (!closed_) {
       const auto quote = market_->quote(order.instrument_);
-      if (quote) {
+      // A price in another currency than the account's is no mark: the order is refused `no_price`.
+      if (quote && quote.value().currency_ == policy_.market_.currency_) {
         mark = quote.value().last_price_;
       }
     }
