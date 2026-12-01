@@ -201,19 +201,25 @@ cmdatl auth login --broker kiwoom --env demo # the app key and secret key; Kiwoo
 ```
 
 - Kiwoom publishes no trading calendar, so cmdatl takes a day as a trading day only once the broker's own daily bar of one of the first three of `limits.symbols` is dated today, which happens at that symbol's first trade.
-  Until then (before the day's first trade, all day on a holiday, at a weekend) the phase is `unknown` and nothing is placed; cancellations, reads and plans work.
-  On a trading day orders start once the first of those symbols has traded, normally at 09:00, so `pre_open` is never available, and the window is KRX's 09:00-15:30 KST.
+  Until then (before 09:00, before the day's first trade, all day on a holiday, at a weekend) the phase is `unknown`: nothing is placed and `order plan` answers `refused.phase`; reads, cancellations, `order reconcile` and `order release` work.
+  A trade before 09:00 (an off-hours session) proves nothing, so `pre_open` is never reached; on a trading day orders start once the first of those symbols has traded at or after 09:00, and the window is KRX's 09:00-15:30 KST.
+  On a day KRX opens late (the first trading day of the year, the CSAT day), the window says `open` from 09:00 while KRX is still in its opening auction once a trade proves the day; the collar still bounds every limit.
   A run reads the day every minute until it is proven, and starts before the first trade without refusing.
+- Kiwoom takes orders while KRX is shut (a regular limit order was accepted at 19:42), so a Kiwoom account's `limits.phases` may list only `open`, the default: a file naming `pre_open` or `post_close` is refused (`config.invalid`) before any login is read.
 - Kiwoom's balance request names one venue and does not say whether that filters the positions or only prices them; cmdatl asserts the second (the KRX request lists every position, its tradable quantity covers the whole holding), on one demo observation.
   If the assertion were wrong, a share bought on NXT or through SOR would be missing: a buy could pass a `position` cap already reached, and a sell of the missing share would be refused.
   cmdatl's own orders go to KRX, so its own buys are always counted.
-  Before a real account's first order the operator checks it: with anything held or resting, Kiwoom's balance read with KRX, NXT and KRX again, every position (NXT- and SOR-bought ones included) showing the same quantity and tradable quantity as the app; else the account holds nothing, and is kept to cmdatl's KRX orders and no other trading for the trial.
+  Before a real account's first order the operator checks it, and orders only on a "go":
+  with anything held or resting, Kiwoom's balance is read with KRX, NXT and KRX again, and every position (NXT- and SOR-bought ones included) must show the same quantity and tradable quantity on all three and in the app; a comparison that cannot be made, or that disagrees, is a "no-go".
+  An account holding nothing and resting nothing needs no comparison.
+  Either way the account is exclusive to cmdatl for the trial: no order from the app or another program, and no holding of a run symbol cmdatl did not buy (a run's stop cancels every order on the account, and a run sells every share of its symbols).
 - `status` and a run's `start` event list both assumptions in `assumed`: `trading_day_from_bars` and `holdings_valuation_only`.
 - Every order goes to KRX (Kiwoom requires a venue); a cancel carries the venue Kiwoom lists for the order.
 - Kiwoom lists a working order with a time and no date; cmdatl takes one as its own only when the day's order history shows the same number, instrument, side, quantity and price today.
-- KRX's orders not filled in the regular session do not carry into its after-market (16:00-20:00); a run decides on Kiwoom's daily bars, which since 2026-09-14 span that after-market too, unlike KIS's.
+- A run decides on Kiwoom's daily bars, which since 2026-09-14 span KRX's after-market (16:00-20:00) too, unlike KIS's.
+- A run left up for days may meet the previous day's working order, which the demo has listed after midnight under a number Kiwoom can reuse: restart a Kiwoom run each trading day.
 - Kiwoom answers 1 account request a second; cmdatl reads at one request a second.
-- Kiwoom's recognized refusals are a sell of shares not held and a cancel of nothing left; any other refusal on a real account is an unknown outcome (exit 4), settled by `cmdatl order reconcile` and, for an eligible row after reading Kiwoom's app, the operator's `cmdatl order release`.
+- Kiwoom's recognized refusals are a sell of shares not held and a cancel of nothing left; any other refusal on a real account is an unknown outcome (exit 4), settled by `cmdatl order reconcile` and, for an eligible row, the operator's `cmdatl order release` after reading 미체결 in Kiwoom's app.
 
 ### A run budget
 
