@@ -8,9 +8,9 @@
 // and the holiday calendar, `EGW02006`), it is read with the traits' `no_account()`, which cannot trade, as the
 // library's `example-live-program` does. Every client is paced at one request a second, the rate a KIS demo key is
 // refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`brokers::set_tape`).
-// A broker that lists its accounts (Alpaca: the keys are the account) has its number learned by `auth login` and stored
-// in the login (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `confirm_account` checks it with the
-// broker before the account is opened.
+// A broker that lists its accounts (Alpaca, Toss) has its number learned by `auth login` and stored in the login
+// (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the broker and
+// binds the account's session to the account the broker lists, before the account is opened.
 
 #include "../brokers/derive.hpp"
 #include "../brokers/stores.hpp"
@@ -28,6 +28,7 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -61,8 +62,9 @@ inline std::optional<std::string> account_mismatch(
  *   where it chooses one.
  *
  * Where the broker lists its accounts the number is the one `auth login` learned from the broker and stored in the
- * login; the operator file's, when written, must equal it (`confirm_account` checks it with the broker), and `account`
- * stays the traits' default. A login stored before cmdatl learned the number is refused with what to run.
+ * login; the operator file's, when written, must equal it (`BuiltinSessions::bind` checks it with the broker and binds
+ * the session to the account the broker lists), and `account` is left as given. A login stored before cmdatl learned
+ * the number is refused with what to run.
  * @tparam Client The broker's blocking client.
  * @param config The operator's file.
  * @param documents The account's login, then where the facts say so on demo the real login (read for market data only).
@@ -160,7 +162,7 @@ std::optional<std::string> calendarless_phases(const OperatorConfig& config) {
   return std::nullopt;
 }
 
-/** @brief What `confirm_account` found. */
+/** @brief What `BuiltinSessions::bind` found. */
 struct AccountCheck {
   /** @brief The broker lists the operator file's account (or the broker lists none, and the login carries it). */
   bool confirmed_{true};
@@ -171,23 +173,119 @@ struct AccountCheck {
 };
 
 /**
- * @brief Checks with the broker that it lists the operator file's account, where the broker lists its accounts; one
- *   listing request, which changes nothing at the broker; nothing for any other broker.
- * @tparam Session The account's session.
- * @param session The session, on the login's client.
- * @param number The operator file's account number.
- * @return Confirmed, a mismatch, or an unanswered listing.
+ * @brief A built-in account's two sessions: the account's, and where the facts say so on demo the real login's with
+ *   `no_account()`, for market data; every client paced at one request a second, on the shared token store and calendar cache.
+ *
+ * For a broker that publishes no trading calendar the market-data session is `TradedToday` over it, which states today
+ * open once the operator file's first symbols have traded today. Constructing them sends nothing; the account's session
+ * exists only after `bind`.
+ * @tparam Client The broker's blocking client.
  */
-template <typename Session>
-AccountCheck confirm_account(Session& session, const std::string& number) {
-  namespace atl = algotradelib;
-  using Client = std::decay_t<decltype(session.client())>;
-  AccountCheck check;
-  if constexpr (atl::BrokerCaps<Client>::has_account_discovery) {
-    const auto resolved = atl::resolve_account(session.client(), std::nullopt, number);
+template <typename Client>
+class BuiltinSessions {
+public:
+  /** @brief The broker's session. */
+  using Session = algotradelib::BlockingSession<Client>;
+  /** @brief The broker's config. */
+  using Config = typename algotradelib::BrokerTraits<Client>::Config;
+  /** @brief The broker's account. */
+  using Account = typename algotradelib::BrokerTraits<Client>::Account;
+  /** @brief The session market data is read from: the broker's, or `TradedToday` over it without a calendar. */
+  using MarketSession =
+    std::conditional_t<algotradelib::BrokerCaps<Client>::has_calendar, Session, TradedToday<Session>>;
+
+  /**
+   * @brief Builds the clients.
+   * @param trading The account's config.
+   * @param account The login's account; unused where the broker lists its accounts.
+   * @param market The real login's config on demo, or nothing (the account's session reads the market data).
+   * @param config The operator's file: the account's market and symbols.
+   */
+  BuiltinSessions(Config trading, Account account, std::optional<Config> market, const OperatorConfig& config)
+  : tls_(broker_tls()),
+    stores_(run_client_stores()),
+    client_(paced_client<Client>(*tls_, std::move(trading), stores_)),
+    account_(std::move(account)),
+    account_market_(account_market(config)),
+    symbols_(config.limits_.symbols_) {
+    if constexpr (brokers::facts_of<Client>().real_market_data_on_demo_) {
+      if (market) {
+        // No account: a session that cannot trade, so a swap by mistake places nothing.
+        market_.emplace(
+          paced_client<Client>(*tls_, std::move(*market), stores_), algotradelib::BrokerTraits<Client>::no_account()
+        );
+      }
+    } else {
+      static_cast<void>(market);
+    }
+  }
+
+  BuiltinSessions(const BuiltinSessions&) = delete;
+  BuiltinSessions& operator=(const BuiltinSessions&) = delete;
+
+  /**
+   * @brief Binds the account's session: where the broker lists its accounts, to the one it lists as the operator file's
+   *   number (one listing request, which changes nothing at the broker); else to the login's account, sending nothing.
+   * @param number The operator file's account number, as the broker writes it.
+   * @return Confirmed, a mismatch, or an unanswered listing; the session is bound only when confirmed.
+   */
+  AccountCheck bind(const std::string& number) {
+    namespace atl = algotradelib;
+    AccountCheck check;
+    if constexpr (!atl::BrokerCaps<Client>::has_account_discovery) {
+      static_cast<void>(number);
+      trading_.emplace(client_, account_);
+    } else {
+      check = listed_account(number);
+    }
+    if constexpr (!atl::BrokerCaps<Client>::has_calendar) {
+      // Over the bound session: today is proven from the account's own reads.
+      if (trading_) {
+        traded_.emplace(market_ ? *market_ : *trading_, account_market_, symbols_);
+      }
+    }
+    return check;
+  }
+
+  /**
+   * @brief The account's session.
+   * @throws std::logic_error before a successful `bind`.
+   */
+  Session& trading() {
+    if (!trading_) {
+      throw std::logic_error("the account's session is used before it is bound to the account");
+    }
+    return *trading_;
+  }
+
+  /**
+   * @brief The session market data is read from: the real login's on demo, else the account's, under `TradedToday`
+   *   for a broker without a calendar.
+   * @throws std::logic_error before a successful `bind`.
+   */
+  MarketSession& market() {
+    auto& bound = trading();
+    if constexpr (algotradelib::BrokerCaps<Client>::has_calendar) {
+      return market_ ? *market_ : bound;
+    } else {
+      return *traded_;
+    }
+  }
+
+private:
+  /**
+   * @brief Binds the account's session to the account the broker lists as `number`, in the broker's own spelling.
+   * @param number The operator file's account number.
+   * @return What `bind` returns.
+   */
+  AccountCheck listed_account(const std::string& number) {
+    namespace atl = algotradelib;
+    AccountCheck check;
+    auto resolved = atl::resolve_account(*client_, std::nullopt, number);
     // The library matches without separators; the number names the account's directory and journal, so only the
     // broker's own spelling is one account.
     if (resolved && resolved.value().display_number_ == number) {
+      trading_.emplace(client_, std::move(resolved.value().selector_));
       return check;
     }
     check.confirmed_ = false;
@@ -213,82 +311,16 @@ AccountCheck confirm_account(Session& session, const std::string& number) {
         check.message_ += " (code " + code + ")";
       }
     }
-  } else {
-    static_cast<void>(session);
-    static_cast<void>(number);
-  }
-  return check;
-}
-
-/**
- * @brief A built-in account's two sessions: the account's, and where the facts say so on demo the real login's with
- *   `no_account()`, for market data; every client paced at one request a second, on the shared token store and calendar cache.
- *
- * For a broker that publishes no trading calendar the market-data session is `TradedToday` over it, which states today
- * open once the operator file's first symbols have traded today. Constructing them sends nothing.
- * @tparam Client The broker's blocking client.
- */
-template <typename Client>
-class BuiltinSessions {
-public:
-  /** @brief The broker's session. */
-  using Session = algotradelib::BlockingSession<Client>;
-  /** @brief The broker's config. */
-  using Config = typename algotradelib::BrokerTraits<Client>::Config;
-  /** @brief The session market data is read from: the broker's, or `TradedToday` over it without a calendar. */
-  using MarketSession =
-    std::conditional_t<algotradelib::BrokerCaps<Client>::has_calendar, Session, TradedToday<Session>>;
-
-  /**
-   * @brief Builds the sessions.
-   * @param trading The account's config.
-   * @param account The account.
-   * @param market The real login's config on demo, or nothing (the account's session reads the market data).
-   * @param config The operator's file: the account's market and symbols.
-   */
-  BuiltinSessions(
-    Config trading, typename algotradelib::BrokerTraits<Client>::Account account, std::optional<Config> market,
-    const OperatorConfig& config
-  )
-  : tls_(broker_tls()), stores_(run_client_stores()) {
-    trading_.emplace(paced_client<Client>(*tls_, std::move(trading), stores_), std::move(account));
-    if constexpr (brokers::facts_of<Client>().real_market_data_on_demo_) {
-      if (market) {
-        // No account: a session that cannot trade, so a swap by mistake places nothing.
-        market_.emplace(
-          paced_client<Client>(*tls_, std::move(*market), stores_), algotradelib::BrokerTraits<Client>::no_account()
-        );
-      }
-    } else {
-      static_cast<void>(market);
-    }
-    if constexpr (!algotradelib::BrokerCaps<Client>::has_calendar) {
-      traded_.emplace(market_ ? *market_ : *trading_, account_market(config), config.limits_.symbols_);
-    } else {
-      static_cast<void>(config);
-    }
+    return check;
   }
 
-  BuiltinSessions(const BuiltinSessions&) = delete;
-  BuiltinSessions& operator=(const BuiltinSessions&) = delete;
-
-  /** @brief The account's session. */
-  Session& trading() {
-    return *trading_;
-  }
-
-  /** @brief The session market data is read from: the real login's on demo, else the account's. */
-  MarketSession& market() {
-    if constexpr (algotradelib::BrokerCaps<Client>::has_calendar) {
-      return market_ ? *market_ : *trading_;
-    } else {
-      return *traded_;
-    }
-  }
-
-private:
+  // First, so the clients and sessions that borrow it are destroyed before it.
   std::unique_ptr<boost::asio::ssl::context> tls_;
   algotradelib::network::ClientStores stores_;
+  std::shared_ptr<Client> client_;
+  Account account_;
+  AccountMarket account_market_;
+  std::vector<std::string> symbols_;
   std::optional<Session> trading_;
   std::optional<Session> market_;
   std::optional<TradedToday<Session>> traded_;

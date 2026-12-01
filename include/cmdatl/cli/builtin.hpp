@@ -31,8 +31,8 @@ public:
   explicit BuiltinSetup(auth::CredentialStore* store = nullptr) : store_(store) {}
 
   /**
-   * @brief Reads and checks the logins, then constructs the sessions, which sends nothing; where the broker lists its
-   *   accounts, confirms the operator file's number with one listing (`confirm_account`).
+   * @brief Reads and checks the logins, then constructs the clients, which sends nothing, and binds the account's
+   *   session; where the broker lists its accounts, to the one it lists as the operator file's number (one listing).
    * @param config The operator's file.
    * @param effective Its number set to the login's account.
    * @return The refusal, or nothing.
@@ -55,13 +55,13 @@ public:
       return refused;
     }
     typename algotradelib::BrokerTraits<Client>::Config trading;
-    typename algotradelib::BrokerTraits<Client>::Account account;
+    typename algotradelib::BrokerTraits<Client>::Account account{};
     std::optional<typename algotradelib::BrokerTraits<Client>::Config> market;
     if (const auto mismatch = read_builtin_logins<Client>(config, documents, trading, account, market, effective)) {
       return error_reply(Exit::FAILED, "auth.account_mismatch", *mismatch, ACCOUNT_MISMATCH_NEXT);
     }
     sessions_.emplace(std::move(trading), std::move(account), std::move(market), effective);
-    const auto check = confirm_account(sessions_->trading(), effective.number_);
+    const auto check = sessions_->bind(effective.number_);
     if (!check.confirmed_) {
       return check.mismatch_ ?
         error_reply(Exit::FAILED, "auth.account_mismatch", check.message_, ACCOUNT_MISMATCH_NEXT) :

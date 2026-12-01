@@ -105,8 +105,8 @@ public:
 
   /**
    * @brief Builds the sessions and trades: every client paced at one request a second, its tokens shared
-   *   through `run_token_store()`; where the broker lists its accounts, the operator file's number is confirmed with
-   *   one listing first, before the account's directory and lock.
+   *   through `run_token_store()`; where the broker lists its accounts, the session is bound to the one it lists as the
+   *   operator file's number with one listing first, before the account's directory and lock.
    * @tparam Program The program.
    * @param run The run.
    * @param effective The operator file, with the login's account.
@@ -118,7 +118,7 @@ public:
     BuiltinSessions<Client> sessions(
       std::move(trading_config_), std::move(account_), std::move(market_config_), effective
     );
-    const auto check = confirm_account(sessions.trading(), effective.number_);
+    const auto check = sessions.bind(effective.number_);
     if (!check.confirmed_) {
       return check.mismatch_ ?
         run_error(run.base_, Exit::FAILED, "auth.account_mismatch", check.message_, ACCOUNT_MISMATCH_NEXT) :
@@ -136,7 +136,7 @@ private:
   friend struct BuiltinBrokerTest;
 
   typename atl::BrokerTraits<Client>::Config trading_config_;
-  typename atl::BrokerTraits<Client>::Account account_;
+  typename atl::BrokerTraits<Client>::Account account_{};
   std::optional<typename atl::BrokerTraits<Client>::Config> market_config_;
 };
 
