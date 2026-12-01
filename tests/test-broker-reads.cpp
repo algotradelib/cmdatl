@@ -1716,8 +1716,9 @@ TEST_CASE("on a broker's account the phase is checked at the boundary's sample a
     CHECK(reply_of(ran.out_).at("error").as_object().at("message").as_string().find("phase") != std::string::npos);
     CHECK(setup.trading().places_ == 0);
   }
-  // A slow calendar read after the sample, or a slow send (a token request, the broker's pace), carries the order past
-  // the phase it was checked in: the stated limit, an observation and not a guarantee at receipt.
+  // The phase is taken after the boundary's calendar read: a slow read that ends after the close refuses, nothing sent.
+  // A slow send (a token request, the broker's pace) still carries the order past the phase it was checked in: the
+  // stated limit, an observation and not a guarantee at receipt.
   for (const bool calendar : {true, false}) {
     INFO((calendar ? "the boundary's calendar read" : "the send"));
     const KisFixture fixture;
@@ -1741,6 +1742,12 @@ TEST_CASE("on a broker's account the phase is checked at the boundary's sample a
     }
     const auto ran = run_on(setup, {"order", "place", id});
     INFO(ran.out_);
+    if (calendar) {
+      CHECK(ran.exit_ == 3);
+      CHECK(code_of(ran.out_) == "refused.not_reached");
+      CHECK(setup.trading().places_ == 0);
+      continue;
+    }
     CHECK(ran.exit_ == 0);
     CHECK(reply_of(ran.out_).at("reason").as_string() == "placed");
     CHECK(setup.trading().places_ == 1);
