@@ -809,7 +809,7 @@ TEST_CASE("an account run refuses to start with an order resting anywhere on the
   const auto ran = run_account_child(
     fixture, [](atl::mock::Market&, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>& s) {
       atl::OrderRequest order;
-      // Another symbol of the account, far below the market: it rests, and the run's withdraw would cancel it.
+      // Another symbol of the account, far below the market: it rests, and the run would not withdraw it.
       order.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, "000660"};
       order.side_ = atl::OrderSide::BUY;
       order.type_ = atl::OrderType::LIMIT;
@@ -825,42 +825,53 @@ TEST_CASE("an account run refuses to start with an order resting anywhere on the
 }
 
 TEST_CASE("an account run withdraws only its own order at a signal and names the orders it did not place") {
+  // Once the run's own buy rests, two orders arrive as from the broker's app, far below the market: one on the run's
+  // symbol, one on another. The signal comes half a minute later, after the run has listed them; just before it, the
+  // journal is made unreadable when `unreadable` says so.
+  const auto run_beside_app_orders = [](const PaperFixture& fixture, bool unreadable) {
+    atl::mock::Market* market = nullptr;
+    atl::BlockingSession<atl::mock::MockClient>* app = nullptr;
+    std::optional<std::chrono::system_clock::time_point> placed_at;
+    const auto journal = kis_account_dir(fixture) / "journal.jsonl";
+    return run_account_child(
+      fixture,
+      [&](atl::mock::Market& m, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>& s) {
+        market = &m;
+        app = &s;
+      },
+      false,
+      [&](std::chrono::nanoseconds) {
+        if (placed_at || market->working_orders().orders_.empty()) {
+          return;
+        }
+        for (const char* symbol : {"005930", "000660"}) {
+          atl::OrderRequest order;
+          order.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
+          order.side_ = atl::OrderSide::BUY;
+          order.type_ = atl::OrderType::LIMIT;
+          order.quantity_ = atl::Decimal64(1, 0);
+          order.price_ = atl::Decimal64(60000, 0);
+          REQUIRE(app->place(order));
+        }
+        placed_at = market->now();
+      },
+      false, false, 0,
+      [&] {
+        if (!placed_at || market->now() < *placed_at + std::chrono::seconds(30)) {
+          return false;
+        }
+        if (unreadable) {
+          std::filesystem::permissions(journal, std::filesystem::perms::none);
+        }
+        return true;
+      }
+    );
+  };
   PaperFixture fixture;
   fixture.write_config(kis_config());
   fixture.arm();
   one_decision();
-  // Once the run's own buy rests, two orders arrive as from the broker's app, far below the market: one on the run's
-  // symbol, one on another. The signal comes half a minute later, after the run has listed them.
-  atl::mock::Market* market = nullptr;
-  atl::BlockingSession<atl::mock::MockClient>* app = nullptr;
-  std::optional<std::chrono::system_clock::time_point> placed_at;
-  const auto ran = run_account_child(
-    fixture,
-    [&](atl::mock::Market& m, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>& s) {
-      market = &m;
-      app = &s;
-    },
-    false,
-    [&](std::chrono::nanoseconds) {
-      if (placed_at || market->working_orders().orders_.empty()) {
-        return;
-      }
-      for (const char* symbol : {"005930", "000660"}) {
-        atl::OrderRequest order;
-        order.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
-        order.side_ = atl::OrderSide::BUY;
-        order.type_ = atl::OrderType::LIMIT;
-        order.quantity_ = atl::Decimal64(1, 0);
-        order.price_ = atl::Decimal64(60000, 0);
-        REQUIRE(app->place(order));
-      }
-      placed_at = market->now();
-    },
-    false, false, 0,
-    [&] {
-      return placed_at && !(market->now() < *placed_at + std::chrono::seconds(30));
-    }
-  );
+  const auto ran = run_beside_app_orders(fixture, false);
   INFO(json::serialize(ran.reply_));
   CHECK(ran.exit_ == 0);
   CHECK(ran.reply_.at("outcome").as_string() == "clean");
@@ -881,6 +892,20 @@ TEST_CASE("an account run withdraws only its own order at a signal and names the
   const auto ends = events_of(ran, "end");
   REQUIRE(ends.size() == 1);
   CHECK(ends.front().at("left_resting") == ran.reply_.at("left_resting"));
+
+  // With the journal unreadable the others cannot be shown to be another's: its own buy still goes (the broker gave the
+  // run its number), the others are left untouched, and the run ends unknown with nothing named.
+  PaperFixture broken;
+  broken.write_config(kis_config());
+  broken.arm();
+  one_decision();
+  const auto unknown = run_beside_app_orders(broken, true);
+  INFO(json::serialize(unknown.reply_));
+  CHECK(unknown.exit_ == 4);
+  CHECK(code_of(unknown) == "unknown.closing_incomplete");
+  CHECK(unknown.reply_.at("refused").at("not_owned").as_int64() == 2);
+  CHECK(unknown.working_after_ == std::vector<std::string>{"000660", "005930"});
+  CHECK(unknown.reply_.at("left_resting").is_null());
 }
 
 TEST_CASE("an account run starts holding one of its symbols and sends nothing for a target it holds") {
