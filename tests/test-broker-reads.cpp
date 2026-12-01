@@ -717,6 +717,16 @@ TEST_CASE("order plan on a broker's account plans on its sessions and starts its
   CHECK(foreign.exit_ == 3);
   CHECK(code_of(foreign.out_) == "refused.currency");
   CHECK(!reply_of(foreign.out_).contains("plan_id"));
+  // Its quote shows the currency and is no price, so no order on it is accepted now.
+  const auto quoted = run_on(setup, {"quote", "000660"});
+  INFO(quoted.out_);
+  REQUIRE(quoted.exit_ == 0);
+  const auto quote_body = reply_of(quoted.out_);
+  const auto& quote_row = quote_body.at("quotes").as_array().at(0).as_object();
+  CHECK(quote_row.at("currency") == "USD");
+  CHECK(quote_row.at("orders_accepted_now") == false);
+  const auto failing = words(quote_row.at("not_accepted"));
+  CHECK(std::find(failing.begin(), failing.end(), "no_price") != failing.end());
   setup.session_->usd_symbol_.clear();
   // Holdings by the whole instrument, summed: the symbol in another market is not held, and a fraction is refused.
   const auto row = [](atl::Country country, const char* quantity) {
