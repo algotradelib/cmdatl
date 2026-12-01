@@ -1,11 +1,12 @@
 #pragma once
 
-// Which working orders an account's journal owns, by positive evidence only: the run's start uses it before a
-// withdraw, and once() before a withdrawal on a broker's account.
+// Which working orders an account's journal owns, by positive evidence only: the run's start checks the account with
+// it, the run's boundary before each withdrawal, and once() before a withdrawal on a broker's account.
 
 #include "../core/time.hpp"
 #include "./account.hpp"
 #include "./market.hpp"
+#include "./session.hpp"
 
 #include <algotradelib/runner>
 
@@ -15,14 +16,15 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace cmdatl {
 
 /**
- * @brief Which of the account's working orders a run may take as an earlier run's order, before anything is sent: the
- *   run's withdraw cancels every working order, so each must be one the account's journal owns.
+ * @brief Which of the account's working orders a run may take as its own, from an earlier run or its own placements:
+ *   the run withdraws only those.
  *
  * A row is owned only with positive evidence: the journal still owes a named placement on one of the run's instruments
  * that was sent on `today` (its earliest line is its `PENDING` line, written before the send, on `today`) and whose
@@ -194,6 +196,78 @@ std::vector<atl::OrderSnapshot> dated_orders(
       for (auto& order : page.value().orders_) {
         out.push_back(std::move(order));
       }
+    }
+  }
+  return out;
+}
+
+/**
+ * @brief What a run's boundary says of a listing's rows, from the account's journal as it stands: `OWNED` when
+ *   `inherited_orders` owns the row; else `UNSURE` when the journal is not this account's or not intact (every row),
+ *   the row's number is empty, a placement the journal still owes names it, or two rows carry it; else `NOT_OURS`.
+ *
+ * Reads the journal file afresh (its own read, never the run's `FileJournal`) and appends nothing.
+ * @tparam Tag The broker's tag.
+ * @tparam Session The account's session (its type restores the journal; nothing is asked of the broker).
+ * @param session The session.
+ * @param journal_path The account's journal.
+ * @param scope The journal's scope.
+ * @param market The account's market.
+ * @param at Now, whose market day is today.
+ * @param ids The run's instruments.
+ * @param rows The listing.
+ * @return One answer per row.
+ */
+template <typename Tag, typename Session>
+Claims order_claims(
+  Session& session, const std::string& journal_path, const std::string& scope, const AccountMarket& market,
+  std::chrono::system_clock::time_point at, const std::vector<atl::InstrumentId>& ids,
+  const std::vector<atl::WorkingOrder<Tag>>& rows
+) {
+  Claims out;
+  out.rows_.assign(rows.size(), Claim::UNSURE);
+  const auto replay = atl::runner::read_journal_file(journal_path);
+  const auto today = market_day(market, at);
+  const auto view = journal_view(session, replay, scope, market, today);
+  if (!view.owned_ || !view.intact_) {
+    return out;
+  }
+  out.verified_ = true;
+  // Kiwoom's undated rows are dated from the day's history, read only for the rows a placement on the run's
+  // instruments still owes (none read when nothing is owed).
+  std::vector<atl::WorkingOrder<Tag>> claimed;
+  for (const auto& row : rows) {
+    for (const auto& owed : view.owed_) {
+      const bool on_run = std::any_of(ids.begin(), ids.end(), [&owed](const atl::InstrumentId& id) {
+        return id.symbol_ == owed.symbol_;
+      });
+      if (on_run && !owed.order_id_.empty() && owed.order_id_ == row.order_.order_id_) {
+        claimed.push_back(row);
+        break;
+      }
+    }
+  }
+  const auto dated = dated_orders(session, claimed, market.window_.local_date(at));
+  const auto owners = inherited_orders<Tag>(replay, view.owed_, ids, market, today, rows, dated);
+  std::set<std::string> named;
+  for (const auto& owed : view.owed_) {
+    if (!owed.order_id_.empty()) {
+      named.insert(owed.order_id_);
+    }
+  }
+  std::map<std::string, std::size_t> listed;
+  for (const auto& row : rows) {
+    ++listed[row.ref_.primary_];
+  }
+  for (std::size_t at_row = 0; at_row < rows.size(); ++at_row) {
+    const auto& row = rows[at_row];
+    if (!owners[at_row].empty()) {
+      out.rows_[at_row] = Claim::OWNED;
+    } else if (
+      !row.ref_.primary_.empty() && listed[row.ref_.primary_] == 1 && named.count(row.ref_.primary_) == 0 &&
+      named.count(row.order_.order_id_) == 0
+    ) {
+      out.rows_[at_row] = Claim::NOT_OURS;
     }
   }
   return out;
