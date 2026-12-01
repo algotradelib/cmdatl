@@ -198,6 +198,12 @@ atl::BarSeries minute_bars(const std::string& symbol, int from = 0) {
   return series;
 }
 
+/** @brief Whether `run_account_child` gives 005930 reference data in dollars, as a US share on a Toss account. */
+bool& dollar_reference() {
+  static bool on = false;
+  return on;
+}
+
 /**
  * @brief Runs `run_account` on 005930 in a child, on a fresh mock market of 005930 and 000660 from 09:30 KST of the
  *   third day of bars.
@@ -244,7 +250,7 @@ Ran run_account_child(
       instrument.id_ = listed->instrument_;
       instrument.name_ = listed->instrument_.symbol_;
       instrument.type_ = atl::SecurityType::STOCK;
-      instrument.currency_ = atl::Currency::krw();
+      instrument.currency_ = dollar_reference() && listed == &series ? atl::Currency::usd() : atl::Currency::krw();
       instrument.lot_size_ = atl::Decimal64::parse("1");
       instrument.price_rule_ = algotradelib::krx::equity_price_rule();
       instruments.push_back(instrument);
@@ -1480,6 +1486,20 @@ TEST_CASE("an account run whose calendar cannot be read at start refuses before 
   CHECK(code_of(ran) == "run.reference_unreadable");
   CHECK(events_of(ran, "start").empty());
   CHECK(!std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
+  // Reference data in another currency than the account's (a US share on a Toss account) ends the start too.
+  PaperFixture dollars;
+  dollars.write_config(kis_config());
+  dollars.arm();
+  one_decision();
+  dollar_reference() = true;
+  const auto foreign = run_account_child(dollars);
+  dollar_reference() = false;
+  INFO(json::serialize(foreign.reply_));
+  CHECK(foreign.exit_ == 1);
+  CHECK(code_of(foreign) == "run.reference_unreadable");
+  const std::string message(foreign.reply_.at("error").at("message").as_string());
+  CHECK(message.find(": in USD, not the account's KRW") != std::string::npos);
+  CHECK(events_of(foreign, "start").empty());
 }
 TEST_CASE("a broker folder's run checks the login the adapter connects with against the operator file") {
   PaperFixture fixture;
