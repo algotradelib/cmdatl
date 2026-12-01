@@ -265,8 +265,9 @@ cmdatl auth login --broker toss # the client id and the client secret; asks Toss
 - A holding Toss reports as a fraction of a share is refused by the order commands (`refused.fractional_holding`, exit 3): the operator settles the fraction in the app.
 - An order placed in the app that Toss lists, KRX or US, refuses a run's start while it rests (`refused.orders_resting`).
   Toss's listing leaves out some order types (pre- and post-session closing-price orders) and shows no conditional order, so cmdatl cannot see those: the operator checks the app for pending and conditional orders, and for 주식 모으기 or 자동 주문, before starting a run.
-- A run stopped with a withdraw cancels the KRX orders Toss lists, the app's included, and never an order in another market (refused `other_market`, nothing sent); a US order resting at the end, or any order resting when a disarmed run ends, ends the run exit 4 after its wait.
-  Toss's US day market (09:00-16:50 KST) overlaps KRX's hours, so place nothing in the app while a run is up.
+- A run stopped with a withdraw cancels the KRX orders Toss lists, the app's included, and never an order in another market: that cancel is refused at once (`other_market`, nothing sent), and the run ends exit 4 (`unknown.closing_incomplete`) without its finalization wait, the US order left resting.
+  A disarmed run with any order resting ends exit 4 (`unknown.owed_at_end`) after its wait.
+  Toss's US day market (about 09:00-17:00 KST, shifting with US daylight saving; Toss's trading-hours FAQ has the times) overlaps KRX's hours, so place nothing in the app while a run is up.
 - A domestic order needs the account's 투자자지시 거래소 set to 통합 (SOR) in the app, which the operator confirms before the first order; otherwise Toss refuses it (`422`), and like every Toss refusal but a rate limit that is an unknown outcome: exit 4, the row owed and the symbol held until the operator's `order release`.
 - Bars and quotes are KRX and NXT combined; a day order routed through SOR can rest on NXT and fill until 20:00.
 
