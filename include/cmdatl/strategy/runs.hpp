@@ -127,8 +127,8 @@ private:
  *   the account's (`<broker>/<env>`), then for a built-in whose market data comes from the real login on demo (KIS's,
  *   whose demo host refuses reference data and the calendar) that login, read only for market data, or an empty
  *   document on real. A broker folder's run reads its own
- *   login only, bound to the folder found, and is refused for a data vendor's folder or a demo account its broker does
- *   not have.
+ *   login only, bound to the folder found, and is refused for a data vendor's folder. A demo account its broker does not
+ *   have (Toss, a folder whose broker.toml says so) is refused before any login is read.
  * @param config The operator's file, for a broker's account.
  * @param found The broker, found once from the operator's file (`lookup_broker`); a folder's files are compiled from it.
  * @param store The credential store, or null where the system has none.
@@ -151,12 +151,11 @@ inline std::optional<Reply> read_run_logins(
       "use it as a backtest's [bars] source"
     );
   }
-  if (found.folder_ && demo && !broker->has_demo_) {
+  if (demo && !broker->has_demo_) {
     return error_reply(
       Exit::FAILED, "config.invalid",
-      config.broker_ +
-        " has no demo environment (its broker.toml says so): the operator file's account.env must be "
-        "real",
+      config.broker_ + " has no demo environment" + (found.folder_ ? " (its broker.toml says so)" : "") +
+        ": the operator file's account.env must be real",
       "the operator writes env = \"real\" in [account], or trades another account"
     );
   }
