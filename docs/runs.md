@@ -91,7 +91,7 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
   One the broker never shows, or one the journal holds for the operator (`state: operator`), stays owed: the run places nothing on that symbol and ends with exit 4.
 - An order owed on a symbol the run does not trade refuses the start (`unknown.owed_at_start`); a run on that symbol settles it.
 - It starts only with no order resting on the account but the journal's own: one the journal shows sent, by an earlier run or an order command, and KIS accepted today, with the same number, symbol, side, quantity and price; the run takes it as its own, and its stop withdraws it.
-  Any other refuses the start before anything is sent (`refused.orders_resting`), since the stop's withdraw cancels every working order on the account, other symbols' included; nobody else trades the account while it runs.
+  Any other refuses the start before anything is sent (`refused.orders_resting`): an order the run did not place would count against its cap and target, and its stop leaves it; nobody else trades the account while it runs.
 - With today's `daily_orders` spent, a run that inherits owed orders still starts, to settle them, and places nothing (`orders_left_today` is 0).
 - The account's holdings of the run's symbols are the run's position from its first decision.
 - The run may sell every sellable share of its symbols, held before the start or bought after it, whoever bought it; the start line's `holdings_at_start` shows what it found, not a limit.
@@ -117,9 +117,12 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
   }
   ```
 - Every 60 seconds it writes a `heartbeat` with the holdings of its symbols, the cash and the working orders as the run last read them, each with its `read_at` (a failed read leaves the old time showing), and the phase computed now from the calendar.
-- Ctrl-C, SIGTERM, SIGHUP or a closed output withdraw, as above; the end waits up to a minute for the broker to confirm, longer when a request is in flight.
+- Ctrl-C, SIGTERM, SIGHUP or a closed output withdraw, as above, but only the orders the run can show it placed: the journal shows each sent and the broker acknowledged it today, with the same number, symbol, side, quantity and price, or the broker accepted it from this run today (listed, it must be the same order).
+  An order placed elsewhere while the run was up (the broker's app, another program) stays resting: the reply's and the `end` event's `left_resting` name it (`order_id`, `symbol`, `side`, `quantity`, `price`; `null` when the last order list was not read), `not_owned` in `refused` counts the cancellations held back, and the exit stays 0 when that is all.
+  One the run cannot tell (a damaged journal, one only a recovery sweep named) is not withdrawn either, and the run ends with exit 4.
+  The end waits up to a minute for the broker to confirm, longer when a request is in flight.
   A signal is taken when the broker request in flight answers: the `stop` event follows it, and the withdraw starts once the iteration's remaining reads are done.
-  Removing the armed file stops placing and leaves what rests.
+  Removing the armed file stops placing and leaves what rests; with only others' orders resting the run ends clean.
 - On macOS a sleeping Mac stops the run with its orders resting: start it with `caffeinate -i cmdatl run probe.toml > run.jsonl`, or from a launchd job.
 - The reply's `holdings_at_end` is the account's holdings of the run's symbols, read once more at the end; a read KIS refuses for its request rate is read again twice at most, a few seconds apart.
   When it still fails, each symbol is `null` and `holdings_at_end_error` names why: KIS's code (`EGW00201`, the per-second limit), else the error's kind (`transport`); it is `null` when the holdings were read.

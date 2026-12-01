@@ -89,7 +89,7 @@ Never run `cmdatl order release`, even when a reply names it: it is the operator
 - `cmdatl run TARGET [KEY=VALUE]...` runs in the foreground: JSON events, its reply last, and the run's exit as its own.
   On a broker's account it first settles, as its own, what the journal owes on its symbols, order commands' too (`owed_at_start`); other resting orders refuse it (`refused.orders_resting`, exit 3): the operator's to clear.
   A run may sell every share of its symbols the account holds; with `limits.budget`, which Alpaca's runs need, only those it bought.
-- To stop it, send SIGINT or SIGTERM (Ctrl-C): it stops placing, cancels what rests, confirms and replies (exit 0, `stopped: signal`); never `kill -9` it.
+- SIGINT or SIGTERM (Ctrl-C) stops it: no new orders, its own cancelled and confirmed, others' in `left_resting`; exit 0, `stopped: signal`; never `kill -9`.
 - `outcome: refused_orders`: a limit or the market refused some orders; report it.
 - `daily_orders` counts per run per 24 market hours on mock, and on a broker's account today's orders in its journal, commands' too; several symbols get the smallest cap.
 - Exit 4: report the reply's `error`.
