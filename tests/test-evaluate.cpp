@@ -1364,8 +1364,8 @@ TEST_CASE(
   CHECK(failed.at("failed") == 4);
   CHECK(!failed.at("folds").at(0).at("chosen").is_null());
   CHECK(failed.at("folds").at(0).at("test_total_return").is_null());
-  // An order too large for the books after 24 bars halts every test: the chain is null.
-  const auto halted = summary_of(late({"grid.k=1,2", "param.after=24", "param.q=9000000000000000"}));
+  // An order whose value the books cannot hold after 24 bars halts every test: the chain is null.
+  const auto halted = summary_of(late({"grid.k=1,2", "param.after=24", "param.q=1000000000000000000"}));
   CHECK(halted.at("chained_null_reason") == json::value("halted"));
   CHECK(halted.at("folds").at(0).at("test_halted") == true);
   // A set that fails in training is skipped: the fold chooses among the others.
