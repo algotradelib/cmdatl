@@ -444,11 +444,11 @@ Traded trade_on_rails(
   if (wiring.limits_.run_budget_ && wiring.opening_) {
     bound.set_run_opening(*wiring.opening_);
   }
-  // On intraday bars a decision does not outlive its phase: one refused for the phase, or kept across a phase change,
-  // is dropped rather than placed in the next session. A daily bar is fed while the market is shut, and its decision is
-  // meant for the open.
+  // On intraday bars the library's intraday policy: a decision belongs to its session and to the account as it is when
+  // planned, and a bar that ended during its read or began in another session does not send. A daily run keeps the
+  // runner's default: its bar is fed while the market is shut, and its decision is meant for the open.
   if (atl::bar_interval_length(wiring.interval_)) {
-    bound.keep_decisions_across_phases(false);
+    bound.set_intraday_live(true);
   }
   // Whatever a previous process left owed is withheld until the broker's lists resolve it.
   const auto recovery = atl::runner::recover_runner(bound, journal);

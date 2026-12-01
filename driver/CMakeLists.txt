@@ -37,12 +37,12 @@ set(cmdatl_runner_feature "")
 foreach(cmdatl_include IN LISTS cmdatl_package_includes)
   if(EXISTS "${cmdatl_include}/algotradelib/src/runner/runner.hpp")
     file(STRINGS "${cmdatl_include}/algotradelib/src/runner/runner.hpp" cmdatl_runner_feature
-      REGEX "void keep_decisions_across_phases\\(")
+      REGEX "void set_intraday_live\\(")
   endif()
 endforeach()
 if(NOT cmdatl_runner_feature)
   message(FATAL_ERROR "the algotradelib package in ${CMDATL_ALGOTRADELIB_DIR} is older than this cmdatl: it has no "
-    "Runner::keep_decisions_across_phases; upgrade algotradelib (brew upgrade algotradelib) and run again")
+    "Runner::set_intraday_live; upgrade algotradelib (brew upgrade algotradelib) and run again")
 endif()
 
 add_executable(driver main.cpp)
