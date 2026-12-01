@@ -766,6 +766,25 @@ TEST_CASE(
   CHECK(ran.events_.front().at("event").as_string() == "start");
 }
 
+/** @brief The mock session, listing every order in the US market, as a Toss account lists a US order from the app. */
+struct AbroadSession : algotradelib::BlockingSession<algotradelib::mock::MockClient> {
+  using BlockingSession::BlockingSession;
+
+  /**
+   * @brief The working orders, each relabelled to the US market.
+   * @return The answer.
+   */
+  auto working_orders() {
+    auto answer = BlockingSession::working_orders();
+    if (answer) {
+      for (auto& row : answer.value().orders_) {
+        row.order_.instrument_.country_ = algotradelib::Country::US;
+      }
+    }
+    return answer;
+  }
+};
+
 TEST_CASE("the boundary's own checks, one by one, and the phase from an unreadable calendar") {
   namespace atl = algotradelib;
   using cmdatl::placement_refusal;
@@ -867,6 +886,31 @@ TEST_CASE("the boundary's own checks, one by one, and the phase from an unreadab
   REQUIRE(!unpriced);
   CHECK(!unpriced.error().reached_broker_);
   CHECK(unpriced.error().broker_code_ == "no_price");
+  // An order listed in another market (a US order placed in the app) is never cancelled, as a run's withdraw would.
+  AbroadSession abroad(client, atl::mock::MockAccount{});
+  atl::OrderRequest buy = sell;
+  buy.side_ = atl::OrderSide::BUY;
+  buy.quantity_ = atl::Decimal64::parse("1");
+  buy.price_ = atl::Decimal64::parse("70000");
+  REQUIRE(abroad.place(buy));
+  cmdatl::GuardedSession<AbroadSession> guarded(
+    abroad, policy,
+    [&market] {
+      return market.now();
+    },
+    [](const cmdatl::PlacementEvent&) {}
+  );
+  const auto listed = guarded.working_orders();
+  REQUIRE(listed);
+  REQUIRE(listed.value().orders_.size() == 1);
+  atl::AmendInstruction whole;
+  whole.all_remaining_ = true;
+  const auto kept = guarded.cancel(listed.value().orders_.front().ref_, whole);
+  REQUIRE(!kept);
+  CHECK(!kept.error().reached_broker_);
+  CHECK(kept.error().broker_code_ == "other_market");
+  CHECK(guarded.sends() == 0);
+  CHECK(market.working_orders().orders_.size() == 1);
 }
 
 /** @brief A broker session whose placements and cancellations throw, as a call that fails midway does. */

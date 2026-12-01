@@ -298,21 +298,25 @@ public:
   }
 
   /**
-   * @brief Cancels an order once the lock is checked, whether armed or not and in any phase; an accepted cancellation
-   *   is remembered.
+   * @brief Cancels an order once the lock is checked, whether armed or not and in any phase, unless a listing through
+   *   this session showed it in another market than the account's; an accepted cancellation is remembered.
    * @param ref The order.
    * @param instruction What to cancel.
-   * @return The broker's answer, or the refusal `lock_lost`, which reaches no broker.
+   * @return The broker's answer, or the refusal `lock_lost` or `other_market`, which reaches no broker.
    */
   auto cancel(const Ref& ref, const atl::AmendInstruction& instruction) {
     using Answer = decltype(inner_->cancel(ref, instruction));
     sys::kill_point("send.before_forward");
-    if (policy_.lock_ == nullptr || !policy_.lock_->still_at_path()) {
+    const bool lost = policy_.lock_ == nullptr || !policy_.lock_->still_at_path();
+    // An order listed in another market (a US order on a Toss account) is never this account's to withdraw.
+    if (lost || foreign_.count(ref.primary_) != 0) {
       atl::BrokerError error;
       error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
       error.reached_broker_ = false;
-      error.broker_code_ = "lock_lost";
-      error.message_ = "refused before sending: the lock file was replaced";
+      error.broker_code_ = lost ? "lock_lost" : "other_market";
+      error.message_ = lost ?
+        "refused before sending: the lock file was replaced" :
+        "refused before sending: the order is listed in another market than the account's";
       return Answer(std::move(error));
     }
     ++sends_;
@@ -350,9 +354,20 @@ public:
   auto buying_power(atl::Currency currency) {
     return inner_->buying_power(std::move(currency));
   }
-  /** @brief Forwarded. @return The answer. */
+  /**
+   * @brief Forwarded; the orders listed in another market than the account's are noted, never to be cancelled.
+   * @return The answer.
+   */
   auto working_orders() {
-    return inner_->working_orders();
+    auto answer = inner_->working_orders();
+    if (answer) {
+      for (const auto& row : answer.value().orders_) {
+        if (row.order_.instrument_.country_ != policy_.market_.country_) {
+          foreign_.insert(row.ref_.primary_);
+        }
+      }
+    }
+    return answer;
   }
   /** @brief Forwarded. @param query The query. @return The answer. */
   auto order_history(const atl::OrderHistoryQuery& query) {
@@ -397,6 +412,7 @@ private:
   std::function<std::chrono::system_clock::time_point()> now_;
   std::function<void(const PlacementEvent&)> observer_;
   std::set<std::string> cancelled_;
+  std::set<std::string> foreign_;
   std::function<bool()> stopping_;
   std::function<std::optional<atl::strategy::MarketSession>()> decided_in_;
   std::function<std::optional<atl::strategy::MarketSession>()> session_now_;
