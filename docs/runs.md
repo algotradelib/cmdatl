@@ -202,10 +202,11 @@ cmdatl auth login --broker kiwoom --env demo # the app key and secret key; Kiwoo
 
 - Kiwoom publishes no trading calendar, so cmdatl takes a day as a trading day only once the broker's own daily bar of one of the first three of `limits.symbols` is dated today, which happens at that symbol's first trade.
   Until then (before 09:00, before the day's first trade, all day on a holiday, at a weekend) the phase is `unknown`: nothing is placed and `order plan` answers `refused.phase`; reads, cancellations, `order reconcile` and `order release` work.
-  A trade before 09:00 (an off-hours session) proves nothing, so `pre_open` is never reached; on a trading day orders start once the first of those symbols has traded at or after 09:00, and the window is KRX's 09:00-15:30 KST.
+  The bar is read only at or after 09:00, so `pre_open` is never reached; the bar's volume does not say when in the day it traded, so volume from before 09:00 (an off-hours session, or the auction of a late-open day) proves the day once 09:00 has passed.
+  The window is KRX's 09:00-15:30 KST.
   On a day KRX opens late (the first trading day of the year, the CSAT day), the window says `open` from 09:00 while KRX is still in its opening auction once a trade proves the day; the collar still bounds every limit.
   A run reads the day every minute until it is proven, and starts before the first trade without refusing.
-- Kiwoom takes orders while KRX is shut (a regular limit order was accepted at 19:42), so a Kiwoom account's `limits.phases` may list only `open`, the default: a file naming `pre_open` or `post_close` is refused (`config.invalid`) before any login is read.
+- Kiwoom takes orders while KRX is shut (a regular limit order was accepted at 19:42), so a Kiwoom account's `limits.phases` may list only `open`, the default: a file naming `pre_open` or `post_close` is refused (`config.invalid`) before Kiwoom is contacted: an account command refuses it before reading the login, and `cmdatl run` reads the login and starts the run, which refuses it at once.
 - Kiwoom's balance request names one venue and does not say whether that filters the positions or only prices them; cmdatl asserts the second (the KRX request lists every position, its tradable quantity covers the whole holding), on one demo observation.
   If the assertion were wrong, a share bought on NXT or through SOR would be missing: a buy could pass a `position` cap already reached, and a sell of the missing share would be refused.
   cmdatl's own orders go to KRX, so its own buys are always counted.
