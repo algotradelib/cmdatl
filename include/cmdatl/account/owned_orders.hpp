@@ -204,7 +204,8 @@ std::vector<atl::OrderSnapshot> dated_orders(
 /**
  * @brief What a run's boundary says of a listing's rows, from the account's journal as it stands: `OWNED` when
  *   `inherited_orders` owns the row; else `UNSURE` when the journal is not this account's or not intact (every row),
- *   the row's number is empty, a placement the journal still owes names it, or two rows carry it; else `NOT_OURS`.
+ *   the row's number is empty, a placement the journal still owes names it, the journal owes a placement no number
+ *   names yet on the row's symbol, or two rows carry the number; else `NOT_OURS`.
  *
  * Reads the journal file afresh (its own read, never the run's `FileJournal`) and appends nothing.
  * @tparam Tag The broker's tag.
@@ -250,8 +251,12 @@ Claims order_claims(
   const auto dated = dated_orders(session, claimed, market.window_.local_date(at));
   const auto owners = inherited_orders<Tag>(replay, view.owed_, ids, market, today, rows, dated);
   std::set<std::string> named;
+  // A placement whose number the journal never learned could be any order on its symbol.
+  std::set<std::string> unnamed;
   for (const auto& owed : view.owed_) {
-    if (!owed.order_id_.empty()) {
+    if (owed.order_id_.empty()) {
+      unnamed.insert(owed.symbol_);
+    } else {
       named.insert(owed.order_id_);
     }
   }
@@ -265,7 +270,7 @@ Claims order_claims(
       out.rows_[at_row] = Claim::OWNED;
     } else if (
       !row.ref_.primary_.empty() && listed[row.ref_.primary_] == 1 && named.count(row.ref_.primary_) == 0 &&
-      named.count(row.order_.order_id_) == 0
+      named.count(row.order_.order_id_) == 0 && unnamed.count(row.order_.instrument_.symbol_) == 0
     ) {
       out.rows_[at_row] = Claim::NOT_OURS;
     }

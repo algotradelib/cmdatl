@@ -391,7 +391,8 @@ bool closing_complete_beside(
 ) {
   std::size_t others = 0;
   for (const auto& row : working) {
-    if (withheld && withheld(row.ref_.primary_)) {
+    // A reserved row is the runner's own order, and its cancellation may never have reached the boundary.
+    if (!row.reserved_ && withheld && withheld(row.ref_.primary_)) {
       ++others;
     }
   }

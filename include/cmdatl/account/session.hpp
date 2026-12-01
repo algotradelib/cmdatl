@@ -235,8 +235,9 @@ public:
 
   /**
    * @brief Turns on the ownership rule: from now on a cancellation goes out only for an order the rule owns in the last
-   *   listing read through this boundary, or, for one no listing has shown yet, one the broker accepted from this
-   *   boundary on the market's day; every other is refused `not_owned`. A run's account sets it; nothing else does.
+   *   listing read through this boundary, or one the broker accepted from this boundary on the market's day (unlisted,
+   *   or listed once as the same order); every other is refused `not_owned`. A run's account sets it; nothing else
+   *   does.
    * @param rule Answers a listing's rows.
    */
   void set_ownership(std::function<Claims(const std::vector<atl::WorkingOrder<BrokerTag>>&)> rule) {
@@ -340,7 +341,8 @@ public:
     sys::kill_point("send.after_result");
     if (answer) {
       if (rule_) {
-        accepted_[answer.value().ref_.primary_] = std::make_pair(market_day(policy_.market_, now_()), order);
+        accepted_[answer.value().ref_.primary_] =
+          Accepted{market_day(policy_.market_, now_()), order, answer.value().ref_};
       }
       tell("placed", order, answer.value().ref_.primary_, "");
     } else {
@@ -477,10 +479,11 @@ private:
     if (ref.primary_.empty()) {
       return Claim::UNSURE;
     }
-    const atl::OrderRequest* own = nullptr;
+    const auto today = market_day(policy_.market_, now_());
+    const Accepted* own = nullptr;
     const auto found = accepted_.find(ref.primary_);
-    if (found != accepted_.end() && found->second.first == market_day(policy_.market_, now_())) {
-      own = &found->second.second;
+    if (found != accepted_.end() && found->second.day_ == today) {
+      own = &found->second;
     }
     std::size_t matches = 0;
     std::size_t numbered = 0;
@@ -495,12 +498,13 @@ private:
       }
     }
     if (matches == 0) {
-      return own != nullptr ? Claim::OWNED : Claim::UNSURE;
+      // Unlisted: the reference this boundary was given, and no listed row carrying its number under another one.
+      return own != nullptr && numbered == 0 && own->ref_ == ref ? Claim::OWNED : Claim::UNSURE;
     }
     if (matches > 1 || numbered > 1) {
       return Claim::UNSURE;
     }
-    if (own != nullptr && same_order((*listing_)[at].order_, *own)) {
+    if (own != nullptr && same_order((*listing_)[at].order_, own->order_, today)) {
       return Claim::OWNED;
     }
     auto claims = claims_ ? *claims_ : rule_(*listing_);
@@ -514,9 +518,12 @@ private:
     return claims.rows_[at];
   }
 
-  // Whether a listed row is the order placed: the same instrument, side and quantity, and the same limit when the row
-  // shows one.
-  static bool same_order(const atl::OrderSnapshot& row, const atl::OrderRequest& placed) {
+  // Whether a listed row is the order placed today: the same instrument, side and quantity, the same limit when the row
+  // shows one, and not dated another day when it states a date (a date the broker did not state proves nothing).
+  bool same_order(const atl::OrderSnapshot& row, const atl::OrderRequest& placed, std::int64_t today) const {
+    if (row.ordered_at_ && !row.ordered_date_assumed_ && market_day(policy_.market_, *row.ordered_at_) != today) {
+      return false;
+    }
     const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
       return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
     };
@@ -547,7 +554,13 @@ private:
   std::function<Claims(const std::vector<atl::WorkingOrder<BrokerTag>>&)> rule_;
   std::optional<std::vector<atl::WorkingOrder<BrokerTag>>> listing_;
   std::optional<Claims> claims_;
-  std::map<std::string, std::pair<std::int64_t, atl::OrderRequest>> accepted_;
+  // A placement the broker accepted from this boundary: its market day, the order and the reference it was given.
+  struct Accepted {
+    std::int64_t day_{0};
+    atl::OrderRequest order_;
+    Ref ref_;
+  };
+  std::map<std::string, Accepted> accepted_;
   std::map<std::string, bool> withheld_;
   std::size_t not_owned_{0};
   std::function<bool()> stopping_;
