@@ -193,6 +193,7 @@ json::object quote_row(BasicAccount<Desk>& account, Desk& desk, const std::strin
   before_read(desk);
   const auto quote = desk.market_session().quote(instrument_of(market, symbol));
   row["last_price"] = quote ? json::value(quote.value().last_price_.str()) : json::value(nullptr);
+  row["currency"] = quote ? json::value(quote.value().currency_.str()) : json::value(nullptr);
   std::optional<algotradelib::PriceLimits> band;
   if constexpr (Desk::MarketSession::Caps::has_price_limits) {
     before_read(desk);
@@ -213,7 +214,8 @@ json::object quote_row(BasicAccount<Desk>& account, Desk& desk, const std::strin
   if (!allowed) {
     failing.emplace_back("symbol_not_allowed");
   }
-  if (!quote) {
+  // A price in another currency than the account's is no price, as at the placement boundary.
+  if (!quote || !(quote.value().currency_ == market.currency_)) {
     failing.emplace_back("no_price");
   }
   row["orders_accepted_now"] = failing.empty();

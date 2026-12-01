@@ -118,7 +118,8 @@ inline std::vector<Command> command_list() {
     .returns("phase", "the market phase")
     .returns(
       "quotes",
-      "one per symbol: symbol, last_price, upper_limit, lower_limit, symbol_allowed, orders_accepted_now, not_accepted"
+      "one per symbol: symbol, last_price, currency, upper_limit, lower_limit, symbol_allowed, orders_accepted_now, "
+      "not_accepted"
     )
     .error("quote.no_data")
     .error("usage.bad_value")
