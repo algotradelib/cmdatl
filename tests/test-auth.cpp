@@ -317,7 +317,10 @@ TEST_CASE("auth login stores each broker's canonical document, masked in the rep
   reply = login_with(store, "toss", "", R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"("})");
   REQUIRE(reply.exit_ == Exit::OK);
   CHECK(reply.body_.at("environment").as_string() == "real");
-  CHECK(store.items_.at("toss/real") == R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"("})");
+  CHECK(
+    store.items_.at("toss/real") ==
+    R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"(","account_number":"PA0000000001"})"
+  );
 }
 
 TEST_CASE("auth login refuses a document that is not the broker's, and stores nothing") {
@@ -448,7 +451,7 @@ TEST_CASE("auth status shows the stored logins masked, and which variables are s
   CHECK(logins[0].at("checked").as_bool() == false);
   CHECK(logins[1].at("broker").as_string() == "toss");
   CHECK(logins[1].at("environment").as_string() == "real");
-  CHECK_FALSE(logins[1].as_object().contains("account"));
+  CHECK(logins[1].at("account").as_string() == "PA****");
   CHECK(reply.body_.at("environment_variables").as_object().contains("kiwoom"));
 
   const auth::LoginFilter only_toss{std::string("toss"), std::nullopt};
@@ -711,6 +714,10 @@ TEST_CASE("the auth commands are in the table, and their replies parse") {
         request.broker_ = auth::option_of(invocation, "broker");
         request.env_ = auth::option_of(invocation, "env");
         request.with_secret_ = invocation.has("with-secret");
+        // Toss lists its accounts: a stand-in names one, and nothing is sent.
+        request.discover_ = [](const std::string&) {
+          return std::string("1234567890");
+        };
         const Input in(R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"("})");
         return auth::login(request, in.fd(), output.err(), &store);
       };
@@ -1020,9 +1027,13 @@ TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
       R"({"appkey":")" + KEY + R"(","secretkey":")" + SECRET + R"(","demo":false,"account_number":"1234567890"})"
     );
   }
-  SECTION("Toss: no environment and no account") {
+  SECTION("Toss: no environment, and the account from Toss") {
     const ScratchDir dir;
-    TerminalLogin child(dir.path(), {});
+    auth::LoginRequest request;
+    request.discover_ = [](const std::string&) {
+      return std::string("1234567890");
+    };
+    TerminalLogin child(dir.path(), request);
     REQUIRE(child.wait_for("Choose 1-4: "));
     child.type("3");
     REQUIRE(child.wait_for("Client id: "));
@@ -1031,7 +1042,10 @@ TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
     child.type(SECRET);
     CHECK(child.finish() == 0);
     CHECK(asks_exactly(child.transcript(), {"Which broker?", "Client id: ", "Client secret: "}));
-    CHECK(slurp(dir.path() / "toss_real") == R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"("})");
+    CHECK(
+      slurp(dir.path() / "toss_real") ==
+      R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"(","account_number":"1234567890"})"
+    );
   }
   SECTION("flags skip their questions") {
     const ScratchDir dir;

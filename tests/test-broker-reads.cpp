@@ -131,6 +131,33 @@ TEST_CASE("a read on a broker's account answers from its sessions, as of one ins
     words(rows[1].as_object().at("not_accepted")) ==
     std::vector<std::string>{"not_armed", "symbol_not_allowed", "no_price"}
   );
+  // Each position and working order names its currency: a US row beside the won ones, as on a Toss account.
+  session.edit_positions_ = [](std::vector<atl::HoldingPosition>& rows) {
+    atl::HoldingPosition position;
+    position.instrument_ = {atl::Country::US, atl::Venue::UNSPECIFIED, "AAPL"};
+    position.quantity_ = atl::Decimal64::parse("0.5");
+    position.market_value_ = atl::Money{atl::Decimal64::parse("110"), atl::Currency::usd()};
+    rows.push_back(position);
+  };
+  session.edit_orders_ = [](HookedSession::WorkingSet& set) {
+    auto us = set.orders_.front();
+    us.order_.instrument_ = {atl::Country::US, atl::Venue::UNSPECIFIED, "AAPL"};
+    us.order_.currency_ = atl::Currency::usd();
+    set.orders_.push_back(us);
+  };
+  const auto shown = run_on(setup, {"status"});
+  INFO(shown.out_);
+  REQUIRE(shown.exit_ == 0);
+  const auto shown_body = reply_of(shown.out_);
+  const auto& positions = shown_body.at("positions").as_array();
+  REQUIRE(!positions.empty());
+  CHECK(positions.back().at("currency") == "USD");
+  const auto& rows_listed = shown_body.at("orders").as_array();
+  REQUIRE(rows_listed.size() == 2);
+  CHECK(rows_listed[0].at("currency") == "KRW");
+  CHECK(rows_listed[1].at("currency") == "USD");
+  session.edit_positions_ = {};
+  session.edit_orders_ = {};
   CHECK(run_on(setup, {"order", "list"}).exit_ == 0);
   atl::AmendInstruction whole;
   whole.all_remaining_ = true;
@@ -682,6 +709,41 @@ TEST_CASE("order plan on a broker's account plans on its sessions and starts its
       "place"
     )
   );
+  CHECK(setup.market_->order_history(atl::OrderHistoryQuery{}).orders_.size() == history);
+  // A symbol whose reference data is in another currency than the account's (a US share on Toss): no plan.
+  setup.session_->usd_symbol_ = "000660";
+  const auto foreign = run_on(setup, {"order", "plan", "000660", "--target", "1", "--limit", "181000"});
+  INFO(foreign.out_);
+  CHECK(foreign.exit_ == 3);
+  CHECK(code_of(foreign.out_) == "refused.currency");
+  CHECK(!reply_of(foreign.out_).contains("plan_id"));
+  setup.session_->usd_symbol_.clear();
+  // Holdings by the whole instrument, summed: the symbol in another market is not held, and a fraction is refused.
+  const auto row = [](atl::Country country, const char* quantity) {
+    atl::HoldingPosition position;
+    position.instrument_ = {
+      country, country == atl::Country::US ? atl::Venue::UNSPECIFIED : atl::Venue::COMBINED, "005930"
+    };
+    position.quantity_ = atl::Decimal64::parse(quantity);
+    return position;
+  };
+  setup.session_->edit_positions_ = [&row](std::vector<atl::HoldingPosition>& rows) {
+    rows.push_back(row(atl::Country::US, "7"));
+  };
+  const auto held = run_on(setup, {"order", "plan", "005930", "--target", "1", "--limit", "78000"});
+  INFO(held.out_);
+  CHECK(held.exit_ == 0);
+  CHECK(reply_of(held.out_).at("held") == "0");
+  setup.session_->edit_positions_ = [&row](std::vector<atl::HoldingPosition>& rows) {
+    rows.push_back(row(atl::Country::KR, "0.25"));
+    rows.push_back(row(atl::Country::KR, "0.25"));
+  };
+  const auto half = run_on(setup, {"order", "plan", "005930", "--target", "1", "--limit", "78000"});
+  INFO(half.out_);
+  CHECK(half.exit_ == 3);
+  CHECK(code_of(half.out_) == "refused.fractional_holding");
+  CHECK(reply_of(half.out_).at("error").at("message").as_string().find("holds 0.5 of 005930") != std::string::npos);
+  setup.session_->edit_positions_ = {};
   CHECK(setup.market_->order_history(atl::OrderHistoryQuery{}).orders_.size() == history);
 
   // On a broker that states no buying power cmdatl refuses a buy itself, before the guard: no plan, nothing sent.

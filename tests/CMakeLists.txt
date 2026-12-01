@@ -108,9 +108,9 @@ add_executable(driver-no-data-facts ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-no-data-facts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts)
 target_compile_definitions(driver-no-data-facts PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
-# A KIS or Kiwoom account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes (checked
-# by a test); it is never run here (it would call the broker).
-foreach(broker IN ITEMS kis kiwoom)
+# A KIS, Kiwoom or Toss account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes
+# (checked by a test); never run here (it would call the broker).
+foreach(broker IN ITEMS kis kiwoom tossinvest)
   add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
   target_include_directories(driver-${broker} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}

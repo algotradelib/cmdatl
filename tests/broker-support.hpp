@@ -136,6 +136,8 @@ struct HookedSession : atl::BlockingSession<atl::mock::MockClient> {
   using atl::BlockingSession<atl::mock::MockClient>::BlockingSession;
   /** @brief The session's order reference. */
   using Ref = atl::BlockingSession<atl::mock::MockClient>::Ref;
+  /** @brief A working-order listing. */
+  using WorkingSet = atl::BlockingSession<atl::mock::MockClient>::WorkingSet;
 
   /** @brief Runs before each buying-power read, when set. */
   std::function<void()> before_power_;
@@ -149,6 +151,12 @@ struct HookedSession : atl::BlockingSession<atl::mock::MockClient> {
   std::function<void()> before_place_;
   /** @brief Runs before each cancellation reaches the mock client, with its number in this session, when set. */
   std::function<void(int)> before_cancel_;
+  /** @brief Changes each holdings answer's rows, when set: rows of another market, or a fraction. */
+  std::function<void(std::vector<atl::HoldingPosition>&)> edit_positions_;
+  /** @brief Changes each working-order answer, when set. */
+  std::function<void(WorkingSet&)> edit_orders_;
+  /** @brief A symbol whose reference data and quote answer in dollars, as a US share on a Toss account; or empty. */
+  std::string usd_symbol_;
   /** @brief Placements that reached this session. */
   int places_{0};
   /** @brief Cancellations that reached this session. */
@@ -180,7 +188,23 @@ struct HookedSession : atl::BlockingSession<atl::mock::MockClient> {
     if (before_list_) {
       before_list_();
     }
-    return BlockingSession::working_orders();
+    auto answer = BlockingSession::working_orders();
+    if (answer && edit_orders_) {
+      edit_orders_(answer.value());
+    }
+    return answer;
+  }
+
+  /**
+   * @brief The holdings, after `edit_positions_`.
+   * @return The answer.
+   */
+  auto holdings() {
+    auto answer = BlockingSession::holdings();
+    if (answer && edit_positions_) {
+      edit_positions_(answer.value().positions_);
+    }
+    return answer;
   }
 
   /**
@@ -194,7 +218,12 @@ struct HookedSession : atl::BlockingSession<atl::mock::MockClient> {
     if (before_quote_) {
       before_quote_(quotes_);
     }
-    return BlockingSession::quote(std::move(instrument));
+    const bool dollars = instrument.symbol_ == usd_symbol_;
+    auto answer = BlockingSession::quote(std::move(instrument));
+    if (answer && dollars) {
+      answer.value().currency_ = atl::Currency::usd();
+    }
+    return answer;
   }
 
   /**
@@ -204,7 +233,12 @@ struct HookedSession : atl::BlockingSession<atl::mock::MockClient> {
    */
   auto instrument(atl::InstrumentId subject) {
     ++market_reads_;
-    return BlockingSession::instrument(std::move(subject));
+    const bool dollars = subject.symbol_ == usd_symbol_;
+    auto answer = BlockingSession::instrument(std::move(subject));
+    if (answer && dollars) {
+      answer.value().currency_ = atl::Currency::usd();
+    }
+    return answer;
   }
 
   /**
