@@ -217,13 +217,13 @@ inline std::optional<std::pair<std::string, std::string>> interval_refusal(
   if (trades && std::find(served.begin(), served.end(), interval) != served.end()) {
     return std::nullopt;
   }
+  std::string offered = "a run on this account trades " + runs;
+  if (runs.empty()) {
+    offered = "this account's broker serves no interval a run trades";
+  }
   return std::make_pair(
     std::string("bars.interval"),
-    "bars.interval = \"" + interval + "\": " +
-      (runs.empty() ?
-          std::string("this account's broker serves no interval a run trades") :
-          "a run on this account trades " + runs) +
-      " (a week or a month cannot be told finished while it is read)"
+    "bars.interval = \"" + interval + "\": " + offered + " (a week or a month cannot be told finished while it is read)"
   );
 }
 
