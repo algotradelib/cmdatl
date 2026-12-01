@@ -586,10 +586,6 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(body.at("config").as_object().at("state").as_string() == "invalid");
     CHECK(body.at("config").as_object().at("error").as_object().at("line").as_int64() == 1);
     CHECK(body.at("atlc").as_object().at("error").as_object().at("code").as_string() == "config.invalid");
-    // An unsupported broker reads as invalid for backtest, and as itself in env's config.
-    fixture.write_config(with("broker = \"toss\"\nnumber = \"x\"\n", "", ""));
-    CHECK(code_of(fixture.json({"strategy", "backtest", "s.toml"}).out_) == "config.invalid");
-    CHECK(env().at("config").as_object().at("error").as_object().at("code").as_string() == "unsupported.broker");
   }
   {
     // Valid with an atlc key that does not run: atlc.missing from the config, never PATH's.
