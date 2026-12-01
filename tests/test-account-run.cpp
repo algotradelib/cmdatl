@@ -1579,9 +1579,21 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   settings.cash_ = atl::Money{atl::Decimal64(100000000, 0), atl::Currency::krw()};
   settings.start_ = series.bars_.at(1).timestamp_ + std::chrono::minutes(30);
   atl::mock::Market market({series}, settings, {instrument});
-  atl::BlockingSession<atl::mock::MockClient> inner(
-    std::make_shared<atl::mock::MockClient>(market), atl::mock::MockAccount{}
-  );
+  // The mock's session, its list reshaped by the case: another branch's reference, a date the broker did not state.
+  struct Reshaped : atl::BlockingSession<atl::mock::MockClient> {
+    using atl::BlockingSession<atl::mock::MockClient>::BlockingSession;
+    std::function<void(atl::WorkingOrder<atl::mock::Broker>&)> reshape_;
+    auto working_orders() {
+      auto answer = atl::BlockingSession<atl::mock::MockClient>::working_orders();
+      if (answer && reshape_) {
+        for (auto& row : answer.value().orders_) {
+          reshape_(row);
+        }
+      }
+      return answer;
+    }
+  };
+  Reshaped inner(std::make_shared<atl::mock::MockClient>(market), atl::mock::MockAccount{});
   spit(fixture.dir() / "armed", "");
   cmdatl::OwnerLock lock(fixture.dir().string());
   REQUIRE(
@@ -1598,7 +1610,7 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   policy.lock_ = &lock;
   policy.collar_ = 1;
   policy.phases_.assign(atl::strategy::all_market_phases.begin(), atl::strategy::all_market_phases.end());
-  cmdatl::GuardedSession<atl::BlockingSession<atl::mock::MockClient>> guarded(
+  cmdatl::GuardedSession<Reshaped> guarded(
     inner, policy,
     [&market] {
       return market.now();
@@ -1607,7 +1619,12 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   );
   cmdatl::Claims answer;
   cmdatl::Claim each = cmdatl::Claim::NOT_OURS;
+  bool replace_lock = false;
   guarded.set_ownership([&](const auto& rows) {
+    if (replace_lock) {
+      std::filesystem::remove(fixture.dir() / "lock");
+      spit(fixture.dir() / "lock", "");
+    }
     answer.rows_.assign(rows.size(), each);
     return answer;
   });
@@ -1653,6 +1670,38 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   REQUIRE(guarded.working_orders());
   CHECK(guarded.cancel(ref, whole));
   CHECK(guarded.not_owned() == 2);
+  // Listed under another reference (another branch's order with the run's number, on KIS): not the run's, though the
+  // journal's rule, which matches by number, would own it.
+  const auto mine = guarded.place(order);
+  REQUIRE(mine);
+  const auto number = mine.value().ref_.primary_;
+  inner.reshape_ = [number](auto& row) {
+    if (row.ref_.primary_ == number) {
+      row.ref_.secondary_ = "other-branch";
+    }
+  };
+  REQUIRE(guarded.working_orders());
+  auto substituted = mine.value().ref_;
+  substituted.secondary_ = "other-branch";
+  CHECK(!guarded.cancel(substituted, whole));
+  // Listed with a date the broker did not state (an earlier day's, maybe): the rule's dated evidence decides.
+  inner.reshape_ = [number](auto& row) {
+    if (row.ref_.primary_ == number) {
+      row.order_.ordered_date_assumed_ = true;
+    }
+  };
+  each = cmdatl::Claim::UNSURE;
+  REQUIRE(guarded.working_orders());
+  CHECK(!guarded.cancel(mine.value().ref_, whole));
+  CHECK(guarded.not_owned() == 4);
+  // The lock replaced while ownership is read: nothing goes, and the order rests.
+  each = cmdatl::Claim::OWNED;
+  replace_lock = true;
+  REQUIRE(guarded.working_orders());
+  const auto lost = guarded.cancel(mine.value().ref_, whole);
+  REQUIRE(!lost);
+  CHECK(lost.error().broker_code_ == "lock_lost");
+  CHECK(market.working_orders().orders_.size() == 1);
 }
 
 TEST_CASE("an account run whose calendar cannot be read at start refuses before anything is sent") {

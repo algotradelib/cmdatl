@@ -212,7 +212,8 @@ private:
 };
 
 /**
- * @brief A session whose working-order rows carry no order time, as KIS real-account rows do; everything else forwarded.
+ * @brief A session whose working-order rows carry no order time, as KIS real-account rows do; a case may also hide the
+ *   list for a while (a broker's list lagging) and reshape the holdings; everything else forwarded.
  * @tparam Inner The session it wraps.
  */
 template <typename Inner>
@@ -254,24 +255,36 @@ public:
   auto calendar(atl::Country country, std::optional<atl::Date> from = std::nullopt) {
     return inner_->calendar(country, std::move(from));
   }
-  /** @brief Forwarded. @return The answer. */
+  /** @brief Forwarded, reshaped by `held_` when set. @return The answer. */
   auto holdings() {
-    return inner_->holdings();
+    auto answer = inner_->holdings();
+    if (answer && held_) {
+      held_(answer.value().positions_);
+    }
+    return answer;
   }
   /** @brief Forwarded. @param currency The currency. @return The answer. */
   auto buying_power(atl::Currency currency) {
     return inner_->buying_power(std::move(currency));
   }
-  /** @brief Forwarded, each row's order time removed. @return The answer. */
+  /** @brief Forwarded, each row's order time removed, and no row while `hidden_` says so. @return The answer. */
   auto working_orders() {
     auto answer = inner_->working_orders();
     if (answer) {
       for (auto& row : answer.value().orders_) {
         row.order_.ordered_at_.reset();
       }
+      if (hidden_ && hidden_()) {
+        answer.value().orders_.clear();
+      }
     }
     return answer;
   }
+
+  /** @brief While it returns true, the list shows no row. */
+  std::function<bool()> hidden_;
+  /** @brief Reshapes each holdings read. */
+  std::function<void(std::vector<atl::HoldingPosition>&)> held_;
   /** @brief Forwarded. @param query The query. @return The answer. */
   auto order_history(const atl::OrderHistoryQuery& query) {
     return inner_->order_history(query);
@@ -347,11 +360,13 @@ std::string status_name(atl::OrderStatus status) {
  * @param seed Whether `before` writes the journal (the first start) or only rebuilds the market (a restart).
  * @param stop_after How long the run trades before the signal, on the market's clock.
  * @param undated Whether the run reads working-order rows without their order time (`UndatedSession`).
+ * @param shape Given the `UndatedSession` the run then reads through, to hide its list or reshape its holdings.
  * @return What it answered, and what the market and the journal showed.
  */
 Ran owed_run(
   const PaperFixture& fixture, const std::function<void(Dead&)>& before, bool seed,
-  std::chrono::minutes stop_after = std::chrono::minutes(20), bool undated = false
+  std::chrono::minutes stop_after = std::chrono::minutes(20), bool undated = false,
+  const std::function<void(UndatedSession<Session>&)>& shape = {}
 ) {
   const auto reply_path = fixture.dir() / "owed.reply";
   const auto after_path = fixture.dir() / "owed.after";
@@ -438,8 +453,11 @@ Ran owed_run(
       );
     };
     int code = 0;
-    if (undated) {
+    if (undated || shape) {
       UndatedSession<Session> without_times(session);
+      if (shape) {
+        shape(without_times);
+      }
       code = cmdatl::driver::run_account(
         run, *snapshot.config_, runtest::Program(run.ids_), without_times, without_times, make_clock
       );
@@ -773,6 +791,44 @@ TEST_CASE("a withheld target is released against the holdings an earlier run's f
   CHECK(again.orders_after_.size() == 1);
   CHECK(again.held_after_.at("005930").as_string() == "1");
   CHECK(again.reply_.at("outcome").as_string() == "clean");
+}
+
+TEST_CASE(
+  "an order of the run's that the holdings seem to settle while the list lags keeps the run from ending clean"
+) {
+  PaperFixture fixture;
+  fixture.write_config(kis_config());
+  fixture.arm();
+  script_target(std::nullopt);
+  // The earlier run's buy rests all day; the run's list shows nothing until the signal, and its holdings show one more
+  // share, as an app buy of the same size would: the journal settles the placement from them, and the stop withdraws
+  // nothing. The list then shows the order again: it is the account's own, not another's.
+  const auto ran = owed_run(
+    fixture,
+    [](Dead& dead) {
+      dead.place("005930", atl::OrderSide::BUY, 1, RESTS);
+    },
+    true, std::chrono::minutes(20), true,
+    [](UndatedSession<Session>& view) {
+      view.hidden_ = [] {
+        return !cmdatl::interrupted();
+      };
+      view.held_ = [](std::vector<atl::HoldingPosition>& positions) {
+        atl::HoldingPosition bought;
+        bought.instrument_ = kr("005930");
+        bought.quantity_ = atl::Decimal64(1, 0);
+        bought.sellable_quantity_ = atl::Decimal64(1, 0);
+        positions.push_back(bought);
+      };
+    }
+  );
+  INFO(json::serialize(ran.reply_));
+  CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
+  // Whether the stop's closing pass or only the end's reads see the list again, the order is the run's to account for.
+  CHECK(ran.exit_ == 4);
+  const auto& left = ran.reply_.at("left_resting");
+  CHECK((left.is_null() || left.as_array().empty()));
+  CHECK(status_of(ran, "1") == "pending");
 }
 
 TEST_CASE("an earlier run's order stays owed while its history fails or lags, and a later start settles it") {

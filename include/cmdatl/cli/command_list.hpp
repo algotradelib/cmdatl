@@ -614,7 +614,7 @@ inline std::vector<Command> command_list() {
     .returns(
       "left_resting",
       "on a broker account, orders others placed, left resting: order_id, symbol, side, quantity, price; null when the "
-      "last order list was not read"
+      "last order list was not read or not told apart"
     )
     .exits({Exit::OK, Exit::FAILED, Exit::USAGE, Exit::REFUSED, Exit::UNKNOWN, Exit::PROGRAM, Exit::INTERRUPTED})
     .sends()
