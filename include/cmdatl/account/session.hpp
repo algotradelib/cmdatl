@@ -363,11 +363,10 @@ public:
   auto cancel(const Ref& ref, const atl::AmendInstruction& instruction) {
     using Answer = decltype(inner_->cancel(ref, instruction));
     sys::kill_point("send.before_forward");
-    const bool lost = policy_.lock_ == nullptr || !policy_.lock_->still_at_path();
-    // An order listed in another market (a US order on a Toss account) is never this account's to withdraw; on a run the
-    // ownership rule below decides it, as any order the run did not place.
-    if (lost || (!rule_ && foreign_.count(ref.primary_) != 0)) {
-      // Not another's order: a lost lock is never a refusal the closing pass may leave behind.
+    // A refusal that reaches no broker: `lock_lost`, or `other_market` for an order listed in another market than the
+    // account's (a US order on a Toss account), never this account's to withdraw.
+    const auto refusal = [this, &ref](bool lost) {
+      // Not another's order: neither refusal is one the closing pass may leave behind.
       withheld_.erase(ref.primary_);
       atl::BrokerError error;
       error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
@@ -377,6 +376,13 @@ public:
         "refused before sending: the lock file was replaced" :
         "refused before sending: the order is listed in another market than the account's";
       return Answer(std::move(error));
+    };
+    if (policy_.lock_ == nullptr || !policy_.lock_->still_at_path()) {
+      return refusal(true);
+    }
+    // On a run the ownership rule below decides an order of another market, as any order the run did not place.
+    if (!rule_ && foreign_.count(ref.primary_) != 0) {
+      return refusal(false);
     }
     if (rule_) {
       const auto claim = claim_of(ref);
@@ -391,6 +397,10 @@ public:
         return Answer(std::move(error));
       }
       withheld_.erase(ref.primary_);
+      // The ownership reads (the journal, a broker's history) can take a while: the lock is checked again last.
+      if (!policy_.lock_->still_at_path()) {
+        return refusal(true);
+      }
     }
     ++sends_;
     auto answer = inner_->cancel(ref, instruction);
@@ -504,8 +514,17 @@ private:
     if (matches > 1 || numbered > 1) {
       return Claim::UNSURE;
     }
-    if (own != nullptr && same_order((*listing_)[at].order_, own->order_, today)) {
-      return Claim::OWNED;
+    if (own != nullptr) {
+      const auto& row = (*listing_)[at];
+      // The row carries the run's number today but not the reference or the order the broker gave it: whichever it
+      // is, the journal's rule, which matches by number, cannot make it the run's.
+      if (!(row.ref_ == own->ref_) || !same_order(row.order_, own->order_, today)) {
+        return Claim::UNSURE;
+      }
+      // A date the broker did not state may be an earlier day's (Kiwoom lists one): the rule's dated evidence decides.
+      if (!row.order_.ordered_date_assumed_) {
+        return Claim::OWNED;
+      }
     }
     auto claims = claims_ ? *claims_ : rule_(*listing_);
     if (claims.rows_.size() != listing_->size()) {

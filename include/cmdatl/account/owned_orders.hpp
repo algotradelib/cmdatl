@@ -205,7 +205,8 @@ std::vector<atl::OrderSnapshot> dated_orders(
  * @brief What a run's boundary says of a listing's rows, from the account's journal as it stands: `OWNED` when
  *   `inherited_orders` owns the row; else `UNSURE` when the journal is not this account's or not intact (every row),
  *   the row's number is empty, a placement the journal still owes names it, the journal owes a placement no number
- *   names yet on the row's symbol, or two rows carry the number; else `NOT_OURS`.
+ *   names yet on the row's symbol, a placement line written today names the number (the journal may have settled it
+ *   from the holdings while it still rests), or two rows carry the number; else `NOT_OURS`.
  *
  * Reads the journal file afresh (its own read, never the run's `FileJournal`) and appends nothing.
  * @tparam Tag The broker's tag.
@@ -260,6 +261,17 @@ Claims order_claims(
       named.insert(owed.order_id_);
     }
   }
+  // Every number a placement line written today names: such an order is the account's own or of unknown owner, even
+  // once the journal no longer owes it.
+  std::set<std::string> today_named;
+  for (const auto& entry : replay.entries_) {
+    if (
+      entry.action_ == atl::runner::JournalAction::PLACE && !entry.order_id_.empty() &&
+      in_interval(entry.recorded_at_) && market_day(market, entry.recorded_at_) == today
+    ) {
+      today_named.insert(entry.order_id_);
+    }
+  }
   std::map<std::string, std::size_t> listed;
   for (const auto& row : rows) {
     ++listed[row.ref_.primary_];
@@ -270,7 +282,8 @@ Claims order_claims(
       out.rows_[at_row] = Claim::OWNED;
     } else if (
       !row.ref_.primary_.empty() && listed[row.ref_.primary_] == 1 && named.count(row.ref_.primary_) == 0 &&
-      named.count(row.order_.order_id_) == 0 && unnamed.count(row.order_.instrument_.symbol_) == 0
+      named.count(row.order_.order_id_) == 0 && unnamed.count(row.order_.instrument_.symbol_) == 0 &&
+      today_named.count(row.ref_.primary_) == 0 && today_named.count(row.order_.order_id_) == 0
     ) {
       out.rows_[at_row] = Claim::NOT_OURS;
     }
