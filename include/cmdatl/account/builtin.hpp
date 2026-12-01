@@ -232,6 +232,7 @@ public:
   AccountCheck bind(const std::string& number) {
     namespace atl = algotradelib;
     AccountCheck check;
+    trading_.reset();
     if constexpr (!atl::BrokerCaps<Client>::has_account_discovery) {
       static_cast<void>(number);
       trading_.emplace(client_, account_);
