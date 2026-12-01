@@ -231,7 +231,7 @@ cmdatl auth login --broker kiwoom --env demo # the app key and secret key; Kiwoo
   Before a real account's first order the operator checks it, and orders only on a "go":
   with anything held or resting, Kiwoom's balance is read with KRX, NXT and KRX again, and every position (NXT- and SOR-bought ones included) must show the same quantity and tradable quantity on all three and in the app; a comparison that cannot be made, or that disagrees, is a "no-go".
   An account holding nothing and resting nothing needs no comparison.
-  Either way the account is exclusive to cmdatl for the trial: no order from the app or another program, and no holding of a run symbol cmdatl did not buy (a run's stop cancels every order on the account, and a run sells every share of its symbols).
+  Either way the account is exclusive to cmdatl for the trial: no order from the app or another program, and no holding of a run symbol cmdatl did not buy (a run sells every share of its symbols, and a recovery sweep can take an identical app order for cmdatl's after a lost acknowledgement).
 - `status` and a run's `start` event list both assumptions in `assumed`: `trading_day_from_bars` and `holdings_valuation_only`.
 - Every order goes to KRX (Kiwoom requires a venue); a cancel carries the venue Kiwoom lists for the order.
 - Kiwoom lists a working order with a time and no date; cmdatl takes one as its own only when the day's order history shows the same number, instrument, side, quantity and price today.

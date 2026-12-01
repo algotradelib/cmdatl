@@ -120,8 +120,9 @@ inline const std::vector<ErrorSpec>& error_catalog() {
     {"refused.not_armed", Exit::REFUSED, false,
       "the armed file cmdatl env names is missing: only the operator creates it; ask the operator"},
     {"refused.orders_resting", Exit::REFUSED, false,
-      "a run's withdraw cancels every listed order in the account's market, and only one an earlier run placed today "
-      "on the run's symbols is the run's to withdraw: the operator cancels the others in the broker's app first"},
+      "a run counts every order on the account against its cap and target and withdraws only its own, and only one an "
+      "earlier run placed today on the run's symbols is its own: the operator cancels the others in the broker's app "
+      "first"},
     {"unknown.owed_at_start", Exit::UNKNOWN, false,
       "the account's journal waits on an order on a symbol the run does not trade: ask the operator, who starts a run "
       "on that symbol to settle it from the broker's lists"},
