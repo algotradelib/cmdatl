@@ -148,10 +148,9 @@ void set_tape(Config& config) {
 }
 
 /**
- * @brief States, where a config has the settings, what its holdings read covers, which the broker does not document
- *   (Kiwoom): the KRX request, whose rows list every position and only take their price from the venue, and whose
- *   tradable quantity covers the whole holding. An assertion, not a measurement: one KRX-bought demo share showed the
- *   same rows on KRX and NXT (2026-10-06), and the operator checks the real account before its first order.
+ * @brief States, where a config has the settings, what the broker leaves undocumented (Kiwoom): the KRX holdings request
+ *   lists every position, the venue only pricing it, and a row's tradable quantity covers the whole holding; asserted
+ *   on one demo share (2026-10-06), and checked on the real account before its first order.
  * @param config The config.
  */
 template <typename Config>

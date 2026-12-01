@@ -133,20 +133,15 @@ algotradelib::strategy::MarketPhase market_phase(
 template <typename Session>
 class TradedToday {
 public:
-  /** @brief The broker's capabilities, with a calendar of one day and no session hours. */
+  /** @brief The broker's capabilities, with a calendar of one day and no session hours (the window phases it). */
   struct Caps : Session::Caps {
-    /** @brief This session answers a calendar. */
     static constexpr bool has_calendar = true;
-    /** @brief Of one day only. */
     static constexpr bool has_calendar_range = false;
-    /** @brief With no session hours: the market's window phases it. */
     static constexpr bool has_calendar_sessions = false;
   };
-  /** @brief The broker's tag. */
+  /** @brief The broker's tag, traits and order reference, as the run's recording session names them. */
   using BrokerTag = typename Session::BrokerTag;
-  /** @brief The broker's traits. */
   using Traits = typename Session::Traits;
-  /** @brief An order reference. */
   using Ref = typename Session::Ref;
   /** @brief How many of the account's symbols are read, in order, for the proof. */
   static constexpr std::size_t PROBES = 3;
@@ -173,25 +168,21 @@ public:
   : session_(&session), market_(std::move(market)), symbols_(std::move(symbols)), now_(std::move(now)) {}
 
   /**
-   * @brief Today, open, once proven; else a calendar of no day.
-   * @param country The market; another than the account's is refused, nothing sent.
-   * @param from Ignored: the answer is always today's.
-   * @return The calendar, or the refusal.
+   * @brief Today, open, once proven; else a calendar of no day, as for another country than the account's.
+   * @param country The market.
+   * @return The calendar.
    */
   algotradelib::Result<algotradelib::TradingCalendar> calendar(
-    algotradelib::Country country, std::optional<algotradelib::Date> from = std::nullopt
+    algotradelib::Country country, std::optional<algotradelib::Date> /*from: always today*/ = std::nullopt
   ) {
     namespace atl = algotradelib;
-    static_cast<void>(from);
+    atl::TradingCalendar calendar;
+    calendar.country_ = country;
+    calendar.received_at_ = now_();
     if (country != market_.country_) {
-      atl::BrokerError error;
-      error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
-      error.reached_broker_ = false;
-      error.broker_code_ = "calendar_unsupported";
-      error.message_ = "the account's trading day is known for its own market only";
-      return atl::Result<atl::TradingCalendar>(std::move(error));
+      return atl::Result<atl::TradingCalendar>(std::move(calendar));
     }
-    const auto at = now_();
+    const auto at = calendar.received_at_;
     const auto today = market_.window_.local_date(at);
     if (!proven_ || !(*proven_ == today)) {
       proven_.reset();
@@ -206,9 +197,6 @@ public:
         }
       }
     }
-    atl::TradingCalendar calendar;
-    calendar.country_ = country;
-    calendar.received_at_ = at;
     if (proven_) {
       atl::TradingDay day;
       day.date_ = today;
