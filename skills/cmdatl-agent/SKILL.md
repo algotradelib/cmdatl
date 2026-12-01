@@ -16,7 +16,7 @@ description: How to trade through the cmdatl command line - read positions, cash
 ## The accounts
 
 The mock account and its runs' markets are simulated without costs: nothing reaches a broker or shows how one would answer; `env` says `mock`.
-On a broker's account (`kis-*`, `kiwoom-*`, `alpaca-*`) orders reach the broker, real money on `*-real`: act there only on a task the operator gave (an armed file is not one); on any other `env`, stop and ask.
+On a broker's account (`kis-*`, `kiwoom-*`, `toss-*`, `alpaca-*`) orders reach it, real money on `*-real`: act only on a task the operator gave (an armed file is not one); on any other `env`, stop and ask.
 
 The mock account's clock moves by `cmdatl clock advance` and one simulated second per order command; a broker's account (`cmdatl env` shows `account.broker`) takes every account command but `clock`.
 

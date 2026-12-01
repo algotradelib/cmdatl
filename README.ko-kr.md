@@ -32,6 +32,9 @@ AI 에이전트도 같은 명령으로 계좌를 조회하고, 운영자가 정�
 `order plan`, `order place`, `order cancel`, `order reconcile`, `order release`도 쓸 수 있습니다.
 이 중 주문을 넣거나 취소하는 명령은 `order place`와 `order cancel`뿐입니다.
 실전투자 계좌에서는 실제 주문이 나갑니다.
+- 토스증권 계좌도 같은 명령으로 국내 주식만 거래합니다.
+토스증권은 모의투자가 없어 `env = "real"`로 지정해야 하며, 첫 주문부터 실제 주문입니다.
+토스증권 앱에서 넣은 주문이 남아 있으면 `cmdatl run`이 시작하지 않고, 실행을 멈출 때 취소될 수 있습니다.
 - 운영자가 armed 파일을 만들기 전에는 어떤 주문도 나가지 않습니다.
 - Linux와 macOS에서 빌드하고 시험했습니다. Windows는 아직 지원하지 않습니다.
 

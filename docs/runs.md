@@ -237,6 +237,37 @@ cmdatl auth login --broker kiwoom --env demo # the app key and secret key; Kiwoo
 - Kiwoom answers 1 account request a second; cmdatl reads at one request a second.
 - Kiwoom's recognized refusals are a sell of shares not held and a cancel of nothing left; any other refusal on a real account is an unknown outcome (exit 4), settled by `cmdatl order reconcile` and, for an eligible row, the operator's `cmdatl order release` after reading 미체결 in Kiwoom's app.
 
+### A Toss account
+
+`[account] broker = "toss"` names a Toss account, for KRX shares in won.
+Toss has no demo: the operator file must write `env = "real"`, or every command and run is refused before any login is read (`config.invalid`), and the first order is real money.
+
+```toml
+[account]
+broker = "toss"
+env = "real" # Toss has no demo
+# number = "..." # optional: the login names the account; written, it must match it exactly as Toss shows it
+
+[limits]
+symbols = ["005930"]
+position = { "005930" = 1 }
+order_value = 100000 # in KRW, as every amount on this account
+daily_orders = 3
+```
+
+```sh
+cmdatl auth login --broker toss # the client id and the client secret; asks Toss which account the keys trade
+```
+
+- The commands and runs work as on a KIS account (see [Commands on a KIS account](#commands-on-a-kis-account)); every command and run binds its session to the account Toss lists for the login's number (one listing before the account's directory is made).
+- Only KRX shares: a symbol whose reference data or quote is in another currency (a US share) is refused by `order plan` and `order place` (`refused.currency`, exit 3, nothing sent), refused at a run's start (`run.reference_unreadable`), and gives no price at the placement boundary.
+- Positions and working orders show their `currency`, so the US shares and orders the account holds from the app appear with `USD` beside the KRX ones in `KRW`.
+- A holding Toss reports as a fraction of a share is refused by the order commands (`refused.fractional_holding`, exit 3): the operator settles the fraction in the app.
+- Orders placed in the app, KRX or US, refuse a run's start while they rest (`refused.orders_resting`); a run stopped with a withdraw cancels every working order on the account, US ones included; a disarmed run with an order resting from the app ends exit 4 after its wait.
+  Toss's US day market (09:00-16:50 KST) overlaps KRX's hours, so place nothing in the app while a run is up.
+- A domestic order needs the account's 투자자지시 거래소 set to 통합 (SOR) in the app; otherwise Toss refuses it (`422`), and like every Toss refusal but a rate limit that is an unknown outcome: exit 4, the row owed and the symbol held until the operator's `order release`.
+- Bars and quotes are KRX and NXT combined; a day order routed through SOR can rest on NXT and fill until 20:00.
+
 ### A run budget
 
 `limits.budget` in the operator's file is a run's starting cash, in the account's currency: buys spend it, sells return their proceeds, and the run never borrows; a run sells only the shares it bought.
