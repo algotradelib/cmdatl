@@ -232,6 +232,7 @@ public:
   AccountCheck bind(const std::string& number) {
     namespace atl = algotradelib;
     AccountCheck check;
+    traded_.reset();
     trading_.reset();
     if constexpr (!atl::BrokerCaps<Client>::has_account_discovery) {
       static_cast<void>(number);
@@ -240,7 +241,7 @@ public:
       check = listed_account(number);
     }
     if constexpr (!atl::BrokerCaps<Client>::has_calendar) {
-      // Over the bound session: today is proven from the account's own reads.
+      // Built over the session once it is bound, never over an unbound one.
       if (trading_) {
         traded_.emplace(market_ ? *market_ : *trading_, account_market_, symbols_);
       }
