@@ -33,6 +33,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -110,6 +111,8 @@ struct Ran {
   std::vector<json::object> events_;
   /** @brief What the market held after the run, by symbol. */
   json::object held_after_;
+  /** @brief The symbols of the orders still working on the market after the run, sorted. */
+  std::vector<std::string> working_after_;
   /** @brief The net position the program read on each bar, history included. */
   std::vector<std::string> program_held_;
 };
@@ -207,7 +210,8 @@ bool& dollar_reference() {
 /**
  * @brief Runs `run_account` on 005930 in a child, on a fresh mock market of 005930 and 000660 from 09:30 KST of the
  *   third day of bars.
- *   The child raises SIGINT once an order rests on the market, so a run that places stops itself.
+ *   The child raises SIGINT once an order rests on the market (or once `raise_when` says so), so a run that places
+ *   stops itself.
  * @param fixture The fixture (operator file, state root).
  * @param before Called in the child with the market and the session before the run (an order or a holding).
  * @param scrubbed Whether the run trades as a broker folder's run does, through `ScrubbedSession`.
@@ -215,6 +219,7 @@ bool& dollar_reference() {
  * @param own_market_data Whether market data is read through a second session on the same client, as on a KIS demo.
  * @param minutes Whether the run trades one-minute bars (`minute_bars`), from 09:05:30 KST, instead of daily ones.
  * @param minutes_from The minute bars' first minute after 09:00 (`minute_bars`); the run starts 5 minutes 30 after it.
+ * @param raise_when Called in the child after each slice; when given, SIGINT is raised once it returns true instead.
  * @return What it answered, and what the market held and the program read.
  */
 Ran run_account_child(
@@ -222,7 +227,7 @@ Ran run_account_child(
   const std::function<void(atl::mock::Market&, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>&)>&
     before = {},
   bool scrubbed = false, const std::function<void(std::chrono::nanoseconds)>& on_sleep = {},
-  bool own_market_data = false, bool minutes = false, int minutes_from = 0
+  bool own_market_data = false, bool minutes = false, int minutes_from = 0, const std::function<bool()>& raise_when = {}
 ) {
   const auto reply_path = fixture.dir() / "account.reply";
   const auto after_path = fixture.dir() / "account.after";
@@ -290,12 +295,12 @@ Ran run_account_child(
             std::chrono::duration_cast<std::chrono::steady_clock::duration>(market.now().time_since_epoch())
           );
         },
-        [&market, &raised, &on_sleep](std::chrono::nanoseconds duration) {
+        [&market, &raised, &on_sleep, &raise_when](std::chrono::nanoseconds duration) {
           if (on_sleep) {
             on_sleep(duration);
           }
           market.advance_to(market.now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(duration));
-          if (!raised && !market.working_orders().orders_.empty()) {
+          if (!raised && (raise_when ? raise_when() : !market.working_orders().orders_.empty())) {
             raised = true;
             ::raise(SIGINT);
           }
@@ -332,9 +337,13 @@ Ran run_account_child(
     for (const auto& net : runtest::script().held_) {
       read.push_back(json::value(net));
     }
+    json::array working;
+    for (const auto& row : market.working_orders().orders_) {
+      working.push_back(json::value(row.order_.instrument_.symbol_));
+    }
     std::FILE* after = std::fopen(after_path.c_str(), "w");
     if (after != nullptr) {
-      std::fputs(json::serialize(json::object{{"held", held}, {"read", read}}).c_str(), after);
+      std::fputs(json::serialize(json::object{{"held", held}, {"read", read}, {"working", working}}).c_str(), after);
       std::fclose(after);
     }
     std::fflush(nullptr);
@@ -367,6 +376,10 @@ Ran run_account_child(
   if (std::filesystem::exists(after_path)) {
     const auto after = json::parse(slurp(after_path)).as_object();
     ran.held_after_ = after.at("held").as_object();
+    for (const auto& symbol : after.at("working").as_array()) {
+      ran.working_after_.emplace_back(symbol.as_string());
+    }
+    std::sort(ran.working_after_.begin(), ran.working_after_.end());
     for (const auto& net : after.at("read").as_array()) {
       ran.program_held_.emplace_back(net.as_string());
     }
@@ -809,6 +822,65 @@ TEST_CASE("an account run refuses to start with an order resting anywhere on the
   CHECK(code_of(ran) == "refused.orders_resting");
   CHECK(events_of(ran, "start").empty());
   CHECK(!std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
+}
+
+TEST_CASE("an account run withdraws only its own order at a signal and names the orders it did not place") {
+  PaperFixture fixture;
+  fixture.write_config(kis_config());
+  fixture.arm();
+  one_decision();
+  // Once the run's own buy rests, two orders arrive as from the broker's app, far below the market: one on the run's
+  // symbol, one on another. The signal comes half a minute later, after the run has listed them.
+  atl::mock::Market* market = nullptr;
+  atl::BlockingSession<atl::mock::MockClient>* app = nullptr;
+  std::optional<std::chrono::system_clock::time_point> placed_at;
+  const auto ran = run_account_child(
+    fixture,
+    [&](atl::mock::Market& m, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>& s) {
+      market = &m;
+      app = &s;
+    },
+    false,
+    [&](std::chrono::nanoseconds) {
+      if (placed_at || market->working_orders().orders_.empty()) {
+        return;
+      }
+      for (const char* symbol : {"005930", "000660"}) {
+        atl::OrderRequest order;
+        order.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
+        order.side_ = atl::OrderSide::BUY;
+        order.type_ = atl::OrderType::LIMIT;
+        order.quantity_ = atl::Decimal64(1, 0);
+        order.price_ = atl::Decimal64(60000, 0);
+        REQUIRE(app->place(order));
+      }
+      placed_at = market->now();
+    },
+    false, false, 0,
+    [&] {
+      return placed_at && !(market->now() < *placed_at + std::chrono::seconds(30));
+    }
+  );
+  INFO(json::serialize(ran.reply_));
+  CHECK(ran.exit_ == 0);
+  CHECK(ran.reply_.at("outcome").as_string() == "clean");
+  CHECK(ran.reply_.at("stopped").as_string() == "signal");
+  CHECK(events_of(ran, "placed").size() == 1);
+  CHECK(ran.reply_.at("refused").at("not_owned").as_int64() == 2);
+  // Its own buy is withdrawn; the two others rest, named in the reply and the end line.
+  CHECK(ran.working_after_ == std::vector<std::string>{"000660", "005930"});
+  const auto& left = ran.reply_.at("left_resting").as_array();
+  REQUIRE(left.size() == 2);
+  std::vector<std::string> named;
+  for (const auto& row : left) {
+    CHECK(row.at("price").as_string() == "60000");
+    named.emplace_back(row.at("symbol").as_string());
+  }
+  std::sort(named.begin(), named.end());
+  CHECK(named == ran.working_after_);
+  const auto ends = events_of(ran, "end");
+  REQUIRE(ends.size() == 1);
+  CHECK(ends.front().at("left_resting") == ran.reply_.at("left_resting"));
 }
 
 TEST_CASE("an account run starts holding one of its symbols and sends nothing for a target it holds") {
@@ -1468,6 +1540,94 @@ TEST_CASE("once a stop is latched, the boundary refuses every placement before t
   CHECK(!guarded.place(order));
   CHECK(reasons == std::vector<std::string>{"stopping", "stopping"});
   CHECK(market.working_orders().orders_.empty());
+}
+
+TEST_CASE("with the ownership rule on, the boundary cancels only what the rule owns or what it placed itself today") {
+  PaperFixture fixture;
+  const auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
+  atl::Instrument instrument;
+  instrument.id_ = series.instrument_;
+  instrument.currency_ = atl::Currency::krw();
+  instrument.lot_size_ = atl::Decimal64::parse("1");
+  instrument.price_rule_ = algotradelib::krx::equity_price_rule();
+  atl::mock::MarketSettings settings;
+  settings.cash_ = atl::Money{atl::Decimal64(100000000, 0), atl::Currency::krw()};
+  settings.start_ = series.bars_.at(1).timestamp_ + std::chrono::minutes(30);
+  atl::mock::Market market({series}, settings, {instrument});
+  atl::BlockingSession<atl::mock::MockClient> inner(
+    std::make_shared<atl::mock::MockClient>(market), atl::mock::MockAccount{}
+  );
+  spit(fixture.dir() / "armed", "");
+  cmdatl::OwnerLock lock(fixture.dir().string());
+  REQUIRE(
+    lock.acquire(
+      std::chrono::milliseconds(0),
+      [] {
+        return false;
+      },
+      [](const std::string&) {}
+    ) == cmdatl::OwnerLock::Outcome::HELD
+  );
+  cmdatl::PlacementPolicy policy;
+  policy.armed_ = (fixture.dir() / "armed").string();
+  policy.lock_ = &lock;
+  policy.collar_ = 1;
+  policy.phases_.assign(atl::strategy::all_market_phases.begin(), atl::strategy::all_market_phases.end());
+  cmdatl::GuardedSession<atl::BlockingSession<atl::mock::MockClient>> guarded(
+    inner, policy,
+    [&market] {
+      return market.now();
+    },
+    {}
+  );
+  cmdatl::Claims answer;
+  cmdatl::Claim each = cmdatl::Claim::NOT_OURS;
+  guarded.set_ownership([&](const auto& rows) {
+    answer.rows_.assign(rows.size(), each);
+    return answer;
+  });
+  atl::OrderRequest order;
+  order.instrument_ = series.instrument_;
+  order.side_ = atl::OrderSide::BUY;
+  order.type_ = atl::OrderType::LIMIT;
+  order.quantity_ = atl::Decimal64(1, 0);
+  order.price_ = atl::Decimal64(60000, 0);
+  atl::AmendInstruction whole;
+  whole.all_remaining_ = true;
+  // Another's order, listed: refused as another's, then as one it cannot tell (an unreadable journal).
+  const auto other = inner.place(order);
+  REQUIRE(other);
+  const auto& ref = other.value().ref_;
+  REQUIRE(guarded.working_orders());
+  answer.verified_ = true;
+  const auto refused = guarded.cancel(ref, whole);
+  REQUIRE(!refused);
+  CHECK(refused.error().broker_code_ == "not_owned");
+  CHECK(!refused.error().reached_broker_);
+  CHECK(guarded.withheld(ref.primary_));
+  answer.verified_ = false;
+  each = cmdatl::Claim::UNSURE;
+  REQUIRE(guarded.working_orders());
+  CHECK(!guarded.cancel(ref, whole));
+  CHECK(!guarded.withheld(ref.primary_));
+  CHECK(guarded.not_owned() == 2);
+  CHECK(guarded.sends() == 0);
+  CHECK(market.working_orders().orders_.size() == 1);
+  // The run's own placements go by the broker's acceptance today, before any listing shows one and when a listing shows
+  // it though the journal cannot tell (still unreadable here).
+  const auto own = guarded.place(order);
+  REQUIRE(own);
+  CHECK(guarded.cancel(own.value().ref_, whole));
+  const auto listed = guarded.place(order);
+  REQUIRE(listed);
+  REQUIRE(guarded.working_orders());
+  CHECK(guarded.cancel(listed.value().ref_, whole));
+  // Listed and owned by the rule: it goes.
+  answer.verified_ = true;
+  each = cmdatl::Claim::OWNED;
+  REQUIRE(guarded.working_orders());
+  CHECK(guarded.cancel(ref, whole));
+  CHECK(guarded.not_owned() == 2);
 }
 
 TEST_CASE("an account run whose calendar cannot be read at start refuses before anything is sent") {
