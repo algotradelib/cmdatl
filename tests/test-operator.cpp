@@ -127,7 +127,6 @@ TEST_CASE("the operator's file: every rule refused alone, with its line and colu
     {"kis with a number not 12345678-01", with("broker = \"kis\"\nnumber = \"x\"\n", "", ""), "config.invalid", 3},
     {"kis with an unknown env", with("broker = \"kis\"\nenv = \"paper\"\nnumber = \"12345678-01\"\n", "", ""),
       "config.invalid", 3},
-    {"kiwoom", with("broker = \"kiwoom\"\nnumber = \"x\"\n", "", ""), "unsupported.broker", 2},
     {"toss", with("broker = \"toss\"\nnumber = \"x\"\n", "", ""), "unsupported.broker", 2},
     {"a broker no folder can be named", with("broker = \"paper_x\"\nnumber = \"x\"\n", "", ""), "config.invalid", 2},
     {"no broker", with("number = \"x\"\n", "", ""), "config.invalid", 0},
@@ -589,7 +588,7 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(body.at("config").as_object().at("error").as_object().at("line").as_int64() == 1);
     CHECK(body.at("atlc").as_object().at("error").as_object().at("code").as_string() == "config.invalid");
     // An unsupported broker reads as invalid for backtest, and as itself in env's config.
-    fixture.write_config(with("broker = \"kiwoom\"\nnumber = \"x\"\n", "", ""));
+    fixture.write_config(with("broker = \"toss\"\nnumber = \"x\"\n", "", ""));
     CHECK(code_of(fixture.json({"strategy", "backtest", "s.toml"}).out_) == "config.invalid");
     CHECK(env().at("config").as_object().at("error").as_object().at("code").as_string() == "unsupported.broker");
   }
@@ -611,7 +610,7 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(body.at("atlc").as_object().at("source").as_string() == "config");
     CHECK(body.at("atlc").as_object().at("version").as_string() == "0.0.0-9000");
     CHECK(body.at("account").as_object().at("number").as_string() == "paper-0001");
-    CHECK(body.at("modes") == boost::json::array{"mock", "kis", "alpaca"});
+    CHECK(body.at("modes") == boost::json::array{"mock", "kis", "kiwoom", "alpaca"});
     CHECK(body.at("schema_version").as_int64() == cmdatl::SCHEMA_VERSION);
     CHECK(body.at("mock").as_object().at("cash").as_string() == "100000000");
     CHECK(body.at("capabilities").as_object().at("clock").as_bool());

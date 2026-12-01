@@ -1769,6 +1769,85 @@ TEST_CASE("on a broker's account the phase is checked at the boundary's sample a
   }
 }
 
+namespace {
+
+/** @brief The mock session, with its newest daily bar dated as the test says: what proves a day to `TradedToday`. */
+struct DatedBars : HookedSession {
+  using HookedSession::HookedSession;
+  /** @brief The newest bar's date, KST midnight; none for no bar. */
+  std::optional<std::string> traded_;
+  /** @brief How many bar reads were made. */
+  int reads_{0};
+
+  /** @brief One bar, open-stamped, or none. @param query The query. @return The series. */
+  atl::Result<atl::BarSeries> bars(atl::BarQuery query) {
+    ++reads_;
+    atl::BarSeries series;
+    series.instrument_ = query.instrument_;
+    series.stamp_ = atl::BarStamp::OPEN;
+    if (traded_) {
+      atl::Bar bar;
+      bar.timestamp_ = kst(*traded_ + "T00:00");
+      bar.volume_ = atl::Decimal64(100, 0);
+      series.bars_.push_back(bar);
+    }
+    return atl::Result<atl::BarSeries>(std::move(series));
+  }
+};
+
+/** @brief The stand-in with a market-data session that proves its day from bars, as for a broker without a calendar. */
+struct UndatedStandIn : StandIn {
+  std::unique_ptr<DatedBars> bars_ = std::make_unique<DatedBars>(client_, atl::mock::MockAccount{});
+  cmdatl::TradedToday<DatedBars> traded_{
+    *bars_, cmdatl::market_of_word("kr"), {"005930", "000660"}, [this] {
+      return times_.back();
+    }
+  };
+
+  /** @brief The market-data session. @return It. */
+  cmdatl::TradedToday<DatedBars>& market() {
+    return traded_;
+  }
+};
+
+} // namespace
+
+TEST_CASE("without a broker's calendar a day opens only once its own bars show a trade, and nothing is placed before") {
+  const KisFixture fixture;
+  fixture.paper_.arm();
+  UndatedStandIn setup;
+  const auto plan = std::vector<std::string>{"order", "plan", "005930", "--target", "1", "--limit", "78000"};
+  // A holiday (the newest bar is the day before) and the morning before the first trade read the same: unknown.
+  setup.market_->advance_to(kst("2024-03-26T10:00"));
+  setup.times_ = {kst("2024-03-26T10:00")};
+  setup.bars_->traded_ = "2024-03-25";
+  auto ran = run_on(setup, {"status"});
+  INFO(ran.out_);
+  CHECK(reply_of(ran.out_).at("phase").as_string() == "unknown");
+  ran = run_on(setup, plan);
+  INFO(ran.out_);
+  CHECK(code_of(ran.out_) == "refused.phase");
+  CHECK(setup.trading().places_ == 0);
+  CHECK(setup.bars_->reads_ > 0);
+  // Today's trade proves the day, once: later answers read nothing.
+  setup.bars_->traded_ = "2024-03-26";
+  ran = run_on(setup, plan);
+  INFO(ran.out_);
+  REQUIRE(ran.exit_ == 0);
+  const auto reads = setup.bars_->reads_;
+  ran = run_on(setup, {"order", "place", std::string(reply_of(ran.out_).at("plan_id").as_string())});
+  INFO(ran.out_);
+  CHECK(ran.exit_ == 0);
+  CHECK(setup.trading().places_ == 1);
+  CHECK(setup.bars_->reads_ == reads);
+  // At the window's close the proven day is post_close: refused, nothing more forwarded.
+  setup.times_ = {kst("2024-03-26T15:30")};
+  ran = run_on(setup, {"order", "plan", "000660", "--target", "1", "--limit", "180000"});
+  INFO(ran.out_);
+  CHECK(code_of(ran.out_) == "refused.phase");
+  CHECK(setup.trading().places_ == 1);
+}
+
 TEST_CASE("on a broker's account an order command beside a run is busy and both count the journal's placements") {
   {
     const KisFixture fixture;

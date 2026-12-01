@@ -861,6 +861,45 @@ TEST_CASE("a KIS run reads KRX's tape on every config it builds on demo and on r
   }
 }
 
+TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from a login that names its account") {
+  using KiwoomBroker = cmdatl::driver::BuiltinAccountBroker<atl::kiwoom::KiwoomBlockingClient>;
+  using cmdatl::driver::BuiltinBrokerTest;
+  // Fake keys: identify only reads the documents, and nothing here connects.
+  const std::string demo =
+    R"({"appkey":"fake-key","secretkey":"fake-secret","demo":true,"account_number":"5012345678"})";
+  cmdatl::OperatorConfig config;
+  config.broker_ = "kiwoom";
+  config.env_ = "demo";
+  KiwoomBroker broker;
+  auto effective = config;
+  std::string market_data;
+  REQUIRE(!broker.identify(json::object{}, config, {demo}, effective, market_data));
+  CHECK(effective.number_ == "5012345678");
+  const auto& trading = BuiltinBrokerTest::trading(broker);
+  CHECK(trading.market_tape_ == atl::kiwoom::MarketTape::KRX);
+  CHECK(trading.holdings_venue_ == atl::Venue::KRX);
+  CHECK(trading.holdings_position_scope_ == atl::kiwoom::KiwoomPositionScope::VALUATION_ONLY);
+  CHECK(trading.holdings_sellable_scope_ == atl::kiwoom::KiwoomSellableScope::WHOLE_HOLDING);
+  CHECK(market_data == "own, KRX");
+  CHECK(cmdatl::brokers::order_route_of<atl::BrokerTraits<atl::kiwoom::KiwoomBlockingClient>>() == atl::Venue::KRX);
+  // KIS routes an unnamed order to KRX itself, and Alpaca takes none: cmdatl names no venue for them.
+  CHECK(cmdatl::brokers::order_route_of<atl::BrokerTraits<atl::kis::KisBlockingClient>>() == atl::Venue::UNSPECIFIED);
+  CHECK(
+    cmdatl::brokers::order_route_of<atl::BrokerTraits<atl::alpaca::AlpacaBlockingClient>>() == atl::Venue::UNSPECIFIED
+  );
+  // Both assumptions show in status and on the start line; KIS, which states both, shows none.
+  CHECK(
+    cmdatl::account_assumptions<atl::BlockingSession<atl::kiwoom::KiwoomBlockingClient>>() ==
+    json::array{"trading_day_from_bars", "holdings_valuation_only"}
+  );
+  CHECK(cmdatl::account_assumptions<atl::BlockingSession<atl::kis::KisBlockingClient>>().empty());
+  // A login stored before cmdatl learned the account is refused with the login to run again.
+  KiwoomBroker unnamed;
+  CHECK(unnamed.identify(
+    json::object{}, config, {R"({"appkey":"fake-key","secretkey":"fake-secret","demo":true})"}, effective, market_data
+  ));
+}
+
 TEST_CASE("an Alpaca account's number comes from its login, its paper keys save no token and read bars") {
   using AlpacaBroker = cmdatl::driver::BuiltinAccountBroker<atl::alpaca::AlpacaBlockingClient>;
   // Fake keys: identify only reads the documents, and nothing here connects.

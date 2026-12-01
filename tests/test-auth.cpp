@@ -307,8 +307,11 @@ TEST_CASE("auth login stores each broker's canonical document, masked in the rep
 
   reply = login_with(store, "kiwoom", "demo", R"({"appkey":")" + KEY + R"(","secretkey":")" + SECRET + R"("})");
   REQUIRE(reply.exit_ == Exit::OK);
-  CHECK(store.items_.at("kiwoom/demo") == R"({"appkey":")" + KEY + R"(","secretkey":")" + SECRET + R"(","demo":true})");
-  CHECK_FALSE(reply.body_.contains("account"));
+  CHECK(
+    store.items_.at("kiwoom/demo") ==
+    R"({"appkey":")" + KEY + R"(","secretkey":")" + SECRET + R"(","demo":true,"account_number":"PA0000000001"})"
+  );
+  CHECK(reply.body_.at("account").as_string() == "PA****");
 
   // Toss has no demo: no --env needed, real only, and no demo field stored.
   reply = login_with(store, "toss", "", R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"("})");
@@ -794,7 +797,12 @@ public:
       if (logout) {
         reply = auth::logout({request.broker_, request.env_}, 0, std::cerr, &store);
       } else {
-        reply = auth::login(request, 0, std::cerr, &store);
+        // A broker that lists its accounts names one; nothing is sent.
+        auto named = request;
+        named.discover_ = [](const std::string&) {
+          return std::string("1234567890");
+        };
+        reply = auth::login(named, 0, std::cerr, &store);
       }
       termios now{};
       const bool echo = ::tcgetattr(0, &now) == 0 && (now.c_lflag & ECHO) != 0;
@@ -990,7 +998,7 @@ TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
       R"({"app_key":")" + KEY + R"(","app_secret":")" + SECRET + R"(","account_number":"12345678","demo":true})"
     );
   }
-  SECTION("Kiwoom: the environment and the keys, no account") {
+  SECTION("Kiwoom: the environment and the keys; the account is asked of Kiwoom") {
     const ScratchDir dir;
     TerminalLogin child(dir.path(), {});
     REQUIRE(child.wait_for("Choose 1-4: "));
@@ -1008,7 +1016,8 @@ TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
       child.transcript(), {"Which broker?", "Which environment?", "Type real to go on: ", "App key: ", "Secret key: "}
     ));
     CHECK(
-      slurp(dir.path() / "kiwoom_real") == R"({"appkey":")" + KEY + R"(","secretkey":")" + SECRET + R"(","demo":false})"
+      slurp(dir.path() / "kiwoom_real") ==
+      R"({"appkey":")" + KEY + R"(","secretkey":")" + SECRET + R"(","demo":false,"account_number":"1234567890"})"
     );
   }
   SECTION("Toss: no environment and no account") {

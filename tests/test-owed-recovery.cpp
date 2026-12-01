@@ -1225,6 +1225,25 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
   other = working("7");
   other.order_.ordered_date_assumed_ = true;
   CHECK(owners(replay, named, {other}) == std::vector<std::string>{""});
+  // An assumed date (a Kiwoom working row) counts only on exactly one dated, matching history row of today.
+  const auto history = [&](const std::string& number) {
+    return working(number).order_;
+  };
+  const auto dated = [&](const std::vector<atl::OrderSnapshot>& rows) {
+    return inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {other}, rows);
+  };
+  CHECK(dated({history("7")}) == std::vector<std::string>{"a-1"});
+  CHECK(dated({}) == std::vector<std::string>{""});
+  CHECK(dated({history("7"), history("7")}) == std::vector<std::string>{""});
+  auto yesterday = history("7");
+  yesterday.ordered_at_ = at - std::chrono::hours(24);
+  CHECK(dated({yesterday}) == std::vector<std::string>{""});
+  auto assumed = history("7");
+  assumed.ordered_date_assumed_ = true;
+  CHECK(dated({assumed}) == std::vector<std::string>{""});
+  auto mismatched = history("7");
+  mismatched.quantity_ = atl::Decimal64(3, 0);
+  CHECK(dated({mismatched, history("7")}) == std::vector<std::string>{""});
   CHECK(
     inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today + 1, {working("7")}) ==
     std::vector<std::string>{""}
