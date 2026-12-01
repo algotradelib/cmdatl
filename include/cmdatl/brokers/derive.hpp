@@ -213,6 +213,24 @@ struct Entry {
 };
 
 /**
+ * @brief Of cmdatl's interval words, those a client serves (`supports_interval`).
+ * @tparam Caps The client's `algotradelib::BrokerCaps`.
+ * @return The words, in `INTERVAL_WORDS` order.
+ */
+template <typename Caps>
+std::vector<std::string> served_intervals() {
+  std::vector<std::string> out;
+  for (const auto word : INTERVAL_WORDS) {
+    for (const auto interval : algotradelib::all_bar_intervals) {
+      if (algotradelib::bar_interval_name(interval) == word && Caps::supports_interval(interval)) {
+        out.emplace_back(word);
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * @brief A client's entry, from its traits.
  * @tparam Client The client.
  * @return The entry.
@@ -226,16 +244,7 @@ Entry entry() {
   };
   // Only an account cmdatl trades needs its number: a bar source's login (Kiwoom, Toss) is stored as typed.
   out.discovers_ = algotradelib::BrokerCaps<Client>::has_account_discovery && facts_of<Client>().account_;
-  for (const auto word : INTERVAL_WORDS) {
-    for (const auto interval : algotradelib::all_bar_intervals) {
-      if (
-        algotradelib::bar_interval_name(interval) == word &&
-        algotradelib::BrokerCaps<Client>::supports_interval(interval)
-      ) {
-        out.intervals_.emplace_back(word);
-      }
-    }
-  }
+  out.intervals_ = served_intervals<algotradelib::BrokerCaps<Client>>();
   return out;
 }
 

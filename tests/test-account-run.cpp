@@ -141,6 +141,32 @@ std::vector<json::object> events_of(const Ran& ran, const std::string& kind) {
 }
 
 /**
+ * @brief Thirty one-minute bars of a symbol from 09:00 KST on Monday 2024-03-25, stamped at their open as KIS stamps
+ *   them, flat at 78,000 (a buy limited below it never fills).
+ * @param symbol The symbol.
+ * @return The series.
+ */
+atl::BarSeries minute_bars(const std::string& symbol) {
+  atl::BarSeries series;
+  series.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
+  series.interval_ = atl::BarInterval::ONE_MINUTE;
+  series.stamp_ = atl::BarStamp::OPEN;
+  series.currency_ = atl::Currency::krw();
+  for (int k = 0; k < 30; ++k) {
+    atl::Bar bar;
+    // 2024-03-25 00:00 UTC (day 19807) is 09:00 KST.
+    bar.timestamp_ = std::chrono::system_clock::time_point{} + std::chrono::hours(24 * 19807) + std::chrono::minutes(k);
+    bar.open_ = atl::Decimal64(78000, 0);
+    bar.high_ = atl::Decimal64(78000, 0);
+    bar.low_ = atl::Decimal64(78000, 0);
+    bar.close_ = atl::Decimal64(78000, 0);
+    bar.volume_ = atl::Decimal64(1000, 0);
+    series.bars_.push_back(bar);
+  }
+  return series;
+}
+
+/**
  * @brief Runs `run_account` on 005930 in a child, on a fresh mock market of 005930 and 000660 from 09:30 KST of the
  *   third day of bars.
  *   The child raises SIGINT once an order rests on the market, so a run that places stops itself.
@@ -149,6 +175,7 @@ std::vector<json::object> events_of(const Ran& ran, const std::string& kind) {
  * @param scrubbed Whether the run trades as a broker folder's run does, through `ScrubbedSession`.
  * @param on_sleep Called in the child with each slice the clock sleeps, before the market moves.
  * @param own_market_data Whether market data is read through a second session on the same client, as on a KIS demo.
+ * @param minutes Whether the run trades one-minute bars (`minute_bars`), from 09:05:30 KST, instead of daily ones.
  * @return What it answered, and what the market held and the program read.
  */
 Ran run_account_child(
@@ -156,7 +183,7 @@ Ran run_account_child(
   const std::function<void(atl::mock::Market&, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>&)>&
     before = {},
   bool scrubbed = false, const std::function<void(std::chrono::nanoseconds)>& on_sleep = {},
-  bool own_market_data = false
+  bool own_market_data = false, bool minutes = false
 ) {
   const auto reply_path = fixture.dir() / "account.reply";
   const auto after_path = fixture.dir() / "account.after";
@@ -173,9 +200,9 @@ Ran run_account_child(
     ::dup2(err, STDERR_FILENO);
     ::close(err);
     cmdatl::handle_signals();
-    const auto series = runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
+    const auto series = minutes ? minute_bars("005930") : runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
     // Another symbol of the account, outside the run: an order or a holding the run must leave alone.
-    const auto other = runtest::bars_of("000660", 10, atl::BarInterval::ONE_DAY);
+    const auto other = minutes ? minute_bars("000660") : runtest::bars_of("000660", 10, atl::BarInterval::ONE_DAY);
     std::vector<atl::Instrument> instruments;
     for (const auto* listed : {&series, &other}) {
       atl::Instrument instrument;
@@ -189,7 +216,9 @@ Ran run_account_child(
     }
     atl::mock::MarketSettings settings;
     settings.cash_ = atl::Money{atl::Decimal64(100000000, 0), atl::Currency::krw()};
-    settings.start_ = series.bars_.at(2).timestamp_ + std::chrono::minutes(30);
+    settings.start_ = minutes ?
+      series.bars_.at(5).timestamp_ + std::chrono::seconds(30) :
+      series.bars_.at(2).timestamp_ + std::chrono::minutes(30);
     atl::mock::Market market({series, other}, settings, instruments);
     auto client = std::make_shared<atl::mock::MockClient>(market);
     atl::BlockingSession<atl::mock::MockClient> session(client, atl::mock::MockAccount{});
@@ -206,6 +235,7 @@ Ran run_account_child(
     run.symbols_ = {"005930"};
     run.ids_ = {series.instrument_};
     run.warmup_ = runtest::script().warmup_;
+    run.interval_ = minutes ? atl::BarInterval::ONE_MINUTE : atl::BarInterval::ONE_DAY;
     run.account_dir_ = *cmdatl::account_dir(*snapshot.config_);
     bool raised = false;
     const auto make_clock = [&](std::function<void()> after_slice) {
@@ -589,6 +619,25 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
   CHECK(ran.reply_.at("holdings_at_end_error").is_null());
   // The account's journal, kept for the next run.
   CHECK(std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
+}
+
+TEST_CASE("an account run on minute bars warms up on the minutes so far and places on a live bar") {
+  // Started at 09:05:30 with a warm-up of ten bars: the first read holds five closed minutes, fed as history; the run
+  // decides on the tenth, the 09:09 minute, at the first poll after it ends, polling bars every ten seconds.
+  PaperFixture fixture;
+  fixture.write_config(kis_config());
+  fixture.arm();
+  runtest::script() = runtest::Script{};
+  runtest::script().warmup_ = 10;
+  runtest::script().decisions_ = {{10, runtest::Decision{1, "0.98"}}};
+  const auto ran = run_account_child(fixture, {}, false, {}, false, true);
+  CHECK(ran.exit_ == 0);
+  REQUIRE(!ran.events_.empty());
+  CHECK(ran.events_.front().at("interval").as_string() == "1m");
+  const auto placed = events_of(ran, "placed");
+  REQUIRE(placed.size() == 1);
+  CHECK(placed.front().at("at").as_string() == "2024-03-25T09:10:00+09:00");
+  CHECK(ran.reply_.at("outcome").as_string() == "clean");
 }
 
 TEST_CASE("an account run signalled while it waits for the account ends 130 with no start and no read") {

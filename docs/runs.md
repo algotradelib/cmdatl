@@ -12,7 +12,7 @@ cmdatl run dip.toml params.lookback=30 > run.jsonl # the same, into a file
   The agent commands do not see a run's orders, and a run's holdings at its end are a result, not an account anything can trade.
 - The run's settings describe the market, read exactly as `cmdatl strategy backtest` reads them: the bars, `[replay] cash`, the costs, the instruments.
   The operator's file describes what may be placed: `limits.symbols`, the position caps (a run with several symbols gets the smallest of their caps), `order_value`, `daily_orders` (per run, per 24 hours of market time), `order_type`, `collar` and `phases`; no setting loosens them.
-- A run needs `[replay] market = "kr"`, daily bars from a file (not a store), `[orders] type = "limit"` with an `offset` within `limits.collar`, symbols in `limits.symbols`, and the armed file: each missing one is refused before anything is built.
+- A run on the mock market needs `[replay] market = "kr"`, daily bars from a file (not a store), `[orders] type = "limit"` with an `offset` within `limits.collar`, symbols in `limits.symbols`, and the armed file: each missing one is refused before anything is built.
   It also needs a program without `on_fill`, a warm-up of at most 10,000 bars, and daily bars: those are refused by the run itself, after the program is built and before anything is placed.
   A program with `on_open` or `on_close` is refused too: `run` learns it from `atlc check --info` and answers `program.live_unsupported` before anything is built.
   Every refusal says what to do in `error.next`.
@@ -59,10 +59,21 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
   Without a real login a demo run refuses to start.
 - The account is the login's (one login per broker and environment); a `number` in `[account]` pins it, and a login for another account is then refused before anything connects.
 - The logins are read from the keychain by `cmdatl` and handed to the run on a pipe, never on its command line or in its environment.
-- The run spec names the symbols in `[instruments]` and takes no `[bars]`: the bars come from the broker, daily, with one more than the program's warm-up.
+- The run spec names the symbols in `[instruments]`, and of `[bars]` takes only `interval`: the bars come from the broker, one more than the program's warm-up each read.
+  `interval` is `1d` (the default) or `1m` on KIS; `1m`, `5m`, `15m`, `30m`, `1h` or `1d` on Alpaca; another is refused before any login is read (`spec.invalid`, `key: bars.interval`), and so are `1w` and `1mo` on any broker, since a week or a month cannot be told finished while it is read.
+  Daily bars are read once a minute, intraday bars about every ten seconds: a bar is used only once it ended before the read began, so a minute's bar reaches the program up to about 25 seconds after the minute ends; the `start` event's `interval` names it.
+- On intraday bars a decision belongs to its session: a bar the run reads only sends when it began in the phase the market is in now, on the same day, and that phase is in `limits.phases`; a decision refused for the phase, or still waiting when the phase changes (for fresh holdings, the broker's rate limit), is dropped, reducing ones included, not placed in the next session.
+  With the default `limits.phases = ["open"]` that is the regular session only; the operator adds `"pre_open"` or `"post_close"` to let bars outside it trade (KRX's after-market on KIS's tape, Alpaca's pre- and post-market).
+- A decision is withheld while the holdings or the order list it is sized against are older than `limits.portfolio_age` at the moment it is made, and made again with the next fresh reads; a run whose bar reads always take longer than that places nothing, and its stderr summary counts the plans withheld.
+- KIS minute bars come from today only (KIS serves earlier days a day at a time): the first read holds today's bars since 09:00, and the program decides nothing until it has seen its warm-up, so a run started at 09:05 with a 20-bar warm-up can place at about 09:20, one started later on its first read.
+  Each read asks for the warm-up plus one bar, 30 a request at one request a second; on a real account the account reads share that pace, so keep the warm-up within 29 bars and the symbols few, or the reads outlast `limits.portfolio_age` and nothing is placed.
+  When a read is late by more than a bar (a token wait, a rate refusal), the bars it missed are shown to the program and only the newest may send.
+- KIS's same-day minute bars include flat, zero-volume bars for minutes without a trade, 15:20-15:29 among them: the closing auction, in which an order the run places is matched at 15:30 or not at all.
+  The 15:29 bar ends at the 15:30 close, so nothing decided on it is sent; stop a minute run by 15:20 unless orders in the closing auction are wanted.
+  Two things a run cannot make atomic: a replacement's cancellation can reach KIS just before 15:30, removing an order that could have matched in the auction, and the replacement be refused after the close; and the phase is read just before an order is forwarded, not when the broker receives it.
 - The run reads KRX's prices, not KRX and NXT combined: a daily bar closes at KRX's 15:30 close, as KRX-close histories (Yahoo's, for one) do, and NXT's trades before 09:00 and after 15:30 are in neither its bars nor its quotes.
   Orders go where they always did; the `start` event's `market_data` names the tape (`KRX`).
-- KIS has once restated the previous day's bar between midnight and 06:00 KST, and a run takes each day's bar at its first read after midnight and keeps it: start a run after 06:00 KST, and expect a run kept overnight to decide on the bar as first read.
+- On daily bars: KIS has once restated the previous day's bar between midnight and 06:00 KST, and a run takes each day's bar at its first read after midnight and keeps it: start a run after 06:00 KST, and expect a run kept overnight to decide on the bar as first read.
 - It reads the trading calendar before it starts and refuses when it cannot (nothing is sent).
   The calendar KIS gave that day in Seoul is kept in `$XDG_CACHE_HOME/cmdatl/calendars` (else `~/.cache/cmdatl/calendars`), so a later run or read that day makes no holiday inquiry of its own; two that start together can each make one.
 - A read before the start that KIS refuses for its request rate is read again twice at most, a few seconds apart.
@@ -183,6 +194,9 @@ cmdatl auth login --broker alpaca --env demo # the paper keys: the API key ID an
 - The phase comes from Alpaca's stated session hours, so `open` is exactly Alpaca's regular session, daylight saving and early closes included; times in replies stay KST with their offset.
 - `buying_power` and `cash` are `null`.
 - An order cmdatl lets through is also refused by Alpaca's adapter while Alpaca's clock does not say the regular session (Alpaca's `market_closed`: nothing sent, exit 3 `refused.withheld`); a sell takes three reads (the asset, the position, the clock) before it is sent, at one request a second per host, so a few seconds.
+  An order that reaches Alpaca after 16:00 is queued by Alpaca for the next trading day: the clock is read in those seconds before it, which bounds the window.
+- A run reads Alpaca's IEX bars (`1m` to `1h`, or `1d`), one request per symbol each read whatever the warm-up, up to 9,998 bars of warm-up (a read is at most 9,999 bars).
+  Its intraday bars include pre- and post-market trades: under the default `limits.phases` only bars that began in the regular session send, so the 09:29 pre-market bar read at 09:30 does not.
 
 ### A Kiwoom account
 

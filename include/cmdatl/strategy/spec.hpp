@@ -1581,7 +1581,8 @@ inline std::vector<std::string> metric_names(const Program& program, const Entry
  * @param layers The layers, each checked key by key.
  * @param program The program's facts.
  * @param resolved Set to the result when there is no error.
- * @param broker Whether the run trades a broker's account: no [bars] key is taken, the broker gives the bars.
+ * @param broker Whether the run trades a broker's account: the broker gives the bars, so `bars.interval` is the one
+ *   [bars] key taken.
  * @param purpose What the settings are for: only an evaluation takes `[evaluate]` and `[grid]`.
  * @return The errors.
  */
@@ -1638,8 +1639,10 @@ inline std::vector<Error> resolve(
   const std::string applies_as = folder ? "folder" : built_in != nullptr ? "builtin" : source;
   for (const auto& e : merged) {
     const auto* k = known(e.key_);
+    // A run on a broker's account takes `bars.interval` alone, whatever the source word left at its default.
+    const bool account_interval = broker && e.key_ == "bars.interval";
     if (
-      k != nullptr && !k->sources_.empty() &&
+      k != nullptr && !k->sources_.empty() && !account_interval &&
       std::find(k->sources_.begin(), k->sources_.end(), applies_as) == k->sources_.end()
     ) {
       auto list = quoted_list(k->sources_, " or ");
@@ -1681,9 +1684,10 @@ inline std::vector<Error> resolve(
     return e != nullptr && e->value_.type_ == Value::Type::LIST ? e->value_.items_.size() : 0;
   };
   if (broker) {
-    // A run on a broker's account reads its bars from the broker: a [bars] key would only mislead.
+    // A run on a broker's account reads its bars from the broker: a [bars] key would only mislead, but for the interval
+    // it asks for (checked against what the broker serves when the run starts, `interval_refusal`).
     for (const auto& e : merged) {
-      if (e.key_.rfind("bars.", 0) == 0) {
+      if (e.key_.rfind("bars.", 0) == 0 && e.key_ != "bars.interval") {
         errors.push_back(
           Error::at(e.origin_, "`" + e.key_ + "`: a run on a broker's account reads its bars from the broker")
         );

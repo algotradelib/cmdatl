@@ -9,6 +9,7 @@
 // - `std::size_t logins() const`: how many documents `cmdatl run` framed;
 // - `std::string market() const`: the market of the account the driver trades (`builtin::MARKETS`), which a run spec
 //   must name before the operator file is read;
+// - `using Caps`: the client's `algotradelib::BrokerCaps`, whose served intervals bound the run spec's `bars.interval`;
 // - `static constexpr bool STATES_BUYING_POWER`: the client's `BrokerCaps::has_buying_power`; without it no run starts unless the operator file writes a run budget
 //   (nothing bounds a buy, and the library's loop holds every placement for a reading it never gets);
 // - `std::optional<int> identify(base, config, documents, effective, market_data)`: reads the logins, checks them
@@ -19,6 +20,7 @@
 
 #include "../account/market.hpp"
 #include "../account/operator.hpp"
+#include "../brokers/derive.hpp"
 #include "../core/runs.hpp"
 #include "../system/credential_pipe.hpp"
 #include "../system/process.hpp"
@@ -80,6 +82,18 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   }
   if (const auto refusal = spec_refusal(args.atlc_, broker.market())) {
     return run_error(base, Exit::USAGE, "spec.invalid", refusal->second, "", {{"key", refusal->first}});
+  }
+  // The interval, against what the client serves: `cmdatl run` checked a built-in's already; a broker folder's is known
+  // only here. Before the operator file and before any login is parsed.
+  if (const auto refusal = interval_refusal(args.atlc_, brokers::served_intervals<typename Broker::Caps>())) {
+    return run_error(base, Exit::USAGE, "spec.invalid", refusal->second, "", {{"key", refusal->first}});
+  }
+  const auto interval_word = atlc_value(args.atlc_, "bars.interval").value_or("1d");
+  auto interval = atl::BarInterval::ONE_DAY;
+  for (const auto one : atl::all_bar_intervals) {
+    if (atl::bar_interval_name(one) == interval_word) {
+      interval = one;
+    }
   }
   const auto snapshot = load_operator_config();
   if (snapshot.state_ != ConfigSnapshot::State::OK) {
@@ -204,6 +218,7 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   run.symbols_ = symbols;
   run.ids_ = ids;
   run.warmup_ = warmup;
+  run.interval_ = interval;
   run.market_data_ = market_data;
   run.account_dir_ = *dir;
   run.opening_ = args.opening_;

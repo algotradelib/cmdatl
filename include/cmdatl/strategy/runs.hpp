@@ -404,6 +404,15 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = refusal->first;
       return reply;
     }
+    // The interval, against what a built-in broker serves, before any login is read; a broker folder's driver checks
+    // its own client's.
+    if (const auto* entry = broker ? brokers::find_entry(config.broker_) : nullptr) {
+      if (const auto refusal = interval_refusal(args, entry->intervals_)) {
+        auto reply = error_reply(Exit::USAGE, "spec.invalid", refusal->second, "fix the run spec");
+        reply.body_["key"] = refusal->first;
+        return reply;
+      }
+    }
     for (const auto& arg : args) {
       if (arg.rfind("instrument.", 0) == 0) {
         const auto symbol = arg.substr(arg.find('=') + 1);

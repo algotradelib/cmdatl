@@ -832,6 +832,18 @@ TEST_CASE("a broker folder's options are flat, typed by its broker.toml on the c
   CHECK(std::any_of(on_account.begin(), on_account.end(), [](const std::string& e) {
     return has(e, "/specs/s.toml:1: `bars.options`: a run on a broker's account reads its bars from the broker");
   }));
+  // But for its interval, which the run checks against what the broker serves; every other [bars] key stays refused.
+  sp::Resolved minutes;
+  CHECK(texts(sp::resolve({spec("[bars]\ninterval = \"1m\"\n").entries_}, p, minutes, true)).empty());
+  CHECK(
+    std::find(
+      minutes.args_.begin(), minutes.args_.end(), std::make_pair(std::string("bars.interval"), std::string("1m"))
+    ) != minutes.args_.end()
+  );
+  const auto beside_file =
+    texts(sp::resolve({spec("[bars]\ninterval = \"1m\"\nfile = \"c.csv\"\n").entries_}, p, minutes, true));
+  REQUIRE(beside_file.size() == 1);
+  CHECK(has(beside_file.front(), "`bars.file`: a run on a broker's account reads its bars from the broker"));
   // The source is chosen after the command line is merged: an empty table follows it either way.
   const std::string switched =
     "strategy = \"m.atls\"\n[bars]\nsource = \"wide\"\nadapter = \"v\"\ncount = 5\nstore_root = \"s\"\n"

@@ -189,4 +189,39 @@ inline std::optional<std::pair<std::string, std::string>> spec_refusal(
   return std::nullopt;
 }
 
+/**
+ * @brief The intervals a run on a broker's account may trade, whatever the broker: minutes to an hour, and a day. A
+ *   week or a month is not: the library's bar poll feeds a week or a month stamped at its open as soon as it is read,
+ *   since it cannot tell when one ends, so a run would decide on one still forming.
+ */
+inline const std::vector<std::string> RUN_INTERVALS{"1m", "5m", "15m", "30m", "1h", "1d"};
+
+/**
+ * @brief Why a run on a broker's account refuses its spec's `bars.interval`, or nothing: the value (default `1d`) must
+ *   be one the broker serves and one a run trades (`RUN_INTERVALS`).
+ * @param args atlc's arguments.
+ * @param served The intervals the broker's client serves, as `bars.interval` words.
+ * @return The key and why, or nothing.
+ */
+inline std::optional<std::pair<std::string, std::string>> interval_refusal(
+  const std::vector<std::string>& args, const std::vector<std::string>& served
+) {
+  const auto interval = atlc_value(args, "bars.interval").value_or("1d");
+  std::string runs;
+  for (const auto& one : RUN_INTERVALS) {
+    if (std::find(served.begin(), served.end(), one) != served.end()) {
+      runs += (runs.empty() ? "" : ", ") + one;
+    }
+  }
+  const bool trades = std::find(RUN_INTERVALS.begin(), RUN_INTERVALS.end(), interval) != RUN_INTERVALS.end();
+  if (trades && std::find(served.begin(), served.end(), interval) != served.end()) {
+    return std::nullopt;
+  }
+  return std::make_pair(
+    std::string("bars.interval"),
+    "bars.interval = \"" + interval + "\": a run on this account trades " + runs +
+      " (a week or a month cannot be told finished while it is read)"
+  );
+}
+
 } // namespace cmdatl

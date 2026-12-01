@@ -219,15 +219,16 @@ public:
   /**
    * @brief The market's phase now, from the calendar read through the market session (its stated hours where the
    *   broker states them): `UNKNOWN` when it cannot be read.
-   * @return The phase.
+   * @return The phase, at the instant after the calendar read returned.
    */
   atl::strategy::MarketPhase phase_now() {
-    const auto now = now_();
     const auto calendar = market_->calendar(policy_.market_.country_, std::nullopt);
     if (!calendar) {
       return atl::strategy::MarketPhase::UNKNOWN;
     }
-    return market_phase<typename Market::Caps>(policy_.market_, &calendar.value(), now);
+    // Read after the calendar, which can wait on the broker's pace: the phase is the one just before the order is
+    // forwarded, not the one before the reads that prepared it.
+    return market_phase<typename Market::Caps>(policy_.market_, &calendar.value(), now_());
   }
 
   /**

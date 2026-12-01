@@ -204,6 +204,8 @@ struct AccountRun {
   std::vector<atl::InstrumentId> ids_;
   /** @brief The program's warm-up, in bars. */
   std::size_t warmup_{0};
+  /** @brief The bars' interval, from the run spec's `bars.interval` (a day by default). */
+  atl::BarInterval interval_{atl::BarInterval::ONE_DAY};
   /** @brief Where market data is read from, for the start line (`own`, or the real login on a KIS demo account). */
   std::string market_data_{"own"};
   /** @brief The account's directory: its lock and journal. */
@@ -737,13 +739,16 @@ int run_account(
     wiring.schedule_.calendar_ = ProvesTradingDay<Market>::value ?
       std::chrono::nanoseconds(std::chrono::seconds(60)) :
       std::chrono::nanoseconds(std::chrono::hours(6));
-    wiring.schedule_.bars_ = std::chrono::seconds(60);
+    // Intraday bars every iteration, so a bar is fed within about a cadence of its end; daily bars once a minute.
+    wiring.schedule_.bars_ =
+      atl::bar_interval_length(run.interval_) ? std::chrono::seconds(10) : std::chrono::seconds(60);
     wiring.schedule_.holdings_ = std::chrono::seconds(10);
     wiring.schedule_.working_orders_ = std::chrono::seconds(10);
     wiring.schedule_.buying_power_ = std::chrono::seconds(10);
     wiring.schedule_.data_ = std::chrono::seconds(60);
-    // The newest rows a broker returns include today's unfinished bar, which the source withholds: one more than the
+    // The newest rows a broker returns include the unfinished bar, which the source withholds: one more than the
     // warm-up, so the first decision has every bar it needs.
+    wiring.interval_ = run.interval_;
     wiring.bar_count_ = static_cast<int>(std::max<std::size_t>(run.warmup_, 1) + 1);
     wiring.maximum_portfolio_age_ = std::chrono::seconds(config.limits_.portfolio_age_);
     wiring.window_ = trading_market.window_;
@@ -771,6 +776,7 @@ int run_account(
         {"owed_at_start", owed_rows(at_start.owed_)},
         {"warmup_bars", run.warmup_},
         {"assumed", account_assumptions<Inner>()},
+        {"interval", std::string(atl::bar_interval_name(run.interval_))},
         {"pid", static_cast<std::int64_t>(::getpid())},
       };
       json::array listed;

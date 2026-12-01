@@ -80,6 +80,19 @@ TEST_CASE("the market settings a run refuses before anything is built") {
   CHECK(!cmdatl::spec_refusal({"replay.market=kr", "replay.fill=next-open"}, "kr"));
   // The last value wins, as atlc's settings read it.
   CHECK(!cmdatl::spec_refusal({"replay.market=us", "replay.market=kr"}, "kr"));
+  // A run on a broker's account trades an interval its broker serves, minutes to an hour or a day; a day by default.
+  const std::vector<std::string> kis{"1m", "1d", "1w", "1mo"};
+  const std::vector<std::string> alpaca{"1m", "5m", "15m", "30m", "1h", "1d"};
+  CHECK(!cmdatl::interval_refusal({}, kis));
+  CHECK(!cmdatl::interval_refusal({"bars.interval=1m"}, kis));
+  CHECK(!cmdatl::interval_refusal({"bars.interval=5m"}, alpaca));
+  const auto five = cmdatl::interval_refusal({"bars.interval=5m"}, kis);
+  REQUIRE(five);
+  CHECK(five->first == "bars.interval");
+  CHECK(five->second.find("trades 1m, 1d (") != std::string::npos);
+  // Served, but a week cannot be told finished while it is read.
+  CHECK(cmdatl::interval_refusal({"bars.interval=1w"}, kis));
+  CHECK(cmdatl::interval_refusal({"bars.interval=1d"}, {"1m"}));
 }
 
 namespace {

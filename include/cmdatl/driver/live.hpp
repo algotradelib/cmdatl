@@ -319,7 +319,9 @@ struct Wiring {
   atl::strategy::RiskLimits limits_;
   /** @brief How often each kind is polled; every cadence the run needs is stated. */
   atl::runner::PollSchedule schedule_;
-  /** @brief How many daily bars each bar read asks for: the first read is the history. */
+  /** @brief The bars' interval: a day for the mock run; a run on a broker's account trades what its spec names. */
+  atl::BarInterval interval_{atl::BarInterval::ONE_DAY};
+  /** @brief How many bars each bar read asks for: the first read is the history. */
   int bar_count_{1};
   /** @brief How old holdings and the listing may be when a decision is made. */
   std::chrono::nanoseconds maximum_portfolio_age_{std::chrono::seconds(30)};
@@ -442,6 +444,12 @@ Traded trade_on_rails(
   if (wiring.limits_.run_budget_ && wiring.opening_) {
     bound.set_run_opening(*wiring.opening_);
   }
+  // On intraday bars a decision does not outlive its phase: one refused for the phase, or kept across a phase change,
+  // is dropped rather than placed in the next session. A daily bar is fed while the market is shut, and its decision is
+  // meant for the open.
+  if (atl::bar_interval_length(wiring.interval_)) {
+    bound.keep_decisions_across_phases(false);
+  }
   // Whatever a previous process left owed is withheld until the broker's lists resolve it.
   const auto recovery = atl::runner::recover_runner(bound, journal);
   err << "recovery: " << bound.obligations().size() << " placement(s) owed after restore\n";
@@ -519,7 +527,7 @@ Traded trade_on_rails(
     session, market_data, wiring.universe_
   );
   source.set_journal(journal);
-  source.set_bar_query(atl::BarInterval::ONE_DAY, wiring.bar_count_);
+  source.set_bar_query(wiring.interval_, wiring.bar_count_);
   source.set_calendar_country(wiring.country_);
   source.set_buying_power_currencies({wiring.currency_});
   atl::runner::PollingLoop<decltype(bound), decltype(source), atl::runner::ClockReference<Clock>> loop(
@@ -555,9 +563,9 @@ Traded trade_on_rails(
     traded.pricing_refused_ = static_cast<std::size_t>(bound.strategy().pricing_refusals().total());
   }
   err
-    << "loop: " << report.iterations_ << " iteration(s), " << report.blocked_ << " blocked, "
-    << report.orders_guard_refused_ << " refused by the guard, " << report.orders_binding_refused_
-    << " refused before sending, final gate "
+    << "loop: " << report.iterations_ << " iteration(s), " << report.blocked_ << " blocked, " << report.plans_withheld_
+    << " plan(s) withheld, " << report.orders_guard_refused_ << " refused by the guard, "
+    << report.orders_binding_refused_ << " refused before sending, final gate "
     << (report.final_gate_ ? atl::strategy::halt_reason_name(*report.final_gate_) : std::string_view("none"))
     << ", closing wait " << std::chrono::duration_cast<std::chrono::milliseconds>(report.closing_waited_).count()
     << " ms" << (report.closing_wait_expired_ ? " (expired)" : "") << '\n';

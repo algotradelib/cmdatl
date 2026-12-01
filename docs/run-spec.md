@@ -197,6 +197,7 @@ It writes the store, so it needs DuckDB as a broker folder's fetch does (`build.
 | `bars.store_root` | path | required | the store the bars are written into |
 
 - `bars.adapter` and `bars.options.*` are refused; `replay.market` is the broker's market when not given (`"us"` for `alpaca`, else `"kr"`), and another value is refused.
+- A run on a broker's account (`cmdatl run` with an `[account]`) is not a fetch: of `[bars]` it takes `interval` alone, and its intervals differ (KIS's `1m` is one; no `1w` or `1mo`); see [Runs on a KIS account](runs.md#runs-on-a-kis-account).
 - `alpaca` reads US symbols (`SPY`) from IEX, a small part of the consolidated volume, into `source=alpaca-iex`; its minute and hour bars include pre- and post-market trades, and `bars.count` above 9,999 fails the fetch (one page).
 - For `kis`, `kiwoom` and `toss` the symbols are KRX short codes from `[instruments]` (`005930`), with no `A` prefix or tape suffix; a code the broker cannot address fails the fetch before its request (`fetch.failed`, `reached_broker: false`).
 - KIS and Kiwoom bars are KRX's tape alone (a daily bar closes at 15:30), Toss's KRX and NXT combined (it offers no other); the store names the tape: `source=kis-krx`, `source=kiwoom-krx`, `source=toss`.
