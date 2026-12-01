@@ -582,7 +582,7 @@ int run_account(
           base, Exit::REFUSED, "refused.orders_resting",
           std::to_string(unowned) +
             " order(s) rest on the account that the account's journal does not show an earlier run placing today on "
-            "this run's symbols; a run's withdraw cancels them all"
+            "this run's symbols; a run's withdraw cancels those listed in the account's market"
         );
       }
       auto read_held = read_at_start(

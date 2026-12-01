@@ -120,8 +120,8 @@ inline const std::vector<ErrorSpec>& error_catalog() {
     {"refused.not_armed", Exit::REFUSED, false,
       "the armed file cmdatl env names is missing: only the operator creates it; ask the operator"},
     {"refused.orders_resting", Exit::REFUSED, false,
-      "a run's withdraw cancels every order on the account, and only one an earlier run placed today on the run's "
-      "symbols is the run's to withdraw: the operator cancels the others in the broker's app first"},
+      "a run's withdraw cancels every listed order in the account's market, and only one an earlier run placed today "
+      "on the run's symbols is the run's to withdraw: the operator cancels the others in the broker's app first"},
     {"unknown.owed_at_start", Exit::UNKNOWN, false,
       "the account's journal waits on an order on a symbol the run does not trade: ask the operator, who starts a run "
       "on that symbol to settle it from the broker's lists"},
@@ -202,7 +202,10 @@ inline const std::vector<ErrorSpec>& error_catalog() {
     {"unknown.recovery_halted", Exit::UNKNOWN, false,
       std::string("the run's journal halted recovery and nothing was started: ") + RUN_END},
     {"unknown.closing_incomplete", Exit::UNKNOWN, false,
-      std::string("the run could not confirm its withdrawal; its market ended with it and no account was affected: ") +
+      std::string(
+        "the run could not confirm its withdrawal (a mock run's market ended with it; on a broker's account an order "
+        "may still rest, so the operator reads the orders and holdings in the broker's app): "
+      ) +
         RUN_END},
     {"unknown.loop_abandoned", Exit::UNKNOWN, false,
       std::string(

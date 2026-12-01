@@ -161,7 +161,7 @@ inline std::vector<Command> command_list() {
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
       "macOS keychain (no other store in this version), one login per broker and environment. Nothing is sent to\n"
-      "the broker but, for one that lists its accounts (Alpaca), one read of the account, whose number is stored\n"
+      "the broker but, for one that lists its accounts (Alpaca, Kiwoom, Toss), one read of the account, whose number is stored\n"
       "with the login; otherwise the key is first used, and so first checked, by a demo or real run. Without a\n"
       "terminal nothing\n"
       "is asked. A macOS keychain dialog is the system's: a signal does not dismiss it.\n"
