@@ -1593,6 +1593,14 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
   struct Reshaped : atl::BlockingSession<atl::mock::MockClient> {
     using atl::BlockingSession<atl::mock::MockClient>::BlockingSession;
     std::function<void(atl::WorkingOrder<atl::mock::Broker>&)> reshape_;
+    std::function<void()> on_place_;
+    auto place(atl::OrderRequest order) {
+      auto answer = atl::BlockingSession<atl::mock::MockClient>::place(std::move(order));
+      if (on_place_) {
+        on_place_();
+      }
+      return answer;
+    }
     auto working_orders() {
       auto answer = atl::BlockingSession<atl::mock::MockClient>::working_orders();
       if (answer && reshape_) {
@@ -1718,6 +1726,16 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
   CHECK(unrecorded.error().reached_broker_);
   CHECK(unrecorded.error().broker_code_ == "record_unwritten");
   CHECK(guarded.accepted_write_failed());
+  // The day turns while the broker takes an order: no record line; its outcome is not known.
+  inner.on_place_ = [&shift] {
+    shift = std::chrono::hours(24);
+  };
+  const auto spanning = guarded.place(order);
+  inner.on_place_ = {};
+  shift = std::chrono::hours(0);
+  REQUIRE(!spanning);
+  CHECK(spanning.error().broker_code_ == "day_turned");
+  CHECK(spanning.error().reached_broker_);
   // The lock replaced while ownership is read: nothing goes.
   during = [&fixture] {
     std::filesystem::remove(fixture.dir() / "lock");
@@ -1727,8 +1745,8 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
   const auto lost = guarded.cancel(mine.value().ref_, whole);
   REQUIRE(!lost);
   CHECK(lost.error().broker_code_ == "lock_lost");
-  // Resting: another's, its own the boundary refused, and the unrecorded one.
-  CHECK(market.working_orders().orders_.size() == 3);
+  // Resting: another's, its own the boundary refused, the unrecorded one and the one placed as the day turned.
+  CHECK(market.working_orders().orders_.size() == 4);
   // The closing discount counts refusals by the whole reference: one number at two branches.
   std::vector<atl::WorkingOrder<atl::mock::Broker>> branches(2);
   branches[0].ref_ = {"0001", "A"};
@@ -1763,6 +1781,15 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
       line.outcome_ = outcome;
       REQUIRE(journal.append(line));
     }
+    // Yesterday's placement the broker took as the day turned: still unsettled today.
+    line.id_ = "across-1";
+    line.recorded_at_ = market.now() - std::chrono::hours(24);
+    line.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, "000660"};
+    line.outcome_ = atl::runner::JournalOutcome::PENDING;
+    REQUIRE(journal.append(line));
+    line.outcome_ = atl::runner::JournalOutcome::INDETERMINATE;
+    line.detail_ = cmdatl::PLACED_ACROSS_DAYS;
+    REQUIRE(journal.append(line));
   }
   const auto row = [&](const std::string& number, const std::string& symbol, std::int64_t price) {
     atl::WorkingOrder<atl::mock::Broker> working;
@@ -1779,9 +1806,9 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
     {row("7", "005930", 60000), row("8", "000660", 60000), row("9", "005930", 61000)}
   );
   REQUIRE(claims.verified_);
-  CHECK(claims.unresolved_ == std::vector<std::string>{"lost-1"});
+  CHECK(claims.unresolved_ == std::vector<std::string>{"lost-1", "across-1"});
   CHECK(
-    claims.rows_ == std::vector<cmdatl::Claim>{cmdatl::Claim::UNSURE, cmdatl::Claim::NOT_OURS, cmdatl::Claim::NOT_OURS}
+    claims.rows_ == std::vector<cmdatl::Claim>{cmdatl::Claim::UNSURE, cmdatl::Claim::UNSURE, cmdatl::Claim::NOT_OURS}
   );
 }
 

@@ -893,6 +893,26 @@ TEST_CASE(
     CHECK(again.exit_ == 4);
     CHECK(code_of(again) == "unknown.owed_at_end");
   }
+  SECTION("acknowledged before the record existed, and the list never shows it") {
+    const auto ran = owed_run(
+      fixture,
+      [&fixture](Dead& dead) {
+        dead.place("005930", atl::OrderSide::BUY, 1, RESTS);
+        std::filesystem::remove(fixture.dir() / "state/cmdatl/accounts/kis-demo-12345678-01/accepted.jsonl");
+      },
+      true, std::chrono::minutes(20), true,
+      [&one_more](UndatedSession<Session>& view) {
+        view.hidden_ = [] {
+          return true;
+        };
+        view.held_ = one_more;
+      }
+    );
+    INFO(json::serialize(ran.reply_));
+    CHECK(ran.reply_.at("owed_at_end").as_array().empty());
+    CHECK(code_of(ran) == "unknown.owed_at_end");
+    CHECK(std::string(ran.reply_.at("error").at("message").as_string()).find("dead-1") != std::string::npos);
+  }
 }
 
 TEST_CASE("an earlier run's order stays owed while its history fails or lags, and a later start settles it") {

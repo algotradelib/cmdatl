@@ -982,12 +982,22 @@ TEST_CASE("a release settles today's placement whose reply was lost but proves n
   auto pending = place_entry("j9", runner::JournalOutcome::PENDING, kst("2024-03-26T09:30"));
   auto lost = place_entry("j9", runner::JournalOutcome::INDETERMINATE, kst("2024-03-26T09:30"));
   auto confirmed = place_entry("j9", runner::JournalOutcome::CONFIRMED, kst("2024-03-26T09:31"));
+  // A run budget's order, booked by that confirmation.
+  auto run = std::make_shared<runner::RunRecord>();
+  run->run_ = "run-1";
+  pending.run_ = lost.run_ = confirmed.run_ = run;
   fixture.journal({pending, lost, confirmed});
   spit(fixture.paper_.dir() / "paper.release", "005930 j9\n");
   const auto released = run_on(setup, {"order", "release", "005930", "--reason", "read KIS's app"});
   INFO(released.out_);
   REQUIRE(released.exit_ == 0);
   CHECK(words(reply_of(released.out_).at("released")) == std::vector<std::string>{"j9"});
+  // The release records the decision only: no run booking, holding or operator mark.
+  const auto line = fixture.entries().back();
+  CHECK(line.detail_ == "released by an operator: read KIS's app");
+  CHECK(!line.run_);
+  CHECK(!line.baseline_);
+  CHECK(!line.requires_operator_);
   // Settled: a second release finds nothing.
   spit(fixture.paper_.dir() / "paper.release", "005930 j9\n");
   const auto again = run_on(setup, {"order", "release", "005930", "--reason", "read KIS's app"});
