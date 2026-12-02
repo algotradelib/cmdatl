@@ -1647,12 +1647,12 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   REQUIRE(!refused);
   CHECK(refused.error().broker_code_ == "not_owned");
   CHECK(!refused.error().reached_broker_);
-  CHECK(guarded.withheld(ref.primary_));
+  CHECK(guarded.withheld(ref.primary_, ref.secondary_));
   answer.verified_ = false;
   each = cmdatl::Claim::UNSURE;
   REQUIRE(guarded.working_orders());
   CHECK(!guarded.cancel(ref, whole));
-  CHECK(!guarded.withheld(ref.primary_));
+  CHECK(!guarded.withheld(ref.primary_, ref.secondary_));
   CHECK(guarded.not_owned() == 2);
   CHECK(guarded.sends() == 0);
   CHECK(market.working_orders().orders_.size() == 1);
@@ -1706,44 +1706,6 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   REQUIRE(guarded.working_orders());
   CHECK(!guarded.cancel(mine.value().ref_, whole));
   CHECK(guarded.not_owned() == 5);
-  // An order the rule owns that this boundary neither placed nor adopted, listed under a reference that carries more
-  // than its number and symbol (KIS's branch): the journal cannot show that reference is the run's.
-  const auto earlier = inner.place(order);
-  REQUIRE(earlier);
-  const auto earlier_number = earlier.value().ref_.primary_;
-  const auto branch = [&inner, earlier_number, undated](std::string name) {
-    inner.reshape_ = [earlier_number, undated, name](auto& row) {
-      undated(row);
-      if (row.ref_.primary_ == earlier_number) {
-        row.ref_.secondary_ = name;
-      }
-    };
-  };
-  branch("branch-1");
-  each = cmdatl::Claim::OWNED;
-  REQUIRE(guarded.working_orders());
-  auto first_branch = earlier.value().ref_;
-  first_branch.secondary_ = "branch-1";
-  CHECK(!guarded.cancel(first_branch, whole));
-  CHECK(guarded.not_owned() == 6);
-  // Adopted at the start under that reference: listed under another branch's, it is refused; under its own, it goes.
-  const auto reshaped = inner.working_orders();
-  REQUIRE(reshaped);
-  for (const auto& row : reshaped.value().orders_) {
-    if (row.ref_.primary_ == earlier_number) {
-      guarded.adopt(row);
-    }
-  }
-  branch("branch-2");
-  REQUIRE(guarded.working_orders());
-  auto second_branch = earlier.value().ref_;
-  second_branch.secondary_ = "branch-2";
-  CHECK(!guarded.cancel(second_branch, whole));
-  CHECK(guarded.not_owned() == 7);
-  branch("branch-1");
-  REQUIRE(guarded.working_orders());
-  CHECK(guarded.cancel(first_branch, whole));
-  CHECK(guarded.not_owned() == 7);
   // The lock replaced while ownership is read: nothing goes, and the order rests.
   inner.reshape_ = [number](auto& row) {
     if (row.ref_.primary_ == number) {
@@ -1757,6 +1719,25 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   REQUIRE(!lost);
   CHECK(lost.error().broker_code_ == "lock_lost");
   CHECK(market.working_orders().orders_.size() == 1);
+}
+
+TEST_CASE("a closing pass takes off only the refusals of the very orders withheld, branch and number") {
+  // Number 0001 at two branches: the run's own at A, whose cancellation the broker refused, and another's at B.
+  std::vector<atl::WorkingOrder<atl::mock::Broker>> rows(2);
+  rows[0].ref_.primary_ = "0001";
+  rows[0].ref_.secondary_ = "A";
+  rows[1].ref_.primary_ = "0001";
+  rows[1].ref_.secondary_ = "B";
+  const std::function<bool(const std::string&, const std::string&)> withheld =
+    [](const std::string& number, const std::string& branch) {
+      return number == "0001" && branch == "B";
+    };
+  atl::runner::LoopReport report;
+  report.stopped_by_ = atl::runner::StopIntent::WITHDRAW;
+  report.closing_rejected_ = 2;
+  CHECK(!cmdatl::driver::closing_complete_beside(report, rows, withheld));
+  report.closing_rejected_ = 1;
+  CHECK(cmdatl::driver::closing_complete_beside(report, rows, withheld));
 }
 
 TEST_CASE("a listed order a placement sent today without a named reply could be is never another's") {
@@ -1812,6 +1793,7 @@ TEST_CASE("a listed order a placement sent today without a named reply could be 
     session, path, scope, cmdatl::AccountMarket{}, market.now() + std::chrono::minutes(2), {series.instrument_}, rows
   );
   REQUIRE(claims.verified_);
+  CHECK(claims.unresolved_today_);
   CHECK(
     claims.rows_ == std::vector<cmdatl::Claim>{cmdatl::Claim::UNSURE, cmdatl::Claim::NOT_OURS, cmdatl::Claim::NOT_OURS}
   );

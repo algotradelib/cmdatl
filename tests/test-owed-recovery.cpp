@@ -26,6 +26,7 @@
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -74,7 +75,8 @@ struct MarketTime {
 /**
  * @brief The earlier run, before it died: its orders go to the child's market and, when it is seeding, to the
  *   account's journal through the library's journaling executor, as a run's binding writes them (`PENDING` with the
- *   baseline, then the broker's answer). On a restart the journal is already on disk: only the market is rebuilt, by
+ *   baseline, then the broker's answer), and an acknowledged one to the record of acknowledgements, as the boundary
+ *   writes it. On a restart the journal is already on disk: only the market is rebuilt, by
  *   the same placements in the same order, so the market's numbers come out the same.
  */
 class Dead {
@@ -95,7 +97,12 @@ public:
     atl::mock::Market& market, atl::mock::MockClient& client, Session& session, const std::string& journal_path,
     const std::string& scope, bool seed
   )
-  : market_(&market), client_(&client), session_(&session), seed_(seed) {
+  : market_(&market),
+    client_(&client),
+    session_(&session),
+    seed_(seed),
+    accepted_path_(std::filesystem::path(journal_path).parent_path() / "accepted.jsonl"),
+    scope_(scope) {
     if (seed_) {
       journal_ = std::make_unique<atl::runner::FileJournal>(journal_path, scope);
       REQUIRE(journal_->open());
@@ -151,6 +158,19 @@ public:
       (void)executor_->place(order, baseline);
       REQUIRE(executor_->last_entry());
       last_ = *executor_->last_entry();
+      const auto& ref = executor_->inner().last_ref();
+      if (last_.outcome_ == atl::runner::JournalOutcome::ACCEPTED && ref) {
+        cmdatl::AcceptedOrder<Session::BrokerTag> line;
+        line.day_ = cmdatl::market_day(cmdatl::market_of_word("kr"), market_->now());
+        line.ref_ = *ref;
+        line.symbol_ = symbol;
+        line.side_ = side;
+        line.quantity_ = order.quantity_;
+        line.price_ = order.price_;
+        std::ofstream record(accepted_path_, std::ios::app);
+        record << cmdatl::accepted_line(scope_, line);
+        REQUIRE(record.good());
+      }
       return;
     }
     atl::OrderRequest request;
@@ -206,6 +226,8 @@ private:
   atl::mock::MockClient* client_;
   Session* session_;
   bool seed_;
+  std::filesystem::path accepted_path_;
+  std::string scope_;
   std::unique_ptr<atl::runner::FileJournal> journal_;
   std::unique_ptr<Executor> executor_;
   atl::runner::JournalEntry last_;
@@ -831,6 +853,42 @@ TEST_CASE(
   CHECK(status_of(ran, "1") == "pending");
 }
 
+TEST_CASE("a placement whose reply was lost today keeps the run from ending clean though nothing shows it") {
+  PaperFixture fixture;
+  fixture.write_config(kis_config());
+  fixture.arm();
+  script_target(std::nullopt);
+  // The earlier run's buy rests, its reply lost; the list never shows it and the holdings show one more share, so the
+  // journal settles the placement: nothing the run reads shows the order, which still rests.
+  const auto ran = owed_run(
+    fixture,
+    [](Dead& dead) {
+      dead.place("005930", atl::OrderSide::BUY, 1, RESTS, true);
+    },
+    true, std::chrono::minutes(20), true,
+    [](UndatedSession<Session>& view) {
+      view.hidden_ = [] {
+        return true;
+      };
+      view.held_ = [](std::vector<atl::HoldingPosition>& positions) {
+        atl::HoldingPosition bought;
+        bought.instrument_ = kr("005930");
+        bought.quantity_ = atl::Decimal64(1, 0);
+        bought.sellable_quantity_ = atl::Decimal64(1, 0);
+        positions.push_back(bought);
+      };
+    }
+  );
+  INFO(json::serialize(ran.reply_));
+  CHECK(ran.reply_.at("owed_at_end").as_array().empty());
+  CHECK(ran.exit_ == 4);
+  CHECK(code_of(ran) == "unknown.owed_at_end");
+  const std::string message(ran.reply_.at("error").at("message").as_string());
+  CHECK(message.find("no broker number") != std::string::npos);
+  CHECK(ran.reply_.at("left_resting").as_array().empty());
+  CHECK(status_of(ran, "1") == "pending");
+}
+
 TEST_CASE("an earlier run's order stays owed while its history fails or lags, and a later start settles it") {
   PaperFixture fixture;
   fixture.write_config(kis_config());
@@ -963,8 +1021,10 @@ TEST_CASE("an earlier day's order whose reply was lost is named from the history
   const auto outcomes = outcomes_of(fixture, "dead-1");
   CHECK(has(outcomes, "indeterminate"));
   CHECK(has(outcomes, "confirmed"));
+  // Started again on the placement's own day, nothing is owed, but the lost reply may still rest unseen: exit 4.
   const auto again = owed_run(fixture, {}, false);
-  CHECK(again.exit_ == 0);
+  CHECK(again.exit_ == 4);
+  CHECK(code_of(again) == "unknown.owed_at_end");
   REQUIRE(!again.events_.empty());
   CHECK(again.events_.front().at("owed_at_start").as_array().empty());
 }
@@ -1237,6 +1297,7 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
   };
   const auto working = [&](const std::string& number) {
     atl::WorkingOrder<Tag> row;
+    row.ref_.primary_ = number;
     row.order_.order_id_ = number;
     row.order_.instrument_ = kr("005930");
     row.order_.side_ = atl::OrderSide::BUY;
@@ -1251,17 +1312,55 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
     placement("a-1", atl::runner::JournalOutcome::ACCEPTED, "7"),
   };
   const std::vector<cmdatl::Owed> named{owed("a-1", "7", "named")};
+  // The record of acknowledgements: the whole reference the broker gave number 7 today.
+  cmdatl::AcceptedOrder<Tag> seven;
+  seven.day_ = today;
+  seven.ref_.primary_ = "7";
+  seven.symbol_ = "005930";
+  seven.quantity_ = atl::Decimal64(2, 0);
+  seven.price_ = atl::Decimal64(RESTS, 0);
+  const std::vector<cmdatl::AcceptedOrder<Tag>> accepted{seven};
   const auto owners =
     [&](
       const atl::runner::JournalReplay& journal, const std::vector<cmdatl::Owed>& rows,
       const std::vector<atl::WorkingOrder<Tag>>& listed
     ) {
-      return inherited_orders<Tag>(journal, rows, ids, cmdatl::market_of_word("kr"), today, listed);
+      return inherited_orders<Tag>(journal, rows, ids, cmdatl::market_of_word("kr"), today, listed, accepted);
     };
 
   // The same order: owned, once.
   CHECK(owners(replay, named, {working("7")}) == std::vector<std::string>{"a-1"});
   CHECK(owners(replay, named, {working("7"), working("7")}) == std::vector<std::string>{"a-1", ""});
+  // Only under the whole reference the record holds for today, once (KIS cancels by branch and number).
+  auto branch = working("7");
+  branch.ref_.secondary_ = "other-branch";
+  CHECK(owners(replay, named, {branch}) == std::vector<std::string>{""});
+  CHECK(
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {working("7")}, {}) ==
+    std::vector<std::string>{""}
+  );
+  auto yesterdays = seven;
+  yesterdays.day_ = today - 1;
+  CHECK(
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {working("7")}, {yesterdays}) ==
+    std::vector<std::string>{""}
+  );
+  CHECK(
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {working("7")}, {seven, seven}) ==
+    std::vector<std::string>{""}
+  );
+  // An earlier day's settled placement that had the same number does not contest today's.
+  auto reused = replay;
+  for (
+    const auto outcome :
+    {atl::runner::JournalOutcome::PENDING, atl::runner::JournalOutcome::ACCEPTED,
+      atl::runner::JournalOutcome::CONFIRMED}
+  ) {
+    auto line = placement("p-1", outcome, outcome == atl::runner::JournalOutcome::PENDING ? "" : "7");
+    line.recorded_at_ = at - std::chrono::hours(24);
+    reused.entries_.insert(reused.entries_.begin(), line);
+  }
+  CHECK(owners(reused, named, {working("7")}) == std::vector<std::string>{"a-1"});
   // A row without a price or a date is judged on the rest.
   auto bare = working("7");
   bare.order_.price_.reset();
@@ -1286,7 +1385,7 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
     return working(number).order_;
   };
   const auto dated = [&](const std::vector<atl::OrderSnapshot>& rows) {
-    return inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {other}, rows);
+    return inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {other}, accepted, rows);
   };
   CHECK(dated({history("7")}) == std::vector<std::string>{"a-1"});
   CHECK(dated({}) == std::vector<std::string>{""});
@@ -1301,14 +1400,15 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
   auto timeless = other;
   timeless.order_.ordered_at_.reset();
   CHECK(
-    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {timeless}) ==
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {timeless}, accepted) ==
     std::vector<std::string>{""}
   );
   auto unpriced = other;
   unpriced.order_.price_.reset();
   CHECK(
-    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today, {unpriced}, {history("7")}) ==
-    std::vector<std::string>{""}
+    inherited_orders<Tag>(
+      replay, named, ids, cmdatl::market_of_word("kr"), today, {unpriced}, accepted, {history("7")}
+    ) == std::vector<std::string>{""}
   );
   auto repriced = history("7");
   repriced.price_ = atl::Decimal64(RESTS + 100, 0);
@@ -1317,13 +1417,14 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
   mismatched.quantity_ = atl::Decimal64(3, 0);
   CHECK(dated({mismatched, history("7")}) == std::vector<std::string>{""});
   CHECK(
-    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today + 1, {working("7")}) ==
+    inherited_orders<Tag>(replay, named, ids, cmdatl::market_of_word("kr"), today + 1, {working("7")}, accepted) ==
     std::vector<std::string>{""}
   );
   // Not a run instrument, not named, or held for the operator: not owned.
   CHECK(
-    inherited_orders<Tag>(replay, named, {kr("000660")}, cmdatl::market_of_word("kr"), today, {working("7")}) ==
-    std::vector<std::string>{""}
+    inherited_orders<Tag>(
+      replay, named, {kr("000660")}, cmdatl::market_of_word("kr"), today, {working("7")}, accepted
+    ) == std::vector<std::string>{""}
   );
   CHECK(owners(replay, {owed("a-1", "", "unnamed")}, {working("7")}) == std::vector<std::string>{""});
   CHECK(owners(replay, {owed("a-1", "7", "operator")}, {working("7")}) == std::vector<std::string>{""});

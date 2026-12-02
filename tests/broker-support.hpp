@@ -5,6 +5,8 @@
 
 #include "./paper-support.hpp"
 
+#include <cmdatl/account/accepted.hpp>
+#include <cmdatl/account/market.hpp>
 #include <cmdatl/cli/builtin.hpp>
 
 #include <algotradelib/kis>
@@ -18,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -460,7 +463,8 @@ struct KisFixture {
   }
 
   /**
-   * @brief Writes the account's journal through the library's writer.
+   * @brief Writes the account's journal through the library's writer, and each acknowledged placement to the record of
+   *   acknowledgements as the boundary would.
    * @param entries The entries.
    * @param scope Its scope.
    */
@@ -468,8 +472,22 @@ struct KisFixture {
     std::filesystem::create_directories(account());
     runner::FileJournal file((account() / "journal.jsonl").string(), scope);
     REQUIRE(file.open());
+    std::ofstream record(account() / "accepted.jsonl", std::ios::app);
     for (const auto& entry : entries) {
       REQUIRE(file.append(entry));
+      if (
+        entry.action_ == runner::JournalAction::PLACE && entry.outcome_ == runner::JournalOutcome::ACCEPTED &&
+        !entry.order_id_.empty() && cmdatl::in_interval(entry.recorded_at_)
+      ) {
+        cmdatl::AcceptedOrder<algotradelib::mock::Broker> line;
+        line.day_ = cmdatl::market_day(cmdatl::market_of_word("kr"), entry.recorded_at_);
+        line.ref_.primary_ = entry.order_id_;
+        line.symbol_ = entry.instrument_.symbol_;
+        line.side_ = entry.side_;
+        line.quantity_ = entry.quantity_;
+        line.price_ = entry.price_;
+        record << cmdatl::accepted_line(scope, line);
+      }
     }
   }
 
