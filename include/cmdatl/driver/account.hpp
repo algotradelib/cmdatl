@@ -746,7 +746,6 @@ int run_account(
     wiring.schedule_.working_orders_ = std::chrono::seconds(10);
     wiring.schedule_.buying_power_ = std::chrono::seconds(10);
     wiring.schedule_.data_ = std::chrono::seconds(60);
-    // On intraday bars the boundary checks a placement's own session again after its reads.
     wiring.session_to_boundary_ =
       [&guarded](
         std::function<std::optional<atl::strategy::MarketSession>()> decided,

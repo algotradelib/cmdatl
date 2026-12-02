@@ -357,9 +357,8 @@ struct Wiring {
   /** @brief The market-data session's waits before the start, shared with the driver's own reads; none, its own. */
   StartBudget* start_budget_{nullptr};
   /**
-   * @brief On intraday bars, given the session the runner's pass was decided in (`Runner::batch_session`) and the
-   *   session now (`Runner::session_now`) once it is bound, and empty functions before `trade_on_rails` returns, so
-   *   the boundary refuses a placement that is no longer in its session after its own reads; may be empty.
+   * @brief On intraday bars, given the runner's decided-in and current sessions once it is bound, and empty functions
+   *   before `trade_on_rails` returns; may be empty.
    */
   std::function<void(
     std::function<std::optional<atl::strategy::MarketSession>()>,
@@ -454,9 +453,7 @@ Traded trade_on_rails(
   if (wiring.limits_.run_budget_ && wiring.opening_) {
     bound.set_run_opening(*wiring.opening_);
   }
-  // On intraday bars the library's intraday policy: a decision belongs to its session and to the account as it is when
-  // planned, and a bar that ended during its read or began in another session does not send. A daily run keeps the
-  // runner's default: its bar is fed while the market is shut, and its decision is meant for the open.
+  // On intraday bars the library's intraday policy; a daily run keeps the runner's default.
   struct TakeSessionBack {
     const Wiring* wiring_;
     ~TakeSessionBack() {

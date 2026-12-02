@@ -1684,8 +1684,7 @@ inline std::vector<Error> resolve(
     return e != nullptr && e->value_.type_ == Value::Type::LIST ? e->value_.items_.size() : 0;
   };
   if (broker) {
-    // A run on a broker's account reads its bars from the broker: a [bars] key would only mislead, but for the interval
-    // it asks for (checked against what the broker serves when the run starts, `interval_refusal`).
+    // A run on a broker's account reads its bars from the broker: of [bars] only the interval is taken.
     for (const auto& e : merged) {
       if (e.key_.rfind("bars.", 0) == 0 && e.key_ != "bars.interval") {
         errors.push_back(

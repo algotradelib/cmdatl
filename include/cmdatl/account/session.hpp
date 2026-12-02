@@ -199,10 +199,8 @@ public:
   }
 
   /**
-   * @brief Names the market session each placement was decided in and the session now (the runner's, under its
-   *   intraday policy): a placement that is no longer in its session after this boundary's own reads (the open or the
-   *   close passed while the journal was written or the calendar read) is refused here, even in a phase the operator
-   *   allows. Empty, or a decision with no session, checks nothing more.
+   * @brief Names the session each placement was decided in and the session now: a placement whose session has ended
+   *   by the end of this boundary's reads is refused, whatever phase the operator allows.
    * @param decided The session the placement being sent was decided in (`Runner::batch_session`).
    * @param now The session now (`Runner::session_now`).
    */
@@ -242,8 +240,7 @@ public:
     if (!calendar) {
       return atl::strategy::MarketPhase::UNKNOWN;
     }
-    // Read after the calendar, which can wait on the broker's pace: the phase is the one just before the order is
-    // forwarded, not the one before the reads that prepared it.
+    // Read after the calendar: the phase just before the order is forwarded.
     return market_phase<typename Market::Caps>(policy_.market_, &calendar.value(), now_());
   }
 
@@ -255,7 +252,6 @@ public:
   auto place(atl::OrderRequest order) {
     using Answer = decltype(inner_->place(order));
     sys::kill_point("send.before_forward");
-    // The session the runner decided the placement in, carried from its pass rather than sampled here.
     const auto decided_in = decided_in_ && !closed_ ? decided_in_() : std::nullopt;
     std::optional<atl::Decimal64> mark;
     if (!closed_) {
@@ -272,7 +268,7 @@ public:
       stopping_ && stopping_() ?
       std::optional<std::string>("stopping") :
       placement_refusal(policy_, closed_, order, mark, phase);
-    // And still that session after the reads: a decision of one session is not sent in the next.
+    // A decision of one session is not sent in the next.
     if (!reason && decided_in) {
       const auto now_in = session_now_ ? session_now_() : std::nullopt;
       if (!now_in || *now_in != *decided_in) {

@@ -404,8 +404,8 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = refusal->first;
       return reply;
     }
-    // The interval, against what a built-in broker serves, before any login is read; for a broker folder only a week
-    // or a month is refused here, and its driver checks what its own client serves.
+    // The interval against what a built-in broker serves, before any login is read; a broker folder's driver checks
+    // its own.
     if (broker) {
       const auto* entry = brokers::find_entry(config.broker_);
       if (const auto refusal = interval_refusal(args, entry != nullptr ? entry->intervals_ : RUN_INTERVALS)) {

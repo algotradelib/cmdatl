@@ -190,9 +190,8 @@ inline std::optional<std::pair<std::string, std::string>> spec_refusal(
 }
 
 /**
- * @brief The intervals a run on a broker's account may trade, whatever the broker: minutes to an hour, and a day. A
- *   week or a month is not: the library's bar poll feeds a week or a month stamped at its open as soon as it is read,
- *   since it cannot tell when one ends, so a run would decide on one still forming.
+ * @brief The intervals a run on a broker's account may trade: minutes to an hour, and a day (not a week or a month,
+ *   which cannot be told finished while it is read).
  */
 inline const std::vector<std::string> RUN_INTERVALS{"1m", "5m", "15m", "30m", "1h", "1d"};
 
