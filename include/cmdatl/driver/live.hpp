@@ -357,11 +357,15 @@ struct Wiring {
   /** @brief The market-data session's waits before the start, shared with the driver's own reads; none, its own. */
   StartBudget* start_budget_{nullptr};
   /**
-   * @brief On intraday bars, given the runner's session now (`Runner::session_now`) once it is bound and an empty
-   *   function before `trade_on_rails` returns, so the boundary refuses a placement whose reads crossed into another
-   *   session; may be empty.
+   * @brief On intraday bars, given the session the runner's pass was decided in (`Runner::batch_session`) and the
+   *   session now (`Runner::session_now`) once it is bound, and empty functions before `trade_on_rails` returns, so
+   *   the boundary refuses a placement that is no longer in its session after its own reads; may be empty.
    */
-  std::function<void(std::function<std::optional<atl::strategy::MarketSession>()>)> session_to_boundary_;
+  std::function<void(
+    std::function<std::optional<atl::strategy::MarketSession>()>,
+    std::function<std::optional<atl::strategy::MarketSession>()>
+  )>
+    session_to_boundary_;
 };
 
 /** @brief How the wiring ended, and the loop's report when the loop ran. */
@@ -457,16 +461,21 @@ Traded trade_on_rails(
     const Wiring* wiring_;
     ~TakeSessionBack() {
       if (wiring_ != nullptr && wiring_->session_to_boundary_) {
-        wiring_->session_to_boundary_({});
+        wiring_->session_to_boundary_({}, {});
       }
     }
   } take_session_back{nullptr};
   if (atl::bar_interval_length(wiring.interval_)) {
     bound.set_intraday_live(true);
     if (wiring.session_to_boundary_) {
-      wiring.session_to_boundary_([&bound]() {
-        return bound.session_now();
-      });
+      wiring.session_to_boundary_(
+        [&bound]() {
+          return bound.batch_session();
+        },
+        [&bound]() {
+          return bound.session_now();
+        }
+      );
       take_session_back.wiring_ = &wiring;
     }
   }

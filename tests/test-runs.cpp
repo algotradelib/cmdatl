@@ -946,6 +946,21 @@ TEST_CASE("the boundary checks the lock before a cancellation and counts each se
   CHECK(!session.place(buy));
   CHECK(session.sends() == 2);
   spit(dir.path() / "armed", "");
+  // Decided in a session the market left before this boundary was entered (while the journal was written): the
+  // decision's own session is compared, not one sampled here; refused, not counted.
+  const atl::strategy::MarketSession pre_open{atl::strategy::MarketPhase::PRE_OPEN, {}, false};
+  const atl::strategy::MarketSession open{atl::strategy::MarketPhase::OPEN, {}, false};
+  session.set_session(
+    [&pre_open]() {
+      return std::optional<atl::strategy::MarketSession>(pre_open);
+    },
+    [&open]() {
+      return std::optional<atl::strategy::MarketSession>(open);
+    }
+  );
+  CHECK(!session.place(buy));
+  CHECK(session.sends() == 2);
+  session.set_session({}, {});
   // Forwarded, and answered that it did not reach the broker: given back.
   atl::BrokerError unsent;
   unsent.category_ = atl::ErrorCategory::TRANSPORT;

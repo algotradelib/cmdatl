@@ -199,13 +199,19 @@ public:
   }
 
   /**
-   * @brief Names the market session the run's decisions belong to (the runner's, under its intraday policy): a
-   *   placement whose own reads end in another session (a slow calendar read across the open or the close) is refused
-   *   here, even in a phase the operator allows. Empty, or a session it does not know, checks nothing more.
-   * @param session The session now, as the runner sees it.
+   * @brief Names the market session each placement was decided in and the session now (the runner's, under its
+   *   intraday policy): a placement that is no longer in its session after this boundary's own reads (the open or the
+   *   close passed while the journal was written or the calendar read) is refused here, even in a phase the operator
+   *   allows. Empty, or a decision with no session, checks nothing more.
+   * @param decided The session the placement being sent was decided in (`Runner::batch_session`).
+   * @param now The session now (`Runner::session_now`).
    */
-  void set_session(std::function<std::optional<atl::strategy::MarketSession>()> session) {
-    session_ = std::move(session);
+  void set_session(
+    std::function<std::optional<atl::strategy::MarketSession>()> decided,
+    std::function<std::optional<atl::strategy::MarketSession>()> now
+  ) {
+    decided_in_ = std::move(decided);
+    session_now_ = std::move(now);
   }
 
   /**
@@ -249,8 +255,8 @@ public:
   auto place(atl::OrderRequest order) {
     using Answer = decltype(inner_->place(order));
     sys::kill_point("send.before_forward");
-    // The session the runner just checked the decision against, before this boundary's reads.
-    const auto decided_in = session_ && !closed_ ? session_() : std::nullopt;
+    // The session the runner decided the placement in, carried from its pass rather than sampled here.
+    const auto decided_in = decided_in_ && !closed_ ? decided_in_() : std::nullopt;
     std::optional<atl::Decimal64> mark;
     if (!closed_) {
       const auto quote = market_->quote(order.instrument_);
@@ -268,7 +274,7 @@ public:
       placement_refusal(policy_, closed_, order, mark, phase);
     // And still that session after the reads: a decision of one session is not sent in the next.
     if (!reason && decided_in) {
-      const auto now_in = session_();
+      const auto now_in = session_now_ ? session_now_() : std::nullopt;
       if (!now_in || *now_in != *decided_in) {
         reason = "session";
       }
@@ -395,7 +401,8 @@ private:
   std::function<void(const PlacementEvent&)> observer_;
   std::set<std::string> cancelled_;
   std::function<bool()> stopping_;
-  std::function<std::optional<atl::strategy::MarketSession>()> session_;
+  std::function<std::optional<atl::strategy::MarketSession>()> decided_in_;
+  std::function<std::optional<atl::strategy::MarketSession>()> session_now_;
   std::uint64_t sends_{0};
   bool closed_{false};
 };

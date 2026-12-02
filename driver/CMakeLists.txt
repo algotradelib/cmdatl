@@ -30,19 +30,20 @@ get_filename_component(cmdatl_expected_package "${CMDATL_ALGOTRADELIB_DIR}" REAL
 if(NOT cmdatl_found_package STREQUAL cmdatl_expected_package)
   message(FATAL_ERROR "algotradelib was found in ${algotradelib_DIR}, not in ${CMDATL_ALGOTRADELIB_DIR}")
 endif()
-# The package reports one version before and after the runner learned to drop a decision at a phase change, which every
-# run's driver calls: an older package is named here, before anything is compiled, rather than by a compiler error.
+# The package reports one version before and after the runner learned to drop a decision at a phase change and to name
+# the session a pass was decided in, which every run's driver calls: an older package is named here, before anything
+# is compiled, rather than by a compiler error.
 get_target_property(cmdatl_package_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
 set(cmdatl_runner_feature "")
 foreach(cmdatl_include IN LISTS cmdatl_package_includes)
   if(EXISTS "${cmdatl_include}/algotradelib/src/runner/runner.hpp")
     file(STRINGS "${cmdatl_include}/algotradelib/src/runner/runner.hpp" cmdatl_runner_feature
-      REGEX "void set_intraday_live\\(")
+      REGEX "batch_session\\(\\) const")
   endif()
 endforeach()
 if(NOT cmdatl_runner_feature)
   message(FATAL_ERROR "the algotradelib package in ${CMDATL_ALGOTRADELIB_DIR} is older than this cmdatl: it has no "
-    "Runner::set_intraday_live; upgrade algotradelib (brew upgrade algotradelib) and run again")
+    "Runner::batch_session; upgrade algotradelib (brew upgrade algotradelib) and run again")
 endif()
 
 add_executable(driver main.cpp)
