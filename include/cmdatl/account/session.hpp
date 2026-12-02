@@ -5,8 +5,7 @@
 //
 // The runner's own guard stays on; this repeats what the operator's file decides, at the final boundary, because the
 // library's guard admits an order closing toward flat outside the permitted phases, and a broker (the mock among them)
-// accepts orders at any instant. A cancellation is checked for the lock, so withdrawals stay available while disarmed
-// or outside a permitted phase, and on a run's account for ownership: only an order the run can show it placed goes.
+// accepts orders at any instant. A cancellation is checked only for the lock, and on a run for ownership.
 // It counts what it sends, so a caller can tell a call that sent nothing from one whose outcome may be at the broker.
 
 #include "../system/lock.hpp"
@@ -86,22 +85,21 @@ inline PlacementPolicy placement_policy(const OperatorConfig& config, const Owne
 
 /** @brief Whether a run can show a listed working order is its own. */
 enum class Claim {
-  /** @brief The account's journal owns it (`inherited_orders`). */
+  /** @brief The run's. */
   OWNED,
-  /** @brief Not owned, and not shown to be another's: the journal could not be read whole, a placement it still owes
-   *  names the order's number, or two listed rows carry it. */
+  /** @brief Neither shown to be the run's nor another's. */
   UNSURE,
-  /** @brief Another's: the journal is intact and nothing it owes names the number. */
+  /** @brief Another's. */
   NOT_OURS,
 };
 
 /** @brief What a listing's rows are, as a run's ownership rule answers. */
 struct Claims {
-  /** @brief Whether the journal and the record of acknowledgements were read whole; when false every row is `UNSURE`. */
+  /** @brief Whether the records were read whole; when false every row is `UNSURE`. */
   bool verified_{false};
-  /** @brief Whether a placement sent today has no answer that settles it: the run cannot end clean meanwhile. */
+  /** @brief Whether a placement sent today is still unsettled. */
   bool unresolved_today_{false};
-  /** @brief Whether the answer may be kept for the listing (false when a broker's history read was incomplete). */
+  /** @brief Whether the answer may be kept for the listing. */
   bool cacheable_{true};
   /** @brief One answer per listed row, in the listing's order. */
   std::vector<Claim> rows_;
@@ -247,10 +245,8 @@ public:
   }
 
   /**
-   * @brief Turns on the ownership rule: from now on a cancellation goes out only for an order the rule owns in the last
-   *   listing read through this boundary, or one the broker accepted from this boundary on the market's day (unlisted,
-   *   or listed once as the same order); every other is refused `not_owned`. A run's account sets it; nothing else
-   *   does.
+   * @brief Turns on the ownership rule: a cancellation goes out only for an order the rule owns, or one this boundary
+   *   placed today; every other is refused `not_owned`.
    * @param rule Answers a listing's rows.
    */
   void set_ownership(std::function<Claims(const std::vector<atl::WorkingOrder<BrokerTag>>&)> rule) {
@@ -266,10 +262,9 @@ public:
   }
 
   /**
-   * @brief Whether an order's last cancellation was refused as another's (`NOT_OURS`); a later refusal of another kind,
-   *   or a forwarded cancellation, clears it.
+   * @brief Whether an order's last cancellation was refused as another's.
    * @param order_id The broker's order id.
-   * @param secondary The rest of its reference (KIS's branch), empty where the broker has none.
+   * @param secondary The rest of its reference.
    * @return Whether it was.
    */
   bool withheld(const std::string& order_id, const std::string& secondary) const {
@@ -278,8 +273,7 @@ public:
   }
 
   /**
-   * @brief Whether an acknowledged placement could not be added to the record of acknowledgements: the account's
-   *   state no longer shows every order cmdatl placed.
+   * @brief Whether an acknowledged placement could not be added to `accepted.jsonl`.
    * @return Whether one could not.
    */
   bool accepted_write_failed() const noexcept {
@@ -377,7 +371,6 @@ public:
         }
       }
       if (rule_) {
-        // A second acknowledgement of one number today leaves neither the run's by this record.
         const auto known = accepted_.find(answer.value().ref_.primary_);
         const bool twice = known != accepted_.end() && known->second.day_ == day;
         accepted_[answer.value().ref_.primary_] = Accepted{day, order, answer.value().ref_, twice};
@@ -391,9 +384,8 @@ public:
   }
 
   /**
-   * @brief Cancels an order once the lock is checked, whether armed or not and in any phase; with the ownership rule on
-   *   (a run), only an order the run owns, and otherwise not one a listing through this session showed in another market
-   *   than the account's; an accepted cancellation is remembered.
+   * @brief Cancels an order once the lock is checked, armed or not and in any phase: with the ownership rule on, only
+   *   an order the run owns; otherwise not one listed in another market; an accepted cancellation is remembered.
    * @param ref The order.
    * @param instruction What to cancel.
    * @return The broker's answer, or the refusal `lock_lost`, `not_owned` or `other_market`, which reaches no broker.
@@ -401,10 +393,7 @@ public:
   auto cancel(const Ref& ref, const atl::AmendInstruction& instruction) {
     using Answer = decltype(inner_->cancel(ref, instruction));
     sys::kill_point("send.before_forward");
-    // A refusal that reaches no broker: `lock_lost`, or `other_market` for an order listed in another market than the
-    // account's (a US order on a Toss account), never this account's to withdraw.
     const auto refusal = [this, &ref](bool lost) {
-      // Not another's order: neither refusal is one the closing pass may leave behind.
       withheld_.erase({ref.primary_, ref.secondary_});
       atl::BrokerError error;
       error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
@@ -418,7 +407,6 @@ public:
     if (policy_.lock_ == nullptr || !policy_.lock_->still_at_path()) {
       return refusal(true);
     }
-    // On a run the ownership rule below decides an order of another market, as any order the run did not place.
     if (!rule_ && foreign_.count(ref.primary_) != 0) {
       return refusal(false);
     }
@@ -435,7 +423,7 @@ public:
         return Answer(std::move(error));
       }
       withheld_.erase({ref.primary_, ref.secondary_});
-      // The ownership reads (the journal, a broker's history) can take a while: the lock is checked again last.
+      // The ownership reads can block on the broker.
       if (!policy_.lock_->still_at_path()) {
         return refusal(true);
       }
@@ -476,8 +464,7 @@ public:
     return inner_->buying_power(std::move(currency));
   }
   /**
-   * @brief Forwarded; the orders listed in another market than the account's are noted, never to be cancelled, and with
-   *   the ownership rule on, the listing is kept for the cancellations that follow.
+   * @brief Forwarded; notes the orders listed in another market, and with the ownership rule on keeps the listing.
    * @return The answer.
    */
   auto working_orders() {
@@ -519,10 +506,7 @@ private:
     }
   }
 
-  // What the ownership rule says of the order a cancellation names: its one row in the last listing, or this
-  // boundary's own placement today. The broker gave this boundary that number today for that order, which is the proof
-  // the journal's acknowledgement records; it also decides where the journal cannot, for an order no listing shows yet
-  // and for a number an earlier placement's line also names (one reused on another day).
+  // The order's one row in the last listing judged by this boundary's own placement today, else by the rule.
   Claim claim_of(const Ref& ref) {
     if (ref.primary_.empty()) {
       return Claim::UNSURE;
@@ -546,7 +530,6 @@ private:
       }
     }
     if (matches == 0) {
-      // Unlisted: the reference this boundary was given, and no listed row carrying its number under another one.
       return own != nullptr && numbered == 0 && own->ref_ == ref ? Claim::OWNED : Claim::UNSURE;
     }
     if (matches > 1) {
@@ -554,17 +537,13 @@ private:
     }
     if (own != nullptr) {
       const auto& row = (*listing_)[at];
-      // Another listed row under the run's number: which one is the run's is not shown.
       if (numbered > 1) {
         return Claim::UNSURE;
       }
-      // The row carries the run's number today but not the reference or the order the broker gave it: whichever it
-      // is, the journal's rule, which matches by number, cannot make it the run's.
       if (!(row.ref_ == own->ref_) || !same_order(row.order_, own->order_, today)) {
         return Claim::UNSURE;
       }
-      // Only a date the broker stated today: none, or one it did not state (Kiwoom lists an earlier day's order with
-      // one), leaves it to the rule's evidence.
+      // An absent or assumed date goes to the rule.
       if (row.order_.ordered_at_ && !row.order_.ordered_date_assumed_) {
         return Claim::OWNED;
       }
@@ -573,15 +552,12 @@ private:
     if (claims.rows_.size() != listing_->size()) {
       return Claim::UNSURE;
     }
-    // An answer from records that could not be read whole, or from an incomplete history, is asked again next time.
     if (claims.verified_ && claims.cacheable_) {
       claims_ = claims;
     }
     return claims.rows_[at];
   }
 
-  // Whether a listed row is the order placed today: the same instrument, side and quantity, the same limit when the row
-  // shows one, and not dated another day when it states a date (a date the broker did not state proves nothing).
   bool same_order(const atl::OrderSnapshot& row, const atl::OrderRequest& placed, std::int64_t today) const {
     if (
       row.ordered_at_ && !row.ordered_date_assumed_ &&
@@ -619,12 +595,10 @@ private:
   std::function<Claims(const std::vector<atl::WorkingOrder<BrokerTag>>&)> rule_;
   std::optional<std::vector<atl::WorkingOrder<BrokerTag>>> listing_;
   std::optional<Claims> claims_;
-  // A placement the broker accepted from this boundary: its market day, the order and the reference it was given.
   struct Accepted {
     std::int64_t day_{0};
     atl::OrderRequest order_;
     Ref ref_;
-    // Whether the broker gave that number twice today.
     bool twice_{false};
   };
   std::map<std::string, Accepted> accepted_;

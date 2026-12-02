@@ -1,8 +1,6 @@
 #pragma once
 
-// The account's record of what the broker accepted from cmdatl: one line per acknowledged placement, with the whole
-// reference the broker gave (its number, and on KIS its branch), which the library's journal does not keep. A run and
-// `order cancel` withdraw an order only when this record and the journal both show it acknowledged today.
+// `accepted.jsonl`: one line per placement the broker accepted, with the whole reference it gave.
 
 #include "../system/files.hpp"
 #include "../system/lock.hpp"
@@ -49,8 +47,7 @@ struct AcceptedOrder {
 };
 
 /**
- * @brief The record as read: every line, or `ok_` false when the file could not be read whole or a line is not one of
- *   this account's (then nothing is owned by it).
+ * @brief The record as read.
  * @tparam Tag The broker's tag.
  */
 template <typename Tag>
@@ -88,8 +85,7 @@ std::string accepted_line(const std::string& scope, const AcceptedOrder<Tag>& or
 }
 
 /**
- * @brief Appends one acknowledged placement to the record and flushes it to disk, while the account's lock is still
- *   the one held: the file is created private, never followed through a link, and must be a regular file with one name.
+ * @brief Appends one acknowledged placement and flushes it, while the account's lock is held.
  * @tparam Tag The broker's tag.
  * @param path The record.
  * @param scope The account's journal scope, written on the line.
@@ -118,8 +114,7 @@ bool append_accepted(
 }
 
 /**
- * @brief Reads the record: an absent file is an empty record; a file that is not a regular file with one name, cannot
- *   be read whole, or holds a line that is not a whole, valid line of this scope is not `ok_`.
+ * @brief Reads the record: an absent file is empty; anything not read whole and valid is not `ok_`.
  * @tparam Tag The broker's tag.
  * @param path The record.
  * @param scope The account's journal scope.

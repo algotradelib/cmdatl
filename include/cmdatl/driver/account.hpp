@@ -8,13 +8,11 @@
 // the account's journal, kept across runs.
 // What an earlier run left owed on the run's symbols, the library's recovery settles from the broker's lists before
 // anything is placed there; owed on another symbol, the run refuses to start.
-// It starts only with no order resting on the account but an earlier run's own: `inherited_orders` says which rows the
-// account's journal owns, and an order the run did not place would count against its cap and target.
+// It starts only with no order resting on the account but an earlier run's own (`inherited_orders`).
 // The account's holdings of its symbols are its position from the start: every sellable share of them is its to sell.
 // The daily allowance is what the journal leaves today; with none left, a run that inherits owed orders still starts,
 // to settle them, and places nothing.
-// A signal or a closed output withdraws the orders the run can show it placed (the boundary's ownership rule,
-// `order_claims`), and leaves every other resting, named in the reply; removing the armed file quiesces.
+// A signal or a closed output withdraws the run's own orders (`order_claims`); removing the armed file quiesces.
 //
 // Generic over its sessions and clock, so the tests drive it with the library's mock client; `main.cpp` builds the
 // broker's sessions from the logins `cmdatl run` hands over on descriptor 3 (`builtin_account.hpp`).
@@ -518,7 +516,6 @@ int run_account(
       }
       left = *allowance;
     }
-    // The whole references the broker gave cmdatl's placements: without them no resting order is the run's.
     const auto accepted = read_accepted<typename Inner::BrokerTag>(run.account_dir_ + "/accepted.jsonl", scope);
     if (!accepted.ok_) {
       return run_error(
@@ -572,8 +569,7 @@ int run_account(
     const auto start_note = [](const std::string& line) {
       (void)write_line(line + "\n", STDERR_FILENO);
     };
-    // No order resting but an earlier run's own on the run's symbols: another's would count against the run's cap and
-    // target, and the run's stop leaves it.
+    // No order resting but an earlier run's own.
     // The holdings of the run's symbols are its position: every sellable share of them is the run's to sell.
     json::object holdings_at_start;
     {
@@ -707,9 +703,6 @@ int run_account(
     guarded.set_stopping([&stop]() {
       return stop.intent().has_value();
     });
-    // Only an order the run can show it placed is withdrawn, by the rule the start and `order cancel` use, read from the
-    // journal as it stands at each cancellation's listing. A budgeted run's opening cancels go through it too: the
-    // start refused every order the journal does not own, so each is the run's.
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
     });
@@ -824,10 +817,7 @@ int run_account(
     std::ostringstream diagnostics;
     Traded traded;
     std::string thrown;
-    // The orders another placed that rest at the end, from the finalization's last read; null when it did not read and
-    // classify the list.
     json::value left_resting = nullptr;
-    // Settled when every listed order is another's: one of the run's own, or one it cannot tell, still rests.
     const auto none_of_its_own_rests = [&]() {
       left_resting = nullptr;
       const auto orders = inner.working_orders();
@@ -850,7 +840,6 @@ int run_account(
         }
       }
       left_resting = std::move(others);
-      // A placement sent today that nothing settled may rest unseen: the run is not settled while one does.
       return clear && !claims.unresolved_today_;
     };
     try {

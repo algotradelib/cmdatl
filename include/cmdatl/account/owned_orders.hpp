@@ -1,7 +1,6 @@
 #pragma once
 
-// Which working orders an account's journal owns, by positive evidence only: the run's start checks the account with
-// it, the run's boundary before each withdrawal, and once() before a withdrawal on a broker's account.
+// Which working orders an account's journal owns, by positive evidence only.
 
 #include "../core/time.hpp"
 #include "./accepted.hpp"
@@ -25,8 +24,7 @@
 namespace cmdatl {
 
 /**
- * @brief Which of the account's working orders a run may take as its own, from an earlier run or its own placements:
- *   the run withdraws only those.
+ * @brief Which of the account's working orders are its own.
  *
  * A row is owned only with positive evidence: the journal still owes a named placement on one of the run's instruments
  * that was sent on `today` (its earliest line is its `PENDING` line, written before the send, on `today`) and whose
@@ -111,8 +109,7 @@ std::vector<std::string> inherited_orders(
     claim.acknowledged_ = acknowledged;
     claims.emplace(row.order_id_, claim);
   }
-  // A number another placement's line names is no evidence of either, when that placement could still rest today: it is
-  // owed, or one of its lines is today's (or has no date). An earlier day's settled placement reused no number today.
+  // Another placement naming the number contests it while that placement is owed or dated today.
   std::set<std::string> owed_ids;
   for (const auto& row : owed) {
     owed_ids.insert(row.journal_id_);
@@ -169,8 +166,6 @@ std::vector<std::string> inherited_orders(
     };
     const bool date_agrees =
       order.ordered_date_assumed_ ? corroborated() : !order.ordered_at_ || on_today(*order.ordered_at_);
-    // The whole reference the broker gave, from the record of acknowledgements: exactly one line today with this number,
-    // for this order, under the row's reference (KIS's branch included).
     std::size_t recorded = 0;
     bool reference_agrees = false;
     for (const auto& record : accepted) {
@@ -238,17 +233,11 @@ std::vector<atl::OrderSnapshot> dated_orders(
 }
 
 /**
- * @brief What a run's boundary says of a listing's rows, from the account's journal as it stands: `OWNED` when
- *   `inherited_orders` owns the row; else `UNSURE` when the journal is not this account's or not intact (every row),
- *   the row's number is empty, a placement the journal still owes names it, the journal owes a placement no number
- *   names yet on the row's symbol, a placement line written today names the number (the journal may have settled it
- *   from the holdings while it still rests), a placement sent today that no acknowledgement named could be the row
- *   (the same instrument, side and quantity, and the same limit where both show one; a lost reply, even once a sweep
- *   settled it), or two rows carry the number; else `NOT_OURS`.
- *
- * Reads the journal file afresh (its own read, never the run's `FileJournal`) and appends nothing.
+ * @brief What a run's boundary says of a listing's rows: `OWNED` when `inherited_orders` owns the row; `NOT_OURS` when
+ *   the records are intact and nothing in them could be the row; else `UNSURE`. Reads the journal and `accepted.jsonl`
+ *   afresh and appends nothing.
  * @tparam Tag The broker's tag.
- * @tparam Session The account's session (its type restores the journal; nothing is asked of the broker).
+ * @tparam Session The account's session.
  * @param session The session.
  * @param journal_path The account's journal.
  * @param scope The journal's scope.
@@ -275,8 +264,7 @@ Claims order_claims(
     return out;
   }
   out.verified_ = true;
-  // Kiwoom's undated rows are dated from the day's history, read only for the rows a placement on the run's
-  // instruments still owes (none read when nothing is owed).
+  // The history is read only for rows a placement on the run's instruments still owes.
   std::vector<atl::WorkingOrder<Tag>> claimed;
   for (const auto& row : rows) {
     for (const auto& owed : view.owed_) {
@@ -292,7 +280,6 @@ Claims order_claims(
   const auto dated = dated_orders(session, claimed, market.window_.local_date(at), &out.cacheable_);
   const auto owners = inherited_orders<Tag>(replay, view.owed_, ids, market, today, rows, accepted.orders_, dated);
   std::set<std::string> named;
-  // A placement whose number the journal never learned could be any order on its symbol.
   std::set<std::string> unnamed;
   for (const auto& owed : view.owed_) {
     if (owed.order_id_.empty()) {
@@ -301,8 +288,6 @@ Claims order_claims(
       named.insert(owed.order_id_);
     }
   }
-  // Every number a placement line written today names: such an order is the account's own or of unknown owner, even
-  // once the journal no longer owes it.
   std::set<std::string> today_named;
   for (const auto& entry : replay.entries_) {
     if (
@@ -312,9 +297,7 @@ Claims order_claims(
       today_named.insert(entry.order_id_);
     }
   }
-  // Placements sent today that nothing settles yet: their first line, by journal id. Only the broker's number, an
-  // answer that nothing went out or the broker refused it, or the operator's release settles one; a sweep's match or a
-  // confirmation from a lookalike does not (it may have been another order).
+  // A placement is settled only by the broker's number, a refusal or the operator's release, never by a sweep.
   std::map<std::string, const atl::runner::JournalEntry*> first_line;
   std::set<std::string> answered;
   for (const auto& entry : replay.entries_) {

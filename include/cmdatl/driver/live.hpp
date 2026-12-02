@@ -4,8 +4,7 @@
 // the runner requires, then a finalization stage. cmdatl's own code for cmdatl's behaviour, on the library's public
 // API: it takes the run's journal as given (one writer per process), states the buying-power currencies, refuses a
 // program with `on_fill` before recovery, calls back once just before the loop starts, and after the loop reads the
-// broker until the runner has confirmed every order it sent, since a closing pass only sends its cancellations; a
-// cancellation its boundary refused because the order is another's does not leave the closing pass incomplete.
+// broker until the runner has confirmed every order it sent, since a closing pass only sends its cancellations.
 
 #include "../core/runs.hpp"
 #include "../system/process.hpp"
@@ -366,18 +365,12 @@ struct Wiring {
     std::function<std::optional<atl::strategy::MarketSession>()>
   )>
     session_to_boundary_;
-  /**
-   * @brief Whether the boundary's last refusal to cancel an order (by its broker id and the rest of its reference) was
-   *   because the order is another's; empty where the boundary withdraws every order (the mock run).
-   */
+  /** @brief Whether the boundary refused to cancel an order (number, rest of reference) as another's; may be empty. */
   std::function<bool(const std::string&, const std::string&)> withheld_;
 };
 
 /**
- * @brief Whether a closing pass got every instruction out but the cancellations the boundary refused because the
- *   orders are another's: the pass makes one cancellation per row of the portfolio it read, which is the runner's
- *   portfolio once the loop has returned, so those refusals are exactly its rows the boundary withheld; they are taken
- *   off `closing_rejected_` and every other count stands.
+ * @brief Whether a closing pass is complete but for the cancellations the boundary refused as another's.
  * @tparam Tag The broker's tag.
  * @param report The loop's report.
  * @param working The runner's working orders after the loop.
@@ -391,7 +384,6 @@ bool closing_complete_beside(
 ) {
   std::size_t others = 0;
   for (const auto& row : working) {
-    // A reserved row is the runner's own order, and its cancellation may never have reached the boundary.
     if (!row.reserved_ && withheld && withheld(row.ref_.primary_, row.ref_.secondary_)) {
       ++others;
     }
@@ -457,8 +449,7 @@ struct counts_pricing_refusals<
  * @param stop The stop source the loop reads.
  * @param clock The clock, shared by the runner and the loop.
  * @param on_ready Called once, after recovery and reference data, just before the loop.
- * @param nothing_rests Whether the broker's own list shows no working order the run must still see go (on a broker's
- *   account, none of its own), read in the finalization stage once a round while the runner owes nothing.
+ * @param nothing_rests Whether no order the run must still see go rests, read once a round while nothing is owed.
  * @param on_closed Called once, right after the session is closed to placements.
  * @param err Where the recovery and the loop's report are printed for the operator.
  * @return How it ended.
@@ -663,7 +654,6 @@ Traded trade_on_rails(
   // order until the history is read. Nothing is placed from here on.
   session.close();
   on_closed();
-  // The broker's list is read once a round, and only once the runner owes nothing.
   std::optional<bool> rests_clear;
   const auto settled_now = [&]() {
     rests_clear.reset();
@@ -689,7 +679,6 @@ Traded trade_on_rails(
     return traded;
   }
   if (!settled) {
-    // Read once more when the last round did not, so the reply names what rests.
     const bool clear = rests_clear ? *rests_clear : nothing_rests();
     traded.outcome_ = Outcome::OWED_AT_END;
     traded.detail_ = std::to_string(bound.obligations().size()) + " order(s) owed, " +
