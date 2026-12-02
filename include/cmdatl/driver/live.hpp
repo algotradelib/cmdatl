@@ -356,6 +356,12 @@ struct Wiring {
   std::function<void(const std::string&)> start_note_;
   /** @brief The market-data session's waits before the start, shared with the driver's own reads; none, its own. */
   StartBudget* start_budget_{nullptr};
+  /**
+   * @brief On intraday bars, given the runner's session now (`Runner::session_now`) once it is bound and an empty
+   *   function before `trade_on_rails` returns, so the boundary refuses a placement whose reads crossed into another
+   *   session; may be empty.
+   */
+  std::function<void(std::function<std::optional<atl::strategy::MarketSession>()>)> session_to_boundary_;
 };
 
 /** @brief How the wiring ended, and the loop's report when the loop ran. */
@@ -447,8 +453,22 @@ Traded trade_on_rails(
   // On intraday bars the library's intraday policy: a decision belongs to its session and to the account as it is when
   // planned, and a bar that ended during its read or began in another session does not send. A daily run keeps the
   // runner's default: its bar is fed while the market is shut, and its decision is meant for the open.
+  struct TakeSessionBack {
+    const Wiring* wiring_;
+    ~TakeSessionBack() {
+      if (wiring_ != nullptr && wiring_->session_to_boundary_) {
+        wiring_->session_to_boundary_({});
+      }
+    }
+  } take_session_back{nullptr};
   if (atl::bar_interval_length(wiring.interval_)) {
     bound.set_intraday_live(true);
+    if (wiring.session_to_boundary_) {
+      wiring.session_to_boundary_([&bound]() {
+        return bound.session_now();
+      });
+      take_session_back.wiring_ = &wiring;
+    }
   }
   // Whatever a previous process left owed is withheld until the broker's lists resolve it.
   const auto recovery = atl::runner::recover_runner(bound, journal);

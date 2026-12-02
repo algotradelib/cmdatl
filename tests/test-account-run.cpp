@@ -140,13 +140,44 @@ std::vector<json::object> events_of(const Ran& ran, const std::string& kind) {
   return out;
 }
 
+/** @brief The mock session, with a hook before each quote and each calendar read; `before` reaches it by a cast. */
+struct ReadHooked : atl::BlockingSession<atl::mock::MockClient> {
+  using atl::BlockingSession<atl::mock::MockClient>::BlockingSession;
+  /** @brief Runs before each quote, when set. */
+  std::function<void()> before_quote_;
+  /** @brief Runs before each calendar read, when set. */
+  std::function<void()> before_calendar_;
+
+  /** @brief A quote, after `before_quote_`. @param instrument The instrument. @return It. */
+  atl::Result<atl::QuoteSnapshot> quote(atl::InstrumentId instrument) {
+    if (before_quote_) {
+      before_quote_();
+    }
+    return atl::BlockingSession<atl::mock::MockClient>::quote(std::move(instrument));
+  }
+
+  /**
+   * @brief The calendar, after `before_calendar_`.
+   * @param country The country.
+   * @param from The first date.
+   * @return It.
+   */
+  atl::Result<atl::TradingCalendar> calendar(atl::Country country, std::optional<atl::Date> from = std::nullopt) {
+    if (before_calendar_) {
+      before_calendar_();
+    }
+    return atl::BlockingSession<atl::mock::MockClient>::calendar(country, from);
+  }
+};
+
 /**
- * @brief Thirty one-minute bars of a symbol from 09:00 KST on Monday 2024-03-25, stamped at their open as KIS stamps
- *   them, flat at 78,000 (a buy limited below it never fills).
+ * @brief Thirty one-minute bars of a symbol from 09:00 KST on Monday 2024-03-25 (or `from` minutes after it), stamped
+ *   at their open as KIS stamps them, flat at 78,000 (a buy limited below it never fills).
  * @param symbol The symbol.
+ * @param from The first bar's minute after 09:00; negative before it.
  * @return The series.
  */
-atl::BarSeries minute_bars(const std::string& symbol) {
+atl::BarSeries minute_bars(const std::string& symbol, int from = 0) {
   atl::BarSeries series;
   series.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
   series.interval_ = atl::BarInterval::ONE_MINUTE;
@@ -155,7 +186,8 @@ atl::BarSeries minute_bars(const std::string& symbol) {
   for (int k = 0; k < 30; ++k) {
     atl::Bar bar;
     // 2024-03-25 00:00 UTC (day 19807) is 09:00 KST.
-    bar.timestamp_ = std::chrono::system_clock::time_point{} + std::chrono::hours(24 * 19807) + std::chrono::minutes(k);
+    bar.timestamp_ =
+      std::chrono::system_clock::time_point{} + std::chrono::hours(24 * 19807) + std::chrono::minutes(from + k);
     bar.open_ = atl::Decimal64(78000, 0);
     bar.high_ = atl::Decimal64(78000, 0);
     bar.low_ = atl::Decimal64(78000, 0);
@@ -176,6 +208,7 @@ atl::BarSeries minute_bars(const std::string& symbol) {
  * @param on_sleep Called in the child with each slice the clock sleeps, before the market moves.
  * @param own_market_data Whether market data is read through a second session on the same client, as on a KIS demo.
  * @param minutes Whether the run trades one-minute bars (`minute_bars`), from 09:05:30 KST, instead of daily ones.
+ * @param minutes_from The minute bars' first minute after 09:00 (`minute_bars`); the run starts 5 minutes 30 after it.
  * @return What it answered, and what the market held and the program read.
  */
 Ran run_account_child(
@@ -183,7 +216,7 @@ Ran run_account_child(
   const std::function<void(atl::mock::Market&, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>&)>&
     before = {},
   bool scrubbed = false, const std::function<void(std::chrono::nanoseconds)>& on_sleep = {},
-  bool own_market_data = false, bool minutes = false
+  bool own_market_data = false, bool minutes = false, int minutes_from = 0
 ) {
   const auto reply_path = fixture.dir() / "account.reply";
   const auto after_path = fixture.dir() / "account.after";
@@ -200,9 +233,11 @@ Ran run_account_child(
     ::dup2(err, STDERR_FILENO);
     ::close(err);
     cmdatl::handle_signals();
-    const auto series = minutes ? minute_bars("005930") : runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
+    const auto series =
+      minutes ? minute_bars("005930", minutes_from) : runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
     // Another symbol of the account, outside the run: an order or a holding the run must leave alone.
-    const auto other = minutes ? minute_bars("000660") : runtest::bars_of("000660", 10, atl::BarInterval::ONE_DAY);
+    const auto other =
+      minutes ? minute_bars("000660", minutes_from) : runtest::bars_of("000660", 10, atl::BarInterval::ONE_DAY);
     std::vector<atl::Instrument> instruments;
     for (const auto* listed : {&series, &other}) {
       atl::Instrument instrument;
@@ -221,7 +256,7 @@ Ran run_account_child(
       series.bars_.at(2).timestamp_ + std::chrono::minutes(30);
     atl::mock::Market market({series, other}, settings, instruments);
     auto client = std::make_shared<atl::mock::MockClient>(market);
-    atl::BlockingSession<atl::mock::MockClient> session(client, atl::mock::MockAccount{});
+    ReadHooked session(client, atl::mock::MockAccount{});
     if (before) {
       before(market, *client, session);
     }
@@ -638,6 +673,44 @@ TEST_CASE("an account run on minute bars warms up on the minutes so far and plac
   REQUIRE(placed.size() == 1);
   CHECK(placed.front().at("at").as_string() == "2024-03-25T09:10:00+09:00");
   CHECK(ran.reply_.at("outcome").as_string() == "clean");
+}
+
+TEST_CASE("an account run refuses a minute decision whose boundary reads cross into the next session") {
+  // Both phases permitted. The 08:58 pre-open minute decides at the first poll after 08:59; the boundary's calendar read
+  // before the placement ends at 09:00:01, in the regular session: refused there, nothing sent.
+  PaperFixture fixture;
+  fixture.write_config(kis_config() + "phases = [\"pre_open\", \"open\"]\n");
+  fixture.arm();
+  runtest::script() = runtest::Script{};
+  runtest::script().warmup_ = 9;
+  runtest::script().decisions_ = {{9, runtest::Decision{1, "0.98"}}};
+  static atl::mock::Market* market_now = nullptr;
+  const auto open = std::chrono::system_clock::time_point{} + std::chrono::hours(24 * 19807);
+  const auto before = [open](atl::mock::Market& market, atl::mock::MockClient&, auto& session) {
+    market_now = &market;
+    auto& hooked = static_cast<ReadHooked&>(session);
+    auto quoted = std::make_shared<bool>(false);
+    hooked.before_quote_ = [quoted]() {
+      *quoted = true;
+    };
+    hooked.before_calendar_ = [quoted, &market, open]() {
+      if (*quoted && market.now() < open) {
+        market.advance_to(open + std::chrono::seconds(1));
+      }
+    };
+  };
+  // Stopped once the run has passed the open.
+  const auto on_sleep = [open](std::chrono::nanoseconds) {
+    if (market_now != nullptr && market_now->now() > open + std::chrono::minutes(1)) {
+      ::raise(SIGINT);
+    }
+  };
+  const auto ran = run_account_child(fixture, before, false, on_sleep, false, true, -10);
+  CHECK(ran.exit_ == 0);
+  CHECK(events_of(ran, "placed").empty());
+  const auto refused = events_of(ran, "refused");
+  REQUIRE(refused.size() == 1);
+  CHECK(refused.front().at("reason").as_string() == "session");
 }
 
 TEST_CASE("an account run signalled while it waits for the account ends 130 with no start and no read") {

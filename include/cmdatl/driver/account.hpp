@@ -749,6 +749,9 @@ int run_account(
     // The newest rows a broker returns include the unfinished bar, which the source withholds: one more than the
     // warm-up, so the first decision has every bar it needs.
     wiring.interval_ = run.interval_;
+    wiring.session_to_boundary_ = [&guarded](std::function<std::optional<atl::strategy::MarketSession>()> session) {
+      guarded.set_session(std::move(session));
+    };
     wiring.bar_count_ = static_cast<int>(std::max<std::size_t>(run.warmup_, 1) + 1);
     wiring.maximum_portfolio_age_ = std::chrono::seconds(config.limits_.portfolio_age_);
     wiring.window_ = trading_market.window_;

@@ -199,6 +199,16 @@ public:
   }
 
   /**
+   * @brief Names the market session the run's decisions belong to (the runner's, under its intraday policy): a
+   *   placement whose own reads end in another session (a slow calendar read across the open or the close) is refused
+   *   here, even in a phase the operator allows. Empty, or a session it does not know, checks nothing more.
+   * @param session The session now, as the runner sees it.
+   */
+  void set_session(std::function<std::optional<atl::strategy::MarketSession>()> session) {
+    session_ = std::move(session);
+  }
+
+  /**
    * @brief Whether the order ids this boundary cancelled include one.
    * @param order_id The broker's order id.
    * @return Whether it cancelled it.
@@ -239,6 +249,8 @@ public:
   auto place(atl::OrderRequest order) {
     using Answer = decltype(inner_->place(order));
     sys::kill_point("send.before_forward");
+    // The session the runner just checked the decision against, before this boundary's reads.
+    const auto decided_in = session_ && !closed_ ? session_() : std::nullopt;
     std::optional<atl::Decimal64> mark;
     if (!closed_) {
       const auto quote = market_->quote(order.instrument_);
@@ -249,11 +261,18 @@ public:
     const auto phase = closed_ ? atl::strategy::MarketPhase::UNKNOWN : phase_now();
     // A stop noted since the last step refuses at once: the guard withdraws at the next step, and nothing new goes out
     // meanwhile.
-    const auto reason = interrupted() ?
+    auto reason = interrupted() ?
       std::optional<std::string>("signal") :
       stopping_ && stopping_() ?
       std::optional<std::string>("stopping") :
       placement_refusal(policy_, closed_, order, mark, phase);
+    // And still that session after the reads: a decision of one session is not sent in the next.
+    if (!reason && decided_in) {
+      const auto now_in = session_();
+      if (!now_in || *now_in != *decided_in) {
+        reason = "session";
+      }
+    }
     if (reason) {
       tell("refused", order, "", *reason);
       atl::BrokerError error;
@@ -376,6 +395,7 @@ private:
   std::function<void(const PlacementEvent&)> observer_;
   std::set<std::string> cancelled_;
   std::function<bool()> stopping_;
+  std::function<std::optional<atl::strategy::MarketSession>()> session_;
   std::uint64_t sends_{0};
   bool closed_{false};
 };
