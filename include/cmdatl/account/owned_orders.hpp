@@ -4,6 +4,7 @@
 // it, the run's boundary before each withdrawal, and once() before a withdrawal on a broker's account.
 
 #include "../core/time.hpp"
+#include "./accepted.hpp"
 #include "./account.hpp"
 #include "./market.hpp"
 #include "./session.hpp"
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -53,7 +55,7 @@ template <typename Tag>
 std::vector<std::string> inherited_orders(
   const atl::runner::JournalReplay& replay, const std::vector<Owed>& owed, const std::vector<atl::InstrumentId>& ids,
   const AccountMarket& market, std::int64_t today, const std::vector<atl::WorkingOrder<Tag>>& rows,
-  const std::vector<atl::OrderSnapshot>& dated = {}
+  const std::vector<AcceptedOrder<Tag>>& accepted, const std::vector<atl::OrderSnapshot>& dated = {}
 ) {
   const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
     return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
@@ -109,13 +111,30 @@ std::vector<std::string> inherited_orders(
     claim.acknowledged_ = acknowledged;
     claims.emplace(row.order_id_, claim);
   }
-  // A number another placement's line names is no evidence of either.
+  // A number another placement's line names is no evidence of either, when that placement could still rest today: it is
+  // owed, or one of its lines is today's (or has no date). An earlier day's settled placement reused no number today.
+  std::set<std::string> owed_ids;
+  for (const auto& row : owed) {
+    owed_ids.insert(row.journal_id_);
+  }
+  std::set<std::string> current;
+  for (const auto& entry : replay.entries_) {
+    if (
+      entry.action_ == atl::runner::JournalAction::PLACE &&
+      (!in_interval(entry.recorded_at_) || on_today(entry.recorded_at_))
+    ) {
+      current.insert(entry.id_);
+    }
+  }
   for (const auto& entry : replay.entries_) {
     if (entry.action_ != atl::runner::JournalAction::PLACE || entry.order_id_.empty()) {
       continue;
     }
     const auto found = claims.find(entry.order_id_);
-    if (found != claims.end() && entry.id_ != found->second.acknowledged_->id_) {
+    if (
+      found != claims.end() && entry.id_ != found->second.acknowledged_->id_ &&
+      (owed_ids.count(entry.id_) != 0 || current.count(entry.id_) != 0)
+    ) {
       found->second.contested_ = true;
     }
   }
@@ -150,9 +169,22 @@ std::vector<std::string> inherited_orders(
     };
     const bool date_agrees =
       order.ordered_date_assumed_ ? corroborated() : !order.ordered_at_ || on_today(*order.ordered_at_);
+    // The whole reference the broker gave, from the record of acknowledgements: exactly one line today with this number,
+    // for this order, under the row's reference (KIS's branch included).
+    std::size_t recorded = 0;
+    bool reference_agrees = false;
+    for (const auto& record : accepted) {
+      if (record.day_ != today || record.ref_.primary_ != order.order_id_) {
+        continue;
+      }
+      ++recorded;
+      reference_agrees = rows[at].ref_ == record.ref_ && record.symbol_ == line.instrument_.symbol_ &&
+        record.side_ == line.side_ && same(record.quantity_, line.quantity_) &&
+        record.price_.has_value() == line.price_.has_value() && (!record.price_ || same(*record.price_, *line.price_));
+    }
     if (
       !(order.instrument_ == line.instrument_) || order.side_ != line.side_ || !same(order.quantity_, line.quantity_) ||
-      !price_agrees || !date_agrees
+      !price_agrees || !date_agrees || recorded != 1 || !reference_agrees
     ) {
       continue;
     }
@@ -172,11 +204,12 @@ std::vector<std::string> inherited_orders(
  * @param session The session.
  * @param rows The working orders.
  * @param date The account's date.
+ * @param complete Set to false when a page said more follow or a read failed; may be null.
  * @return The history's rows.
  */
 template <typename Session, typename Tag>
 std::vector<atl::OrderSnapshot> dated_orders(
-  Session& session, const std::vector<atl::WorkingOrder<Tag>>& rows, const atl::Date& date
+  Session& session, const std::vector<atl::WorkingOrder<Tag>>& rows, const atl::Date& date, bool* complete = nullptr
 ) {
   std::vector<std::string> symbols;
   for (const auto& row : rows) {
@@ -192,6 +225,9 @@ std::vector<atl::OrderSnapshot> dated_orders(
     query.to_ = date;
     query.symbol_ = symbol;
     auto page = session.order_history(query);
+    if (complete != nullptr && (!page || page.value().next_cursor_)) {
+      *complete = false;
+    }
     if (page && !page.value().next_cursor_) {
       for (auto& order : page.value().orders_) {
         out.push_back(std::move(order));
@@ -233,7 +269,9 @@ Claims order_claims(
   const auto replay = atl::runner::read_journal_file(journal_path);
   const auto today = market_day(market, at);
   const auto view = journal_view(session, replay, scope, market, today);
-  if (!view.owned_ || !view.intact_) {
+  const auto accepted =
+    read_accepted<Tag>((std::filesystem::path(journal_path).parent_path() / "accepted.jsonl").string(), scope);
+  if (!view.owned_ || !view.intact_ || !accepted.ok_) {
     return out;
   }
   out.verified_ = true;
@@ -251,8 +289,8 @@ Claims order_claims(
       }
     }
   }
-  const auto dated = dated_orders(session, claimed, market.window_.local_date(at));
-  const auto owners = inherited_orders<Tag>(replay, view.owed_, ids, market, today, rows, dated);
+  const auto dated = dated_orders(session, claimed, market.window_.local_date(at), &out.cacheable_);
+  const auto owners = inherited_orders<Tag>(replay, view.owed_, ids, market, today, rows, accepted.orders_, dated);
   std::set<std::string> named;
   // A placement whose number the journal never learned could be any order on its symbol.
   std::set<std::string> unnamed;
@@ -274,7 +312,9 @@ Claims order_claims(
       today_named.insert(entry.order_id_);
     }
   }
-  // Placements sent today that no acknowledgement named: their first line, by journal id.
+  // Placements sent today that nothing settles yet: their first line, by journal id. Only the broker's number, an
+  // answer that nothing went out or the broker refused it, or the operator's release settles one; a sweep's match or a
+  // confirmation from a lookalike does not (it may have been another order).
   std::map<std::string, const atl::runner::JournalEntry*> first_line;
   std::set<std::string> answered;
   for (const auto& entry : replay.entries_) {
@@ -285,10 +325,12 @@ Claims order_claims(
     if (first == nullptr || entry.recorded_at_ < first->recorded_at_) {
       first = &entry;
     }
-    // The broker's number, or an answer that nothing went out or the broker refused it.
+    const bool released = entry.outcome_ == atl::runner::JournalOutcome::CONFIRMED &&
+      entry.detail_.rfind("released by an operator: ", 0) == 0;
     if (
-      (entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty()) ||
-      entry.outcome_ == atl::runner::JournalOutcome::REJECTED
+      !entry.requires_operator_ &&
+      ((entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty()) ||
+        entry.outcome_ == atl::runner::JournalOutcome::REJECTED || released)
     ) {
       answered.insert(entry.id_);
     }
@@ -296,6 +338,13 @@ Claims order_claims(
   const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
     return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
   };
+  for (const auto& [id, first] : first_line) {
+    if (
+      answered.count(id) == 0 && in_interval(first->recorded_at_) && market_day(market, first->recorded_at_) == today
+    ) {
+      out.unresolved_today_ = true;
+    }
+  }
   const auto lost_reply_could_be = [&](const atl::OrderSnapshot& order) {
     for (const auto& [id, first] : first_line) {
       if (
@@ -313,16 +362,15 @@ Claims order_claims(
     }
     return false;
   };
-  std::map<std::string, std::size_t> listed;
-  for (const auto& row : rows) {
-    ++listed[row.ref_.primary_];
-  }
   for (std::size_t at_row = 0; at_row < rows.size(); ++at_row) {
     const auto& row = rows[at_row];
+    const auto listed = std::count_if(rows.begin(), rows.end(), [&row](const atl::WorkingOrder<Tag>& other) {
+      return other.ref_ == row.ref_;
+    });
     if (!owners[at_row].empty()) {
       out.rows_[at_row] = Claim::OWNED;
     } else if (
-      !row.ref_.primary_.empty() && listed[row.ref_.primary_] == 1 && named.count(row.ref_.primary_) == 0 &&
+      !row.ref_.primary_.empty() && listed == 1 && named.count(row.ref_.primary_) == 0 &&
       named.count(row.order_.order_id_) == 0 && unnamed.count(row.order_.instrument_.symbol_) == 0 &&
       today_named.count(row.ref_.primary_) == 0 && today_named.count(row.order_.order_id_) == 0 &&
       !lost_reply_could_be(row.order_)

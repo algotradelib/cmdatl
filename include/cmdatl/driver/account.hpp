@@ -518,6 +518,14 @@ int run_account(
       }
       left = *allowance;
     }
+    // The whole references the broker gave cmdatl's placements: without them no resting order is the run's.
+    const auto accepted = read_accepted<typename Inner::BrokerTag>(run.account_dir_ + "/accepted.jsonl", scope);
+    if (!accepted.ok_) {
+      return run_error(
+        base, Exit::UNKNOWN, "unknown.journal_damaged", "the account's record of acknowledged orders is not intact",
+        ACCOUNT_UNKNOWN_NEXT
+      );
+    }
     // An order owed on a run symbol is the library's to settle from the broker's lists before anything is placed
     // there; one on another symbol is not this run's to read or withdraw.
     std::set<std::string> elsewhere;
@@ -568,8 +576,6 @@ int run_account(
     // target, and the run's stop leaves it.
     // The holdings of the run's symbols are its position: every sellable share of them is the run's to sell.
     json::object holdings_at_start;
-    // The orders the run takes as its own at the start, with the references the broker lists them under.
-    std::vector<atl::WorkingOrder<typename Inner::BrokerTag>> adopted;
     {
       const auto read_orders = read_at_start(
         [&inner]() {
@@ -589,7 +595,7 @@ int run_account(
         );
       }
       const auto owners = inherited_orders<typename Inner::BrokerTag>(
-        replay, at_start.owed_, run.ids_, trading_market, today, orders.value().orders_,
+        replay, at_start.owed_, run.ids_, trading_market, today, orders.value().orders_, accepted.orders_,
         dated_orders(inner, orders.value().orders_, trading_market.window_.local_date(started))
       );
       const auto unowned = static_cast<std::size_t>(std::count(owners.begin(), owners.end(), std::string()));
@@ -601,7 +607,6 @@ int run_account(
             "this run's symbols; a run would count them against its cap and target, and its stop leaves them"
         );
       }
-      adopted = orders.value().orders_;
       auto read_held = read_at_start(
         [&inner]() {
           return inner.holdings();
@@ -708,10 +713,6 @@ int run_account(
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
     });
-    // Each adopted order is withdrawn by the reference it was listed under at the start, never another branch's.
-    for (const auto& row : adopted) {
-      guarded.adopt(row);
-    }
     // A stop signal is taken at the edge of the broker call it arrived during, not at the loop's next sleep: an
     // iteration's reads can take many seconds at a broker's pace, and the loop takes a stop latched during an iteration
     // straight after it. Before each call too, so no placement leaves after the signal.
@@ -785,8 +786,8 @@ int run_account(
     wiring.final_step_ = std::chrono::seconds(3);
     wiring.start_note_ = start_note;
     wiring.start_budget_ = &market_waits;
-    wiring.withheld_ = [&guarded](const std::string& order_id) {
-      return guarded.withheld(order_id);
+    wiring.withheld_ = [&guarded](const std::string& order_id, const std::string& secondary) {
+      return guarded.withheld(order_id, secondary);
     };
     const auto on_ready = [&]() {
       guard.check(now());
@@ -849,7 +850,8 @@ int run_account(
         }
       }
       left_resting = std::move(others);
-      return clear;
+      // A placement sent today that nothing settled may rest unseen: the run is not settled while one does.
+      return clear && !claims.unresolved_today_;
     };
     try {
       traded = trade_on_rails(
@@ -959,6 +961,14 @@ int run_account(
       exit = Exit::UNKNOWN;
       code = "unknown.owed_at_end";
       message = "the account's journal still waits on an order after the run";
+    }
+    if (exit == Exit::OK && guarded.accepted_write_failed()) {
+      exit = Exit::UNKNOWN;
+      code = "unknown.journal_damaged";
+      message = "an acknowledged order could not be added to the account's record of acknowledged orders";
+    }
+    if (code == "unknown.owed_at_end" && view.owed_.empty()) {
+      message += "; a placement sent today has no broker number or refusal in the journal, so it may rest unseen";
     }
     // Another ending first (a withdrawal whose cancellations the boundary refused): the replaced lock is still named.
     if (exit != Exit::OK && code != "unknown.lock_lost" && (guard.lock_lost_ || !lock.still_at_path())) {

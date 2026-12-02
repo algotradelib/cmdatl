@@ -367,10 +367,10 @@ struct Wiring {
   )>
     session_to_boundary_;
   /**
-   * @brief Whether the boundary's last refusal to cancel an order (by its broker id) was because the order is another's;
-   *   empty where the boundary withdraws every order (the mock run).
+   * @brief Whether the boundary's last refusal to cancel an order (by its broker id and the rest of its reference) was
+   *   because the order is another's; empty where the boundary withdraws every order (the mock run).
    */
-  std::function<bool(const std::string&)> withheld_;
+  std::function<bool(const std::string&, const std::string&)> withheld_;
 };
 
 /**
@@ -381,18 +381,18 @@ struct Wiring {
  * @tparam Tag The broker's tag.
  * @param report The loop's report.
  * @param working The runner's working orders after the loop.
- * @param withheld The boundary's answer per order id; empty: nothing is taken off.
+ * @param withheld The boundary's answer per order reference; empty: nothing is taken off.
  * @return Whether the closing pass is complete but for those.
  */
 template <typename Tag>
 bool closing_complete_beside(
   const atl::runner::LoopReport& report, const std::vector<atl::WorkingOrder<Tag>>& working,
-  const std::function<bool(const std::string&)>& withheld
+  const std::function<bool(const std::string&, const std::string&)>& withheld
 ) {
   std::size_t others = 0;
   for (const auto& row : working) {
     // A reserved row is the runner's own order, and its cancellation may never have reached the boundary.
-    if (!row.reserved_ && withheld && withheld(row.ref_.primary_)) {
+    if (!row.reserved_ && withheld && withheld(row.ref_.primary_, row.ref_.secondary_)) {
       ++others;
     }
   }

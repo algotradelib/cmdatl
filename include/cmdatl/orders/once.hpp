@@ -801,9 +801,14 @@ OnceResult once(
         row.state_ = std::string(atl::runner::obligation_state_name(o.state_));
         claims.push_back(std::move(row));
       }
+      // The whole references the broker gave cmdatl's placements (KIS's branch with the number).
+      const auto accepted = read_accepted<typename Session::BrokerTag>(lock.dir() + "/accepted.jsonl", journal.scope());
+      if (!accepted.ok_) {
+        return unknown("journal_damaged", "the account's record of acknowledged orders is not intact");
+      }
       const auto owners = inherited_orders<typename Session::BrokerTag>(
         journal.replay(), claims, {request.instrument_}, config.market_, market_day(config.market_, at), working_rows,
-        dated_orders(session, working_rows, config.market_.window_.local_date(at))
+        accepted.orders_, dated_orders(session, working_rows, config.market_.window_.local_date(at))
       );
       for (std::size_t k = 0; k < owners.size(); ++k) {
         if (owners[k].empty()) {

@@ -499,6 +499,13 @@ Reply finish(BasicAccount<Desk>& account, Reply reply, const std::optional<std::
         broken = account.journal_damaged_reply();
       }
     }
+    if (!broken && account.desk().session().accepted_write_failed()) {
+      broken = error_reply(
+        Exit::UNKNOWN, "unknown.journal_damaged",
+        "an order the broker accepted could not be added to the account's record of acknowledged orders",
+        "stop and report to the operator, who reads the broker's order list and holdings before anything else is sent"
+      );
+    }
     if (broken) {
       // A success no longer stands on the journal; a refusal or an unknown keeps its own code.
       if (reply.exit_ == Exit::OK) {
