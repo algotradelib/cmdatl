@@ -406,9 +406,8 @@ public:
         "refused before sending: the order is listed in another market than the account's";
       return Answer(std::move(error));
     };
-    if (policy_.lock_ == nullptr || !policy_.lock_->still_at_path()) {
-      return refusal(true);
-    }
+    // Refused in this order: another market's order (no ownership rule) or not the run's, then not recorded today under
+    // this reference, then a lost lock, last, after every read.
     if (!rule_ && foreign_.count(ref.primary_) != 0) {
       return refusal(false);
     }
@@ -426,7 +425,7 @@ public:
       }
       withheld_.erase({ref.primary_, ref.secondary_});
     }
-    // At the send: exactly one record line today, under this whole reference; then the lock, last.
+    // At the send: exactly one record line today, under this whole reference.
     if (!policy_.accepted_.empty() && !recorded_today(ref)) {
       withheld_.erase({ref.primary_, ref.secondary_});
       ++not_owned_;
@@ -437,7 +436,7 @@ public:
       error.message_ = "refused before sending: no acknowledgement of this order today is recorded";
       return Answer(std::move(error));
     }
-    if (!policy_.lock_->still_at_path()) {
+    if (policy_.lock_ == nullptr || !policy_.lock_->still_at_path()) {
       return refusal(true);
     }
     ++sends_;
