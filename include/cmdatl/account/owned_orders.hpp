@@ -233,18 +233,41 @@ std::vector<atl::OrderSnapshot> dated_orders(
 }
 
 /**
- * @brief The placements sent today that nothing settles: only the broker's number, a refusal or the operator's release
- *   settles one, never a sweep or a confirmation from what the account showed.
+ * @brief The placements nothing settles: those sent today, and any placed across a market day. Only the broker's number
+ *   (on a broker's account with its one matching record line), a refusal or the operator's release settles one.
+ * @tparam Tag The broker's tag.
  * @param replay The journal.
  * @param market The account's market.
  * @param today The account's date.
+ * @param accepted The record of acknowledgements on a broker's account; null on the mock account.
  * @return Each such placement's first line, in journal order.
  */
-inline std::vector<const atl::runner::JournalEntry*> unsettled_today(
-  const atl::runner::JournalReplay& replay, const AccountMarket& market, std::int64_t today
+template <typename Tag>
+std::vector<const atl::runner::JournalEntry*> unsettled_today(
+  const atl::runner::JournalReplay& replay, const AccountMarket& market, std::int64_t today,
+  const std::vector<AcceptedOrder<Tag>>* accepted
 ) {
+  const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
+    return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
+  };
+  const auto recorded = [&](const atl::runner::JournalEntry& ack, const atl::runner::JournalEntry& sent) {
+    if (accepted == nullptr) {
+      return true;
+    }
+    const auto day = market_day(market, sent.recorded_at_);
+    std::size_t lines = 0;
+    for (const auto& line : *accepted) {
+      const bool price_agrees =
+        line.price_.has_value() == ack.price_.has_value() && (!line.price_ || same(*line.price_, *ack.price_));
+      const bool matches = line.day_ == day && line.ref_.primary_ == ack.order_id_ &&
+        line.symbol_ == ack.instrument_.symbol_ && line.side_ == ack.side_ && same(line.quantity_, ack.quantity_);
+      if (matches && price_agrees) {
+        ++lines;
+      }
+    }
+    return lines == 1;
+  };
   std::vector<const atl::runner::JournalEntry*> first;
-  std::set<std::string> settled;
   for (const auto& entry : replay.entries_) {
     if (entry.action_ != atl::runner::JournalAction::PLACE) {
       continue;
@@ -257,23 +280,27 @@ inline std::vector<const atl::runner::JournalEntry*> unsettled_today(
     } else if (entry.recorded_at_ < (*known)->recorded_at_) {
       *known = &entry;
     }
-    const bool released = entry.outcome_ == atl::runner::JournalOutcome::CONFIRMED &&
-      entry.detail_.rfind("released by an operator: ", 0) == 0;
-    if (
-      !entry.requires_operator_ &&
-      ((entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty()) ||
-        entry.outcome_ == atl::runner::JournalOutcome::REJECTED || released)
-    ) {
-      settled.insert(entry.id_);
-    }
   }
   std::vector<const atl::runner::JournalEntry*> out;
-  for (const auto* line : first) {
-    if (
-      settled.count(line->id_) == 0 && in_interval(line->recorded_at_) &&
-      market_day(market, line->recorded_at_) == today
-    ) {
-      out.push_back(line);
+  for (const auto* sent : first) {
+    bool settled = false;
+    bool across = false;
+    for (const auto& entry : replay.entries_) {
+      if (entry.action_ != atl::runner::JournalAction::PLACE || entry.id_ != sent->id_) {
+        continue;
+      }
+      across = across || entry.detail_ == PLACED_ACROSS_DAYS;
+      const bool released = entry.outcome_ == atl::runner::JournalOutcome::CONFIRMED &&
+        entry.detail_.rfind("released by an operator: ", 0) == 0;
+      const bool acknowledged = entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty() &&
+        in_interval(sent->recorded_at_) && recorded(entry, *sent);
+      settled = settled ||
+        (!entry.requires_operator_ &&
+          (acknowledged || entry.outcome_ == atl::runner::JournalOutcome::REJECTED || released));
+    }
+    const bool today_sent = in_interval(sent->recorded_at_) && market_day(market, sent->recorded_at_) == today;
+    if (!settled && (today_sent || across)) {
+      out.push_back(sent);
     }
   }
   return out;
@@ -344,7 +371,7 @@ Claims order_claims(
       today_named.insert(entry.order_id_);
     }
   }
-  const auto unsettled = unsettled_today(replay, market, today);
+  const auto unsettled = unsettled_today<Tag>(replay, market, today, &accepted.orders_);
   for (const auto* first : unsettled) {
     out.unresolved_.push_back(first->id_);
   }

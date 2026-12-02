@@ -58,6 +58,9 @@ struct AcceptedRecord {
   std::vector<AcceptedOrder<Tag>> orders_;
 };
 
+/** @brief The journal detail of a placement the broker took while the market day turned: no day proves it. */
+inline constexpr const char* PLACED_ACROSS_DAYS = "the market day turned while the broker took the order";
+
 /** @brief The largest record read, in bytes. */
 inline constexpr std::size_t ACCEPTED_RECORD_MAX = std::size_t(64) << 20;
 

@@ -1085,8 +1085,17 @@ OnceResult release(
   const auto owed = bound.obligations(instrument);
   if (owed.empty()) {
     // Today's placements nothing settled (a lost reply the runner since confirmed) are settled by a release line.
+    AcceptedRecord<typename Desk::Session::BrokerTag> record;
+    record.ok_ = true;
+    if constexpr (!Desk::simulated) {
+      record = read_accepted<typename Desk::Session::BrokerTag>(lock.dir() + "/accepted.jsonl", journal.scope());
+    }
+    if (!record.ok_) {
+      return answer(OnceExit::UNKNOWN, "journal_damaged", "the account's record of acknowledged orders is not intact");
+    }
+    const auto* evidence = Desk::simulated ? nullptr : &record.orders_;
     std::vector<atl::runner::JournalEntry> lines;
-    for (const auto* first : unsettled_today(journal.replay(), market, market_day(market, now()))) {
+    for (const auto* first : unsettled_today(journal.replay(), market, market_day(market, now()), evidence)) {
       if (first->instrument_ == instrument) {
         lines.push_back(*first);
       }
@@ -1110,6 +1119,10 @@ OnceResult release(
       line.outcome_ = atl::runner::JournalOutcome::CONFIRMED;
       line.recorded_at_ = now();
       line.order_id_.clear();
+      // A decision only: no run booking, holding or operator mark is carried over.
+      line.run_.reset();
+      line.baseline_.reset();
+      line.requires_operator_ = false;
       line.detail_ = "released by an operator: " + reason;
       if (!journal.append(line)) {
         return answer(OnceExit::UNKNOWN, "journal_write", "a release could not be written; some may be written");

@@ -246,8 +246,9 @@ public:
   }
 
   /**
-   * @brief Turns on the ownership rule: a cancellation goes out only for an order the rule owns, or one this boundary
-   *   placed today; every other is refused `not_owned`.
+   * @brief Turns on the ownership rule: a cancellation goes out only for an order the rule owns in the last listing, or
+   *   one no listing shows yet; either must hold a record line today under its whole reference. Every other is refused
+   *   `not_owned`.
    * @param rule Answers a listing's rows.
    */
   void set_ownership(std::function<Claims(const std::vector<atl::WorkingOrder<BrokerTag>>&)> rule) {
@@ -355,13 +356,25 @@ public:
       return Answer(std::move(error));
     }
     ++sends_;
+    const auto day_before = market_day(policy_.market_, now_());
     auto answer = inner_->place(order);
+    const auto day_after = market_day(policy_.market_, now_());
     sys::kill_point("send.after_result");
+    if (answer && !policy_.accepted_.empty() && day_after != day_before) {
+      // Taken while the market day turned: no day proves which order the number names.
+      tell("placed", order, answer.value().ref_.primary_, "");
+      atl::BrokerError error;
+      error.category_ = atl::ErrorCategory::TRANSPORT;
+      error.reached_broker_ = true;
+      error.broker_code_ = "day_turned";
+      error.message_ = PLACED_ACROSS_DAYS;
+      return Answer(std::move(error));
+    }
     if (answer) {
       tell("placed", order, answer.value().ref_.primary_, "");
       if (!policy_.accepted_.empty()) {
         AcceptedOrder<BrokerTag> line;
-        line.day_ = market_day(policy_.market_, now_());
+        line.day_ = day_before;
         line.ref_ = answer.value().ref_;
         line.symbol_ = order.instrument_.symbol_;
         line.side_ = order.side_;
