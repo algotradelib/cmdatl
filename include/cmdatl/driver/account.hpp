@@ -964,8 +964,9 @@ int run_account(
         ids += (ids.empty() ? "" : ", ") + id;
       }
       message += "; placement(s) " + ids +
-        " sent today have no broker number or refusal in the journal, so an order may rest unseen: the operator "
-        "checks the broker's app and settles them with cmdatl order release";
+        " lack verified settlement (a reply with no broker number, an acknowledgement with no record line, or a "
+        "placement across a market day), so an order may rest unseen: the operator checks the broker's app and settles "
+        "them with cmdatl order release";
     }
     // Another ending first (a withdrawal whose cancellations the boundary refused): the replaced lock is still named.
     if (exit != Exit::OK && code != "unknown.lock_lost" && (guard.lock_lost_ || !lock.still_at_path())) {

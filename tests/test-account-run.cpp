@@ -1633,10 +1633,16 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
   policy.scope_ = "kis:demo:12345678-01";
   // The boundary's clock, which the case moves a day on while ownership is read.
   std::chrono::hours shift{0};
+  // When set, the clock turns a day once it has been read that many times more.
+  int turn_after = 0;
   cmdatl::GuardedSession<Reshaped> guarded(
     inner, policy,
-    [&market, &shift] {
-      return market.now() + shift;
+    [&market, &shift, &turn_after] {
+      const auto at = market.now() + shift;
+      if (turn_after > 0 && --turn_after == 0) {
+        shift = std::chrono::hours(24);
+      }
+      return at;
     },
     {}
   );
@@ -1702,22 +1708,26 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
   substituted.secondary_ = "other-branch";
   CHECK(!guarded.cancel(substituted, whole));
   CHECK(guarded.not_owned() == 4);
-  // The day turns between the proof and the send, while the rule reads or after the listing: refused either way.
+  // The day turns between the proof and the send: while the rule reads, after the listing, or after the record is read
+  // (during the lock check). Refused each time.
   inner.reshape_ = {};
-  for (const bool while_reading : {true, false}) {
+  for (const int step : {0, 1, 2}) {
     REQUIRE(guarded.working_orders());
-    if (while_reading) {
+    if (step == 0) {
       during = [&shift] {
         shift = std::chrono::hours(24);
       };
-    } else {
+    } else if (step == 1) {
       shift = std::chrono::hours(24);
+    } else {
+      turn_after = 1;
     }
     CHECK(!guarded.cancel(mine.value().ref_, whole));
     during = {};
     shift = std::chrono::hours(0);
+    turn_after = 0;
   }
-  CHECK(guarded.not_owned() == 6);
+  CHECK(guarded.not_owned() == 7);
   // A record line that cannot be written: the placement's outcome is not known.
   std::filesystem::permissions(record, std::filesystem::perms::owner_read);
   const auto unrecorded = guarded.place(order);

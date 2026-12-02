@@ -1133,7 +1133,7 @@ OnceResult release(
     if (sys::rename(approval_file.c_str(), used.c_str()) != 0) {
       result.approval_kept_ = true;
     }
-    return answer(OnceExit::DONE, "released", "settled today's placement(s) with no broker number");
+    return answer(OnceExit::DONE, "released", "settled placement(s) that lacked verified settlement");
   }
   for (const auto& o : owed) {
     if (o.state_ == atl::runner::ObligationState::NAMED) {

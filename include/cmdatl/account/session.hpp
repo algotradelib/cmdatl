@@ -438,8 +438,7 @@ public:
       }
       withheld_.erase({ref.primary_, ref.secondary_});
     }
-    // At the send: exactly one record line today, under this whole reference.
-    if (!policy_.accepted_.empty() && !recorded_today(ref)) {
+    const auto unrecorded = [this, &ref]() {
       withheld_.erase({ref.primary_, ref.secondary_});
       ++not_owned_;
       atl::BrokerError error;
@@ -448,9 +447,18 @@ public:
       error.broker_code_ = "not_owned";
       error.message_ = "refused before sending: no acknowledgement of this order today is recorded";
       return Answer(std::move(error));
+    };
+    // At the send: exactly one record line for the day, under this whole reference.
+    const auto proved = policy_.accepted_.empty() ? std::nullopt : recorded_day(ref);
+    if (!policy_.accepted_.empty() && !proved) {
+      return unrecorded();
     }
     if (policy_.lock_ == nullptr || !policy_.lock_->still_at_path()) {
       return refusal(true);
+    }
+    // The day proof is the last local step: the market day must still be the one proved.
+    if (proved && market_day(policy_.market_, now_()) != *proved) {
+      return unrecorded();
     }
     ++sends_;
     auto answer = inner_->cancel(ref, instruction);
@@ -563,14 +571,15 @@ private:
     return claims.rows_[at];
   }
 
-  bool recorded_today(const Ref& ref) const {
+  // The market day that exactly one record line under this reference proves, or nothing.
+  std::optional<std::int64_t> recorded_day(const Ref& ref) const {
     const auto record = read_accepted<BrokerTag>(policy_.accepted_, policy_.scope_);
     const auto today = market_day(policy_.market_, now_());
     std::size_t lines = 0;
     for (const auto& line : record.orders_) {
       lines += line.day_ == today && line.ref_ == ref ? 1 : 0;
     }
-    return record.ok_ && lines == 1;
+    return record.ok_ && lines == 1 ? std::optional<std::int64_t>(today) : std::nullopt;
   }
 
   void tell(const char* kind, const atl::OrderRequest& order, std::string order_id, std::string reason) {
