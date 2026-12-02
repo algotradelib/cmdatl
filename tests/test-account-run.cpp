@@ -894,8 +894,8 @@ TEST_CASE("an account run withdraws only its own order at a signal and names the
   REQUIRE(ends.size() == 1);
   CHECK(ends.front().at("left_resting") == ran.reply_.at("left_resting"));
 
-  // With the journal unreadable the others cannot be shown to be another's: its own buy still goes (the broker gave the
-  // run its number), the others are left untouched, and the run ends unknown with nothing named.
+  // With the journal unreadable nothing can be shown to be the run's or another's: nothing is withdrawn, and the run
+  // ends unknown with nothing named.
   PaperFixture broken;
   broken.write_config(kis_config());
   broken.arm();
@@ -904,8 +904,8 @@ TEST_CASE("an account run withdraws only its own order at a signal and names the
   INFO(json::serialize(unknown.reply_));
   CHECK(unknown.exit_ == 4);
   CHECK(code_of(unknown) == "unknown.closing_incomplete");
-  CHECK(unknown.reply_.at("refused").at("not_owned").as_int64() == 2);
-  CHECK(unknown.working_after_ == std::vector<std::string>{"000660", "005930"});
+  CHECK(unknown.reply_.at("refused").at("not_owned").as_int64() == 3);
+  CHECK(unknown.working_after_ == std::vector<std::string>{"000660", "005930", "005930"});
   CHECK(unknown.reply_.at("left_resting").is_null());
 }
 
@@ -966,23 +966,32 @@ TEST_CASE("an account run holding more than its cap sells only by one order that
   CHECK(ran.held_after_.at("005930").as_string() == "3");
 
   // To the cap, with room for 2 shares an order: one sell of 2.
-  fixture.write_config(capped_config("200000"));
+  // A fresh account: real brokers never give one number twice a day, as fresh mock markets do.
+  PaperFixture fixture_2;
+  fixture_2.arm();
+  fixture_2.write_config(capped_config("200000"));
   one_sell(1);
-  ran = run_account_child(fixture, holding("005930", 3));
+  ran = run_account_child(fixture_2, holding("005930", 3));
   CHECK(ran.exit_ == 0);
   CHECK(placed_sells(ran) == std::vector<std::string>{"2"});
 
   // Flat, with room for 3 shares an order: one sell of 3.
-  fixture.write_config(capped_config("300000"));
+  // A fresh account: real brokers never give one number twice a day, as fresh mock markets do.
+  PaperFixture fixture_3;
+  fixture_3.arm();
+  fixture_3.write_config(capped_config("300000"));
   one_sell(0);
-  ran = run_account_child(fixture, holding("005930", 3));
+  ran = run_account_child(fixture_3, holding("005930", 3));
   CHECK(ran.exit_ == 0);
   CHECK(placed_sells(ran) == std::vector<std::string>{"3"});
 
   // To the cap, with room for 1 share an order: no order fits, and nothing is placed.
-  fixture.write_config(capped_config("100000"));
+  // A fresh account: real brokers never give one number twice a day, as fresh mock markets do.
+  PaperFixture fixture_4;
+  fixture_4.arm();
+  fixture_4.write_config(capped_config("100000"));
   one_sell(1);
-  ran = run_account_child(fixture, holding("005930", 3));
+  ran = run_account_child(fixture_4, holding("005930", 3));
   CHECK(ran.exit_ == 0);
   CHECK(placed_sells(ran).empty());
   CHECK(guard_refused(ran) >= 1);
@@ -1568,7 +1577,7 @@ TEST_CASE("once a stop is latched, the boundary refuses every placement before t
   CHECK(market.working_orders().orders_.empty());
 }
 
-TEST_CASE("with the ownership rule on, the boundary cancels only what the rule owns or what it placed itself today") {
+TEST_CASE("the boundary cancels only an order recorded today under its whole reference and the rule owns") {
   PaperFixture fixture;
   const auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
   atl::Instrument instrument;
@@ -1611,20 +1620,24 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   policy.lock_ = &lock;
   policy.collar_ = 1;
   policy.phases_.assign(atl::strategy::all_market_phases.begin(), atl::strategy::all_market_phases.end());
+  const auto record = fixture.dir() / "accepted.jsonl";
+  policy.accepted_ = record.string();
+  policy.scope_ = "kis:demo:12345678-01";
+  // The boundary's clock, which the case moves a day on while ownership is read.
+  std::chrono::hours shift{0};
   cmdatl::GuardedSession<Reshaped> guarded(
     inner, policy,
-    [&market] {
-      return market.now();
+    [&market, &shift] {
+      return market.now() + shift;
     },
     {}
   );
   cmdatl::Claims answer;
   cmdatl::Claim each = cmdatl::Claim::NOT_OURS;
-  bool replace_lock = false;
+  std::function<void()> during;
   guarded.set_ownership([&](const auto& rows) {
-    if (replace_lock) {
-      std::filesystem::remove(fixture.dir() / "lock");
-      spit(fixture.dir() / "lock", "");
+    if (during) {
+      during();
     }
     answer.rows_.assign(rows.size(), each);
     return answer;
@@ -1637,7 +1650,7 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   order.price_ = atl::Decimal64(60000, 0);
   atl::AmendInstruction whole;
   whole.all_remaining_ = true;
-  // Another's order, listed: refused as another's, then as one it cannot tell (an unreadable journal).
+  // Another's order, listed and never recorded: refused whatever the rule says.
   const auto other = inner.place(order);
   REQUIRE(other);
   const auto& ref = other.value().ref_;
@@ -1653,11 +1666,13 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   REQUIRE(guarded.working_orders());
   CHECK(!guarded.cancel(ref, whole));
   CHECK(!guarded.withheld(ref.primary_, ref.secondary_));
-  CHECK(guarded.not_owned() == 2);
+  answer.verified_ = true;
+  each = cmdatl::Claim::OWNED;
+  REQUIRE(guarded.working_orders());
+  CHECK(!guarded.cancel(ref, whole));
+  CHECK(guarded.not_owned() == 3);
   CHECK(guarded.sends() == 0);
-  CHECK(market.working_orders().orders_.size() == 1);
-  // The run's own placements go by the broker's acceptance today, before any listing shows one and when a listing shows
-  // it though the journal cannot tell (still unreadable here).
+  // Its own placements, recorded: one no listing shows yet goes; a listed one the rule owns goes.
   const auto own = guarded.place(order);
   REQUIRE(own);
   CHECK(guarded.cancel(own.value().ref_, whole));
@@ -1665,14 +1680,7 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   REQUIRE(listed);
   REQUIRE(guarded.working_orders());
   CHECK(guarded.cancel(listed.value().ref_, whole));
-  // Listed and owned by the rule: it goes.
-  answer.verified_ = true;
-  each = cmdatl::Claim::OWNED;
-  REQUIRE(guarded.working_orders());
-  CHECK(guarded.cancel(ref, whole));
-  CHECK(guarded.not_owned() == 2);
-  // Listed under another reference (another branch's order with the run's number, on KIS): not the run's, though the
-  // journal's rule, which matches by number, would own it.
+  // Listed under another branch's reference with its number: not recorded under that reference.
   const auto mine = guarded.place(order);
   REQUIRE(mine);
   const auto number = mine.value().ref_.primary_;
@@ -1685,81 +1693,60 @@ TEST_CASE("with the ownership rule on, the boundary cancels only what the rule o
   auto substituted = mine.value().ref_;
   substituted.secondary_ = "other-branch";
   CHECK(!guarded.cancel(substituted, whole));
-  // Listed with a date the broker did not state (an earlier day's, maybe): the rule's dated evidence decides.
-  inner.reshape_ = [number](auto& row) {
-    if (row.ref_.primary_ == number) {
-      row.order_.ordered_date_assumed_ = true;
-    }
-  };
-  each = cmdatl::Claim::UNSURE;
-  REQUIRE(guarded.working_orders());
-  CHECK(!guarded.cancel(mine.value().ref_, whole));
   CHECK(guarded.not_owned() == 4);
-  // Listed with no date at all (as KIS lists a real account's orders): the rule decides as well.
-  const auto undated = [number](auto& row) {
-    if (row.ref_.primary_ == number) {
-      row.order_.ordered_at_.reset();
-      row.order_.ordered_date_assumed_ = false;
+  // The day turns between the proof and the send, while the rule reads or after the listing: refused either way.
+  inner.reshape_ = {};
+  for (const bool while_reading : {true, false}) {
+    REQUIRE(guarded.working_orders());
+    if (while_reading) {
+      during = [&shift] {
+        shift = std::chrono::hours(24);
+      };
+    } else {
+      shift = std::chrono::hours(24);
     }
+    CHECK(!guarded.cancel(mine.value().ref_, whole));
+    during = {};
+    shift = std::chrono::hours(0);
+  }
+  CHECK(guarded.not_owned() == 6);
+  // A record line that cannot be written: the placement's outcome is not known.
+  std::filesystem::permissions(record, std::filesystem::perms::owner_read);
+  const auto unrecorded = guarded.place(order);
+  std::filesystem::permissions(record, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  REQUIRE(!unrecorded);
+  CHECK(unrecorded.error().reached_broker_);
+  CHECK(unrecorded.error().broker_code_ == "record_unwritten");
+  CHECK(guarded.accepted_write_failed());
+  // The lock replaced while ownership is read: nothing goes.
+  during = [&fixture] {
+    std::filesystem::remove(fixture.dir() / "lock");
+    spit(fixture.dir() / "lock", "");
   };
-  inner.reshape_ = undated;
-  REQUIRE(guarded.working_orders());
-  CHECK(!guarded.cancel(mine.value().ref_, whole));
-  CHECK(guarded.not_owned() == 5);
-  // The lock replaced while ownership is read: nothing goes, and the order rests.
-  inner.reshape_ = [number](auto& row) {
-    if (row.ref_.primary_ == number) {
-      row.order_.ordered_date_assumed_ = true;
-    }
-  };
-  each = cmdatl::Claim::OWNED;
-  replace_lock = true;
   REQUIRE(guarded.working_orders());
   const auto lost = guarded.cancel(mine.value().ref_, whole);
   REQUIRE(!lost);
   CHECK(lost.error().broker_code_ == "lock_lost");
-  CHECK(market.working_orders().orders_.size() == 1);
-}
-
-TEST_CASE("a closing pass takes off only the refusals of the very orders withheld, branch and number") {
-  // Number 0001 at two branches: the run's own at A, whose cancellation the broker refused, and another's at B.
-  std::vector<atl::WorkingOrder<atl::mock::Broker>> rows(2);
-  rows[0].ref_.primary_ = "0001";
-  rows[0].ref_.secondary_ = "A";
-  rows[1].ref_.primary_ = "0001";
-  rows[1].ref_.secondary_ = "B";
-  const std::function<bool(const std::string&, const std::string&)> withheld =
-    [](const std::string& number, const std::string& branch) {
-      return number == "0001" && branch == "B";
+  // Resting: another's, its own the boundary refused, and the unrecorded one.
+  CHECK(market.working_orders().orders_.size() == 3);
+  // The closing discount counts refusals by the whole reference: one number at two branches.
+  std::vector<atl::WorkingOrder<atl::mock::Broker>> branches(2);
+  branches[0].ref_ = {"0001", "A"};
+  branches[1].ref_ = {"0001", "B"};
+  const std::function<bool(const std::string&, const std::string&)> b_only =
+    [](const std::string&, const std::string& at) {
+      return at == "B";
     };
   atl::runner::LoopReport report;
   report.stopped_by_ = atl::runner::StopIntent::WITHDRAW;
   report.closing_rejected_ = 2;
-  CHECK(!cmdatl::driver::closing_complete_beside(report, rows, withheld));
+  CHECK(!cmdatl::driver::closing_complete_beside(report, branches, b_only));
   report.closing_rejected_ = 1;
-  CHECK(cmdatl::driver::closing_complete_beside(report, rows, withheld));
-}
-
-TEST_CASE("a listed order a placement sent today without a named reply could be is never another's") {
-  PaperFixture fixture;
-  const auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
-  atl::mock::MarketSettings settings;
-  settings.cash_ = atl::Money{atl::Decimal64(100000000, 0), atl::Currency::krw()};
-  settings.start_ = series.bars_.at(1).timestamp_ + std::chrono::minutes(30);
-  atl::Instrument instrument;
-  instrument.id_ = series.instrument_;
-  instrument.currency_ = atl::Currency::krw();
-  instrument.lot_size_ = atl::Decimal64::parse("1");
-  instrument.price_rule_ = algotradelib::krx::equity_price_rule();
-  atl::mock::Market market({series}, settings, {instrument});
-  atl::BlockingSession<atl::mock::MockClient> session(
-    std::make_shared<atl::mock::MockClient>(market), atl::mock::MockAccount{}
-  );
-  // Today's buy of one at 60,000 whose reply was lost, settled since (as a sweep settles it from a lookalike).
+  CHECK(cmdatl::driver::closing_complete_beside(report, branches, b_only));
+  // A buy of one at 60,000 sent today whose reply was lost, settled since from a lookalike: rows of its shape stay unsure.
   const auto path = (fixture.dir() / "journal.jsonl").string();
-  const std::string scope = "kis:demo:12345678-01";
   {
-    atl::runner::FileJournal journal(path, scope);
+    atl::runner::FileJournal journal(path, policy.scope_);
     REQUIRE(journal.open());
     atl::runner::JournalEntry line;
     line.id_ = "lost-1";
@@ -1768,32 +1755,31 @@ TEST_CASE("a listed order a placement sent today without a named reply could be 
     line.quantity_ = atl::Decimal64(1, 0);
     line.price_ = atl::Decimal64(60000, 0);
     line.baseline_ = atl::Decimal64(0, 0);
-    REQUIRE(journal.append(line));
-    line.outcome_ = atl::runner::JournalOutcome::INDETERMINATE;
-    REQUIRE(journal.append(line));
-    line.outcome_ = atl::runner::JournalOutcome::CONFIRMED;
-    line.recorded_at_ = market.now() + std::chrono::minutes(1);
-    REQUIRE(journal.append(line));
+    for (
+      const auto outcome :
+      {atl::runner::JournalOutcome::PENDING, atl::runner::JournalOutcome::INDETERMINATE,
+        atl::runner::JournalOutcome::CONFIRMED}
+    ) {
+      line.outcome_ = outcome;
+      REQUIRE(journal.append(line));
+    }
   }
   const auto row = [&](const std::string& number, const std::string& symbol, std::int64_t price) {
     atl::WorkingOrder<atl::mock::Broker> working;
     working.ref_.primary_ = number;
     working.order_.order_id_ = number;
     working.order_.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
-    working.order_.side_ = atl::OrderSide::BUY;
     working.order_.quantity_ = atl::Decimal64(1, 0);
     working.order_.price_ = atl::Decimal64(price, 0);
     working.order_.ordered_at_ = market.now();
     return working;
   };
-  const std::vector<atl::WorkingOrder<atl::mock::Broker>> rows{
-    row("7", "005930", 60000), row("8", "000660", 60000), row("9", "005930", 61000)
-  };
   const auto claims = cmdatl::order_claims<atl::mock::Broker>(
-    session, path, scope, cmdatl::AccountMarket{}, market.now() + std::chrono::minutes(2), {series.instrument_}, rows
+    inner, path, policy.scope_, cmdatl::AccountMarket{}, market.now(), {series.instrument_},
+    {row("7", "005930", 60000), row("8", "000660", 60000), row("9", "005930", 61000)}
   );
   REQUIRE(claims.verified_);
-  CHECK(claims.unresolved_today_);
+  CHECK(claims.unresolved_ == std::vector<std::string>{"lost-1"});
   CHECK(
     claims.rows_ == std::vector<cmdatl::Claim>{cmdatl::Claim::UNSURE, cmdatl::Claim::NOT_OURS, cmdatl::Claim::NOT_OURS}
   );

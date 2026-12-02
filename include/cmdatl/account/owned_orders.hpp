@@ -233,6 +233,53 @@ std::vector<atl::OrderSnapshot> dated_orders(
 }
 
 /**
+ * @brief The placements sent today that nothing settles: only the broker's number, a refusal or the operator's release
+ *   settles one, never a sweep or a confirmation from what the account showed.
+ * @param replay The journal.
+ * @param market The account's market.
+ * @param today The account's date.
+ * @return Each such placement's first line, in journal order.
+ */
+inline std::vector<const atl::runner::JournalEntry*> unsettled_today(
+  const atl::runner::JournalReplay& replay, const AccountMarket& market, std::int64_t today
+) {
+  std::vector<const atl::runner::JournalEntry*> first;
+  std::set<std::string> settled;
+  for (const auto& entry : replay.entries_) {
+    if (entry.action_ != atl::runner::JournalAction::PLACE) {
+      continue;
+    }
+    const auto known = std::find_if(first.begin(), first.end(), [&entry](const atl::runner::JournalEntry* line) {
+      return line->id_ == entry.id_;
+    });
+    if (known == first.end()) {
+      first.push_back(&entry);
+    } else if (entry.recorded_at_ < (*known)->recorded_at_) {
+      *known = &entry;
+    }
+    const bool released = entry.outcome_ == atl::runner::JournalOutcome::CONFIRMED &&
+      entry.detail_.rfind("released by an operator: ", 0) == 0;
+    if (
+      !entry.requires_operator_ &&
+      ((entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty()) ||
+        entry.outcome_ == atl::runner::JournalOutcome::REJECTED || released)
+    ) {
+      settled.insert(entry.id_);
+    }
+  }
+  std::vector<const atl::runner::JournalEntry*> out;
+  for (const auto* line : first) {
+    if (
+      settled.count(line->id_) == 0 && in_interval(line->recorded_at_) &&
+      market_day(market, line->recorded_at_) == today
+    ) {
+      out.push_back(line);
+    }
+  }
+  return out;
+}
+
+/**
  * @brief What a run's boundary says of a listing's rows: `OWNED` when `inherited_orders` owns the row; `NOT_OURS` when
  *   the records are intact and nothing in them could be the row; else `UNSURE`. Reads the journal and `accepted.jsonl`
  *   afresh and appends nothing.
@@ -297,44 +344,15 @@ Claims order_claims(
       today_named.insert(entry.order_id_);
     }
   }
-  // A placement is settled only by the broker's number, a refusal or the operator's release, never by a sweep.
-  std::map<std::string, const atl::runner::JournalEntry*> first_line;
-  std::set<std::string> answered;
-  for (const auto& entry : replay.entries_) {
-    if (entry.action_ != atl::runner::JournalAction::PLACE) {
-      continue;
-    }
-    auto& first = first_line[entry.id_];
-    if (first == nullptr || entry.recorded_at_ < first->recorded_at_) {
-      first = &entry;
-    }
-    const bool released = entry.outcome_ == atl::runner::JournalOutcome::CONFIRMED &&
-      entry.detail_.rfind("released by an operator: ", 0) == 0;
-    if (
-      !entry.requires_operator_ &&
-      ((entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty()) ||
-        entry.outcome_ == atl::runner::JournalOutcome::REJECTED || released)
-    ) {
-      answered.insert(entry.id_);
-    }
+  const auto unsettled = unsettled_today(replay, market, today);
+  for (const auto* first : unsettled) {
+    out.unresolved_.push_back(first->id_);
   }
   const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
     return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
   };
-  for (const auto& [id, first] : first_line) {
-    if (
-      answered.count(id) == 0 && in_interval(first->recorded_at_) && market_day(market, first->recorded_at_) == today
-    ) {
-      out.unresolved_today_ = true;
-    }
-  }
   const auto lost_reply_could_be = [&](const atl::OrderSnapshot& order) {
-    for (const auto& [id, first] : first_line) {
-      if (
-        answered.count(id) != 0 || !in_interval(first->recorded_at_) || market_day(market, first->recorded_at_) != today
-      ) {
-        continue;
-      }
+    for (const auto* first : unsettled) {
       const bool price_agrees = !order.price_ || !first->price_ || same(*order.price_, *first->price_);
       if (
         order.instrument_ == first->instrument_ && order.side_ == first->side_ &&

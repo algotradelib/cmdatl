@@ -818,6 +818,7 @@ int run_account(
     Traded traded;
     std::string thrown;
     json::value left_resting = nullptr;
+    std::vector<std::string> unsettled;
     const auto none_of_its_own_rests = [&]() {
       left_resting = nullptr;
       const auto orders = inner.working_orders();
@@ -840,7 +841,8 @@ int run_account(
         }
       }
       left_resting = std::move(others);
-      return clear && !claims.unresolved_today_;
+      unsettled = claims.unresolved_;
+      return clear && unsettled.empty();
     };
     try {
       traded = trade_on_rails(
@@ -956,8 +958,14 @@ int run_account(
       code = "unknown.journal_damaged";
       message = "an acknowledged order could not be added to the account's record of acknowledged orders";
     }
-    if (code == "unknown.owed_at_end" && view.owed_.empty()) {
-      message += "; a placement sent today has no broker number or refusal in the journal, so it may rest unseen";
+    if (code == "unknown.owed_at_end" && !unsettled.empty()) {
+      std::string ids;
+      for (const auto& id : unsettled) {
+        ids += (ids.empty() ? "" : ", ") + id;
+      }
+      message += "; placement(s) " + ids +
+        " sent today have no broker number or refusal in the journal, so an order may rest unseen: the operator "
+        "checks the broker's app and settles them with cmdatl order release";
     }
     // Another ending first (a withdrawal whose cancellations the boundary refused): the replaced lock is still named.
     if (exit != Exit::OK && code != "unknown.lock_lost" && (guard.lock_lost_ || !lock.still_at_path())) {

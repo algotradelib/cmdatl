@@ -973,6 +973,34 @@ TEST_CASE("order plan and order reconcile and order release work on a broker's a
   );
 }
 
+TEST_CASE("a release settles today's placement whose reply was lost but proves no order the account's own") {
+  const KisFixture fixture;
+  fixture.paper_.arm();
+  StandIn setup;
+  setup.market_->advance_to(kst("2024-03-26T09:30"));
+  // Sent today, its reply lost, then confirmed from what the account showed: nothing is owed and nothing settles it.
+  auto pending = place_entry("j9", runner::JournalOutcome::PENDING, kst("2024-03-26T09:30"));
+  auto lost = place_entry("j9", runner::JournalOutcome::INDETERMINATE, kst("2024-03-26T09:30"));
+  auto confirmed = place_entry("j9", runner::JournalOutcome::CONFIRMED, kst("2024-03-26T09:31"));
+  fixture.journal({pending, lost, confirmed});
+  spit(fixture.paper_.dir() / "paper.release", "005930 j9\n");
+  const auto released = run_on(setup, {"order", "release", "005930", "--reason", "read KIS's app"});
+  INFO(released.out_);
+  REQUIRE(released.exit_ == 0);
+  CHECK(words(reply_of(released.out_).at("released")) == std::vector<std::string>{"j9"});
+  // Settled: a second release finds nothing.
+  spit(fixture.paper_.dir() / "paper.release", "005930 j9\n");
+  const auto again = run_on(setup, {"order", "release", "005930", "--reason", "read KIS's app"});
+  INFO(again.out_);
+  CHECK(code_of(again.out_) == "refused.nothing_owed");
+  // An order of that placement's shape is still not the account's to withdraw.
+  REQUIRE(setup.trading().place(order("005930", true, "1", "70000")));
+  const auto cancelled = run_on(setup, {"order", "cancel", "005930"});
+  INFO(cancelled.out_);
+  CHECK(cancelled.exit_ == 3);
+  CHECK(setup.market_->working_orders().orders_.size() == 1);
+}
+
 TEST_CASE("on a broker's account once() withdraws only what the run's ownership rule proves on both paths") {
   const auto at = kst("2024-03-26T09:30");
   const auto yesterday = at - std::chrono::hours(24);

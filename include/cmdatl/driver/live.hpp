@@ -682,8 +682,8 @@ Traded trade_on_rails(
     const bool clear = rests_clear ? *rests_clear : nothing_rests();
     traded.outcome_ = Outcome::OWED_AT_END;
     traded.detail_ = std::to_string(bound.obligations().size()) + " order(s) owed, " +
-      (clear ? "none resting" : "some resting") + " after " + std::to_string(traded.final_rounds_) +
-      " finalization round(s)";
+      (clear ? "none resting" : "one of the run's may still rest, listed or unseen") + " after " +
+      std::to_string(traded.final_rounds_) + " finalization round(s)";
     return traded;
   }
   traded.outcome_ = Outcome::CLEAN;

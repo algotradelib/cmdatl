@@ -17,6 +17,7 @@
 #include <algotradelib/broker>
 #include <algotradelib/strategy>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -97,8 +98,8 @@ enum class Claim {
 struct Claims {
   /** @brief Whether the records were read whole; when false every row is `UNSURE`. */
   bool verified_{false};
-  /** @brief Whether a placement sent today is still unsettled. */
-  bool unresolved_today_{false};
+  /** @brief The journal ids of today's placements nothing settles yet. */
+  std::vector<std::string> unresolved_;
   /** @brief Whether the answer may be kept for the listing. */
   bool cacheable_{true};
   /** @brief One answer per listed row, in the listing's order. */
@@ -357,25 +358,26 @@ public:
     auto answer = inner_->place(order);
     sys::kill_point("send.after_result");
     if (answer) {
-      const auto day = market_day(policy_.market_, now_());
+      tell("placed", order, answer.value().ref_.primary_, "");
       if (!policy_.accepted_.empty()) {
         AcceptedOrder<BrokerTag> line;
-        line.day_ = day;
+        line.day_ = market_day(policy_.market_, now_());
         line.ref_ = answer.value().ref_;
         line.symbol_ = order.instrument_.symbol_;
         line.side_ = order.side_;
         line.quantity_ = order.quantity_;
         line.price_ = order.price_;
+        // Without its record line the placement is reported as a lost reply: its outcome is not known.
         if (!append_accepted(policy_.accepted_, policy_.scope_, *policy_.lock_, line)) {
           accepted_write_failed_ = true;
+          atl::BrokerError error;
+          error.category_ = atl::ErrorCategory::TRANSPORT;
+          error.reached_broker_ = true;
+          error.broker_code_ = "record_unwritten";
+          error.message_ = "the broker accepted the order and its record line could not be written";
+          return Answer(std::move(error));
         }
       }
-      if (rule_) {
-        const auto known = accepted_.find(answer.value().ref_.primary_);
-        const bool twice = known != accepted_.end() && known->second.day_ == day;
-        accepted_[answer.value().ref_.primary_] = Accepted{day, order, answer.value().ref_, twice};
-      }
-      tell("placed", order, answer.value().ref_.primary_, "");
     } else {
       give_back(answer.error());
       tell("refused", order, "", answer.error().broker_code_.empty() ? "broker" : answer.error().broker_code_);
@@ -423,10 +425,20 @@ public:
         return Answer(std::move(error));
       }
       withheld_.erase({ref.primary_, ref.secondary_});
-      // The ownership reads can block on the broker.
-      if (!policy_.lock_->still_at_path()) {
-        return refusal(true);
-      }
+    }
+    // At the send: exactly one record line today, under this whole reference; then the lock, last.
+    if (!policy_.accepted_.empty() && !recorded_today(ref)) {
+      withheld_.erase({ref.primary_, ref.secondary_});
+      ++not_owned_;
+      atl::BrokerError error;
+      error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
+      error.reached_broker_ = false;
+      error.broker_code_ = "not_owned";
+      error.message_ = "refused before sending: no acknowledgement of this order today is recorded";
+      return Answer(std::move(error));
+    }
+    if (!policy_.lock_->still_at_path()) {
+      return refusal(true);
     }
     ++sends_;
     auto answer = inner_->cancel(ref, instruction);
@@ -506,16 +518,10 @@ private:
     }
   }
 
-  // The order's one row in the last listing judged by this boundary's own placement today, else by the rule.
+  // An unlisted order is left to the record at the send; a listed one to the rule.
   Claim claim_of(const Ref& ref) {
     if (ref.primary_.empty()) {
       return Claim::UNSURE;
-    }
-    const auto today = market_day(policy_.market_, now_());
-    const Accepted* own = nullptr;
-    const auto found = accepted_.find(ref.primary_);
-    if (found != accepted_.end() && found->second.day_ == today && !found->second.twice_) {
-      own = &found->second;
     }
     std::size_t matches = 0;
     std::size_t numbered = 0;
@@ -530,23 +536,10 @@ private:
       }
     }
     if (matches == 0) {
-      return own != nullptr && numbered == 0 && own->ref_ == ref ? Claim::OWNED : Claim::UNSURE;
+      return numbered == 0 ? Claim::OWNED : Claim::UNSURE;
     }
     if (matches > 1) {
       return Claim::UNSURE;
-    }
-    if (own != nullptr) {
-      const auto& row = (*listing_)[at];
-      if (numbered > 1) {
-        return Claim::UNSURE;
-      }
-      if (!(row.ref_ == own->ref_) || !same_order(row.order_, own->order_, today)) {
-        return Claim::UNSURE;
-      }
-      // An absent or assumed date goes to the rule.
-      if (row.order_.ordered_at_ && !row.order_.ordered_date_assumed_) {
-        return Claim::OWNED;
-      }
     }
     auto claims = claims_ ? *claims_ : rule_(*listing_);
     if (claims.rows_.size() != listing_->size()) {
@@ -558,18 +551,14 @@ private:
     return claims.rows_[at];
   }
 
-  bool same_order(const atl::OrderSnapshot& row, const atl::OrderRequest& placed, std::int64_t today) const {
-    if (
-      row.ordered_at_ && !row.ordered_date_assumed_ &&
-      (!in_interval(*row.ordered_at_) || market_day(policy_.market_, *row.ordered_at_) != today)
-    ) {
-      return false;
+  bool recorded_today(const Ref& ref) const {
+    const auto record = read_accepted<BrokerTag>(policy_.accepted_, policy_.scope_);
+    const auto today = market_day(policy_.market_, now_());
+    std::size_t lines = 0;
+    for (const auto& line : record.orders_) {
+      lines += line.day_ == today && line.ref_ == ref ? 1 : 0;
     }
-    const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
-      return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
-    };
-    return row.instrument_ == placed.instrument_ && row.side_ == placed.side_ &&
-      same(row.quantity_, placed.quantity_) && (!row.price_ || (placed.price_ && same(*row.price_, *placed.price_)));
+    return record.ok_ && lines == 1;
   }
 
   void tell(const char* kind, const atl::OrderRequest& order, std::string order_id, std::string reason) {
@@ -595,13 +584,6 @@ private:
   std::function<Claims(const std::vector<atl::WorkingOrder<BrokerTag>>&)> rule_;
   std::optional<std::vector<atl::WorkingOrder<BrokerTag>>> listing_;
   std::optional<Claims> claims_;
-  struct Accepted {
-    std::int64_t day_{0};
-    atl::OrderRequest order_;
-    Ref ref_;
-    bool twice_{false};
-  };
-  std::map<std::string, Accepted> accepted_;
   std::map<std::pair<std::string, std::string>, bool> withheld_;
   bool accepted_write_failed_{false};
   std::size_t not_owned_{0};

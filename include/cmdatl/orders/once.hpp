@@ -1038,13 +1038,14 @@ inline std::string read_approval(const std::string& path, std::string& text) {
  * @param armed_file The armed file.
  * @param approval_file The approval file.
  * @param valid_symbol The symbol grammar, for the approval's lines.
+ * @param market The account's market, whose day settles today's placements nothing else settles.
  * @return The outcome.
  */
 template <typename Desk>
 OnceResult release(
   Desk& desk, atl::runner::FileJournal& journal, const OwnerLock& lock, const atl::InstrumentId& instrument,
   const std::string& reason, const std::string& armed_file, const std::string& approval_file,
-  const std::function<bool(std::string_view)>& valid_symbol
+  const std::function<bool(std::string_view)>& valid_symbol, const AccountMarket& market
 ) {
   OnceResult result;
   const auto answer = [&result](OnceExit exit, std::string code, std::string detail = {}) {
@@ -1083,7 +1084,43 @@ OnceResult release(
   }
   const auto owed = bound.obligations(instrument);
   if (owed.empty()) {
-    return answer(OnceExit::REFUSED, "nothing_owed", "the journal owes nothing on " + instrument.symbol_);
+    // Today's placements nothing settled (a lost reply the runner since confirmed) are settled by a release line.
+    std::vector<atl::runner::JournalEntry> lines;
+    for (const auto* first : unsettled_today(journal.replay(), market, market_day(market, now()))) {
+      if (first->instrument_ == instrument) {
+        lines.push_back(*first);
+      }
+    }
+    if (lines.empty()) {
+      return answer(OnceExit::REFUSED, "nothing_owed", "the journal owes nothing on " + instrument.symbol_);
+    }
+    auto approved = approval.ids_;
+    std::vector<std::string> wanted;
+    for (const auto& line : lines) {
+      wanted.push_back(line.id_);
+    }
+    std::sort(approved.begin(), approved.end());
+    std::sort(wanted.begin(), wanted.end());
+    if (approved != wanted) {
+      return answer(
+        OnceExit::REFUSED, "not_approved", "the approval file does not name exactly the placements unsettled"
+      );
+    }
+    for (auto& line : lines) {
+      line.outcome_ = atl::runner::JournalOutcome::CONFIRMED;
+      line.recorded_at_ = now();
+      line.order_id_.clear();
+      line.detail_ = "released by an operator: " + reason;
+      if (!journal.append(line)) {
+        return answer(OnceExit::UNKNOWN, "journal_write", "a release could not be written; some may be written");
+      }
+    }
+    result.released_ = wanted;
+    const auto used = approval_file + ".used-" + std::to_string(once_detail::nanos(std::chrono::system_clock::now()));
+    if (sys::rename(approval_file.c_str(), used.c_str()) != 0) {
+      result.approval_kept_ = true;
+    }
+    return answer(OnceExit::DONE, "released", "settled today's placement(s) with no broker number");
   }
   for (const auto& o : owed) {
     if (o.state_ == atl::runner::ObligationState::NAMED) {

@@ -816,77 +816,83 @@ TEST_CASE("a withheld target is released against the holdings an earlier run's f
 }
 
 TEST_CASE(
-  "an order of the run's that the holdings seem to settle while the list lags keeps the run from ending clean"
+  "an order of the run's that the holdings seem to settle while nothing shows it keeps the run from ending clean"
 ) {
   PaperFixture fixture;
   fixture.write_config(kis_config());
   fixture.arm();
   script_target(std::nullopt);
-  // The earlier run's buy rests all day; the run's list shows nothing until the signal, and its holdings show one more
-  // share, as an app buy of the same size would: the journal settles the placement from them, and the stop withdraws
-  // nothing. The list then shows the order again: it is the account's own, not another's.
-  const auto ran = owed_run(
-    fixture,
-    [](Dead& dead) {
-      dead.place("005930", atl::OrderSide::BUY, 1, RESTS);
-    },
-    true, std::chrono::minutes(20), true,
-    [](UndatedSession<Session>& view) {
-      view.hidden_ = [] {
-        return !cmdatl::interrupted();
-      };
-      view.held_ = [](std::vector<atl::HoldingPosition>& positions) {
-        atl::HoldingPosition bought;
-        bought.instrument_ = kr("005930");
-        bought.quantity_ = atl::Decimal64(1, 0);
-        bought.sellable_quantity_ = atl::Decimal64(1, 0);
-        positions.push_back(bought);
-      };
-    }
-  );
-  INFO(json::serialize(ran.reply_));
-  CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
-  // Whether the stop's closing pass or only the end's reads see the list again, the order is the run's to account for.
-  CHECK(ran.exit_ == 4);
-  const auto& left = ran.reply_.at("left_resting");
-  CHECK((left.is_null() || left.as_array().empty()));
-  CHECK(status_of(ran, "1") == "pending");
-}
-
-TEST_CASE("a placement whose reply was lost today keeps the run from ending clean though nothing shows it") {
-  PaperFixture fixture;
-  fixture.write_config(kis_config());
-  fixture.arm();
-  script_target(std::nullopt);
-  // The earlier run's buy rests, its reply lost; the list never shows it and the holdings show one more share, so the
-  // journal settles the placement: nothing the run reads shows the order, which still rests.
-  const auto ran = owed_run(
-    fixture,
-    [](Dead& dead) {
-      dead.place("005930", atl::OrderSide::BUY, 1, RESTS, true);
-    },
-    true, std::chrono::minutes(20), true,
-    [](UndatedSession<Session>& view) {
-      view.hidden_ = [] {
-        return true;
-      };
-      view.held_ = [](std::vector<atl::HoldingPosition>& positions) {
-        atl::HoldingPosition bought;
-        bought.instrument_ = kr("005930");
-        bought.quantity_ = atl::Decimal64(1, 0);
-        bought.sellable_quantity_ = atl::Decimal64(1, 0);
-        positions.push_back(bought);
-      };
-    }
-  );
-  INFO(json::serialize(ran.reply_));
-  CHECK(ran.reply_.at("owed_at_end").as_array().empty());
-  CHECK(ran.exit_ == 4);
-  CHECK(code_of(ran) == "unknown.owed_at_end");
-  const std::string message(ran.reply_.at("error").at("message").as_string());
-  CHECK(message.find("no broker number") != std::string::npos);
-  CHECK(ran.reply_.at("left_resting").as_array().empty());
-  CHECK(status_of(ran, "1") == "pending");
+  // The holdings show one more share, as an app buy of the same size would: the journal settles the placement from them.
+  const auto one_more = [](std::vector<atl::HoldingPosition>& positions) {
+    atl::HoldingPosition bought;
+    bought.instrument_ = kr("005930");
+    bought.quantity_ = atl::Decimal64(1, 0);
+    bought.sellable_quantity_ = atl::Decimal64(1, 0);
+    positions.push_back(bought);
+  };
+  SECTION("the list lags until the signal") {
+    const auto ran = owed_run(
+      fixture,
+      [](Dead& dead) {
+        dead.place("005930", atl::OrderSide::BUY, 1, RESTS);
+      },
+      true, std::chrono::minutes(20), true,
+      [&one_more](UndatedSession<Session>& view) {
+        view.hidden_ = [] {
+          return !cmdatl::interrupted();
+        };
+        view.held_ = one_more;
+      }
+    );
+    INFO(json::serialize(ran.reply_));
+    CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
+    CHECK(ran.exit_ == 4);
+    const auto& left = ran.reply_.at("left_resting");
+    CHECK((left.is_null() || left.as_array().empty()));
+    CHECK(status_of(ran, "1") == "pending");
+  }
+  SECTION("the reply was lost and the list never shows it") {
+    const auto ran = owed_run(
+      fixture,
+      [](Dead& dead) {
+        dead.place("005930", atl::OrderSide::BUY, 1, RESTS, true);
+      },
+      true, std::chrono::minutes(20), true,
+      [&one_more](UndatedSession<Session>& view) {
+        view.hidden_ = [] {
+          return true;
+        };
+        view.held_ = one_more;
+      }
+    );
+    INFO(json::serialize(ran.reply_));
+    CHECK(ran.reply_.at("owed_at_end").as_array().empty());
+    CHECK(ran.exit_ == 4);
+    CHECK(code_of(ran) == "unknown.owed_at_end");
+    const std::string message(ran.reply_.at("error").at("message").as_string());
+    CHECK(message.find("dead-1") != std::string::npos);
+    CHECK(ran.reply_.at("left_resting").as_array().empty());
+    CHECK(status_of(ran, "1") == "pending");
+  }
+  SECTION("its record line could not be written, and the next run sees nothing") {
+    const auto record = fixture.dir() / "state" / "cmdatl" / "accounts" / "kis-demo-12345678-01" / "accepted.jsonl";
+    std::filesystem::create_directories(record.parent_path());
+    spit(record, "");
+    std::filesystem::permissions(record, std::filesystem::perms::owner_read);
+    script_target(1);
+    const auto first = owed_run(fixture, {}, true, std::chrono::minutes(20));
+    CHECK(first.exit_ == 4);
+    CHECK(first.journal_after_.find("\"outcome\":\"accepted\"") == std::string::npos);
+    std::filesystem::permissions(record, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    script_target(std::nullopt);
+    const auto again =
+      owed_run(fixture, {}, false, std::chrono::minutes(20), true, [&one_more](UndatedSession<Session>& view) {
+        view.held_ = one_more;
+      });
+    INFO(json::serialize(again.reply_));
+    CHECK(again.exit_ == 4);
+    CHECK(code_of(again) == "unknown.owed_at_end");
+  }
 }
 
 TEST_CASE("an earlier run's order stays owed while its history fails or lags, and a later start settles it") {

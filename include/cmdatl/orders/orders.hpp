@@ -1038,7 +1038,8 @@ Reply release_reply(const Invocation& invocation, BasicAccount<Desk>& account, O
       invocation.get("reason"), account.config().armed_path(), account.config().release_path(),
       [](std::string_view text) {
         return valid_symbol(text);
-      }
+      },
+      account.market()
     );
   }
 #endif
