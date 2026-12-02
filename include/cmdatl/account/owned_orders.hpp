@@ -206,7 +206,9 @@ std::vector<atl::OrderSnapshot> dated_orders(
  *   `inherited_orders` owns the row; else `UNSURE` when the journal is not this account's or not intact (every row),
  *   the row's number is empty, a placement the journal still owes names it, the journal owes a placement no number
  *   names yet on the row's symbol, a placement line written today names the number (the journal may have settled it
- *   from the holdings while it still rests), or two rows carry the number; else `NOT_OURS`.
+ *   from the holdings while it still rests), a placement sent today that no acknowledgement named could be the row
+ *   (the same instrument, side and quantity, and the same limit where both show one; a lost reply, even once a sweep
+ *   settled it), or two rows carry the number; else `NOT_OURS`.
  *
  * Reads the journal file afresh (its own read, never the run's `FileJournal`) and appends nothing.
  * @tparam Tag The broker's tag.
@@ -272,6 +274,45 @@ Claims order_claims(
       today_named.insert(entry.order_id_);
     }
   }
+  // Placements sent today that no acknowledgement named: their first line, by journal id.
+  std::map<std::string, const atl::runner::JournalEntry*> first_line;
+  std::set<std::string> answered;
+  for (const auto& entry : replay.entries_) {
+    if (entry.action_ != atl::runner::JournalAction::PLACE) {
+      continue;
+    }
+    auto& first = first_line[entry.id_];
+    if (first == nullptr || entry.recorded_at_ < first->recorded_at_) {
+      first = &entry;
+    }
+    // The broker's number, or an answer that nothing went out or the broker refused it.
+    if (
+      (entry.outcome_ == atl::runner::JournalOutcome::ACCEPTED && !entry.order_id_.empty()) ||
+      entry.outcome_ == atl::runner::JournalOutcome::REJECTED
+    ) {
+      answered.insert(entry.id_);
+    }
+  }
+  const auto same = [](const atl::Decimal64& a, const atl::Decimal64& b) {
+    return !atl::decimal_less(a, b) && !atl::decimal_less(b, a);
+  };
+  const auto lost_reply_could_be = [&](const atl::OrderSnapshot& order) {
+    for (const auto& [id, first] : first_line) {
+      if (
+        answered.count(id) != 0 || !in_interval(first->recorded_at_) || market_day(market, first->recorded_at_) != today
+      ) {
+        continue;
+      }
+      const bool price_agrees = !order.price_ || !first->price_ || same(*order.price_, *first->price_);
+      if (
+        order.instrument_ == first->instrument_ && order.side_ == first->side_ &&
+        same(order.quantity_, first->quantity_) && price_agrees
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
   std::map<std::string, std::size_t> listed;
   for (const auto& row : rows) {
     ++listed[row.ref_.primary_];
@@ -283,7 +324,8 @@ Claims order_claims(
     } else if (
       !row.ref_.primary_.empty() && listed[row.ref_.primary_] == 1 && named.count(row.ref_.primary_) == 0 &&
       named.count(row.order_.order_id_) == 0 && unnamed.count(row.order_.instrument_.symbol_) == 0 &&
-      today_named.count(row.ref_.primary_) == 0 && today_named.count(row.order_.order_id_) == 0
+      today_named.count(row.ref_.primary_) == 0 && today_named.count(row.order_.order_id_) == 0 &&
+      !lost_reply_could_be(row.order_)
     ) {
       out.rows_[at_row] = Claim::NOT_OURS;
     }

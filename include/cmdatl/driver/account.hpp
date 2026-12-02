@@ -568,6 +568,8 @@ int run_account(
     // target, and the run's stop leaves it.
     // The holdings of the run's symbols are its position: every sellable share of them is the run's to sell.
     json::object holdings_at_start;
+    // The orders the run takes as its own at the start, with the references the broker lists them under.
+    std::vector<atl::WorkingOrder<typename Inner::BrokerTag>> adopted;
     {
       const auto read_orders = read_at_start(
         [&inner]() {
@@ -599,6 +601,7 @@ int run_account(
             "this run's symbols; a run would count them against its cap and target, and its stop leaves them"
         );
       }
+      adopted = orders.value().orders_;
       auto read_held = read_at_start(
         [&inner]() {
           return inner.holdings();
@@ -705,6 +708,10 @@ int run_account(
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
     });
+    // Each adopted order is withdrawn by the reference it was listed under at the start, never another branch's.
+    for (const auto& row : adopted) {
+      guarded.adopt(row);
+    }
     // A stop signal is taken at the edge of the broker call it arrived during, not at the loop's next sleep: an
     // iteration's reads can take many seconds at a broker's pace, and the loop takes a stop latched during an iteration
     // straight after it. Before each call too, so no placement leaves after the signal.

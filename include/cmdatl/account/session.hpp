@@ -245,6 +245,20 @@ public:
   }
 
   /**
+   * @brief Takes a listed order as the run's own for today, as if this boundary had placed it: the run's start adopts
+   *   each order the journal owns, with the reference the broker listed it under.
+   * @param row The order.
+   */
+  void adopt(const atl::WorkingOrder<BrokerTag>& row) {
+    atl::OrderRequest order;
+    order.instrument_ = row.order_.instrument_;
+    order.side_ = row.order_.side_;
+    order.quantity_ = row.order_.quantity_;
+    order.price_ = row.order_.price_;
+    accepted_[row.ref_.primary_] = Accepted{market_day(policy_.market_, now_()), order, row.ref_};
+  }
+
+  /**
    * @brief How many cancellations the ownership rule refused.
    * @return The count.
    */
@@ -521,8 +535,9 @@ private:
       if (!(row.ref_ == own->ref_) || !same_order(row.order_, own->order_, today)) {
         return Claim::UNSURE;
       }
-      // A date the broker did not state may be an earlier day's (Kiwoom lists one): the rule's dated evidence decides.
-      if (!row.order_.ordered_date_assumed_) {
+      // Only a date the broker stated today: none, or one it did not state (Kiwoom lists an earlier day's order with
+      // one), leaves it to the rule's evidence.
+      if (row.order_.ordered_at_ && !row.order_.ordered_date_assumed_) {
         return Claim::OWNED;
       }
     }
@@ -533,6 +548,15 @@ private:
     // An answer from a journal that could not be read is asked again at the next cancellation.
     if (claims.verified_) {
       claims_ = claims;
+    }
+    const auto& row = (*listing_)[at];
+    // The journal knows an order's number and instrument, not the rest of a reference (KIS's branch): a reference that
+    // carries more is the run's only as this boundary was given it or adopted it.
+    if (
+      claims.rows_[at] == Claim::OWNED && own == nullptr && !row.ref_.secondary_.empty() &&
+      row.ref_.secondary_ != row.order_.instrument_.symbol_
+    ) {
+      return Claim::UNSURE;
     }
     return claims.rows_[at];
   }
