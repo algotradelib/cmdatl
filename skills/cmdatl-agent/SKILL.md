@@ -36,7 +36,7 @@ Broker logins are the operator's too: `cmdatl auth status` lists them masked; ne
    Turn the task's quantity into a target once, from the holding when the task was given; when resuming a task, or when `status` shows positions or owed orders you did not expect, ask which position is meant.
 2. `cmdatl order place PLAN_ID`: a plan sends once, and lapses after `limits.plan_ttl` seconds or when anything moves.
 3. Every order is a limit on the tick grid, inside the collar of `last_price` from the latest `cmdatl quote SYMBOL`.
-   A fill is known only from `cmdatl account` (or a mock `filled` event), never from the price.
+   A fill is known from `cmdatl account`, never the price; a run's `filled` can be inferred (`evidence`).
    To reprice: `cmdatl order cancel SYMBOL` (`withdrawal_sent`: sent, not confirmed), then plan once `cmdatl order list` shows it gone; once without asking, unless the task gives a price bound.
    On a broker a missing row is not a fill or a cancel: plan once `order reconcile` shows nothing owed.
 4. Only `cmdatl order reconcile SYMBOL` settles an `owed` row, never reading it.

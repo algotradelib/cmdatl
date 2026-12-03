@@ -436,6 +436,7 @@ struct counts_pricing_refusals<
  * @tparam Strategy The strategy type.
  * @tparam Session The session type, with `close()` stopping later placements.
  * @tparam MarketData The market-data session type.
+ * @tparam Journal The journal: `runner::FileJournal`, or a journal forwarding to it (`NotifyingJournal`).
  * @tparam Clock The clock: `now()`, `monotonic_now()` and `wait_for(duration)`.
  * @tparam Ready A callable returning `bool`: whether to start the loop (false ends with `NOT_STARTED`, nothing sent).
  * @tparam Rests A callable returning `bool`: whether the broker's own list shows no working order.
@@ -455,11 +456,11 @@ struct counts_pricing_refusals<
  * @return How it ended.
  */
 template <
-  typename Strategy, typename Session, typename MarketData, typename Clock, typename Ready, typename Rests,
-  typename Closed
+  typename Strategy, typename Session, typename MarketData, typename Journal, typename Clock, typename Ready,
+  typename Rests, typename Closed
 >
 Traded trade_on_rails(
-  Session& session, MarketData& market_data, atl::runner::FileJournal& journal, Strategy strategy, const Wiring& wiring,
+  Session& session, MarketData& market_data, Journal& journal, Strategy strategy, const Wiring& wiring,
   atl::runner::StopSource& stop, Clock clock, Ready&& on_ready, Rests&& nothing_rests, Closed&& on_closed,
   std::ostream& err
 ) {
@@ -584,9 +585,7 @@ Traded trade_on_rails(
     bound.context().set_instrument(std::move(reference.answer_.value()));
   }
   // The journal resolves recovered instruments; the currencies let the guard read buying power.
-  atl::live::SessionSource<Session, atl::runner::FileJournal, MarketData> source(
-    session, market_data, wiring.universe_
-  );
+  atl::live::SessionSource<Session, Journal, MarketData> source(session, market_data, wiring.universe_);
   source.set_journal(journal);
   source.set_bar_query(wiring.interval_, wiring.bar_count_);
   source.set_calendar_country(wiring.country_);
@@ -694,6 +693,7 @@ Traded trade_on_rails(
  * @brief `trade_on_rails` with the market data read through the trading session itself.
  * @tparam Strategy The strategy type.
  * @tparam Session The session type.
+ * @tparam Journal The journal.
  * @tparam Clock The clock.
  * @tparam Ready Called before the loop.
  * @tparam Rests Whether nothing rests.
@@ -710,11 +710,12 @@ Traded trade_on_rails(
  * @param err Where the recovery and the loop's report go.
  * @return How it ended.
  */
-template <typename Strategy, typename Session, typename Clock, typename Ready, typename Rests, typename Closed>
+template <
+  typename Strategy, typename Session, typename Journal, typename Clock, typename Ready, typename Rests, typename Closed
+>
 Traded trade_on_rails(
-  Session& session, atl::runner::FileJournal& journal, Strategy strategy, const Wiring& wiring,
-  atl::runner::StopSource& stop, Clock clock, Ready&& on_ready, Rests&& nothing_rests, Closed&& on_closed,
-  std::ostream& err
+  Session& session, Journal& journal, Strategy strategy, const Wiring& wiring, atl::runner::StopSource& stop,
+  Clock clock, Ready&& on_ready, Rests&& nothing_rests, Closed&& on_closed, std::ostream& err
 ) {
   return trade_on_rails(
     session, session, journal, std::move(strategy), wiring, stop, clock, std::forward<Ready>(on_ready),

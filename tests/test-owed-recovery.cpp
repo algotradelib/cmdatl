@@ -694,12 +694,23 @@ TEST_CASE("a run settles an earlier run's working order on its symbol: withdrawn
   CHECK(ran.orders_after_.size() == 1);
   CHECK(status_of(ran, "1") == "canceled");
   CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
-  // Started again, the account owes nothing.
+  // Its end, named by the earlier run's journal id: nothing filled, the withdrawal acknowledged.
+  CHECK(events_of(ran, "filled").empty());
+  const auto ended = events_of(ran, "ended");
+  REQUIRE(ended.size() == 1);
+  CHECK(ended.front().at("journal_id").as_string() == "dead-1");
+  CHECK(ended.front().at("order_id").as_string() == "1");
+  CHECK(ended.front().at("quantity").as_string() == "1");
+  CHECK(ended.front().at("evidence").as_string() == "broker_row");
+  CHECK(ended.front().at("acknowledged").as_bool());
+  CHECK(ended.front().at("cancel_acknowledged").as_bool());
+  // Started again, the account owes nothing, and no end is written twice.
   script_target(std::nullopt);
   const auto again = owed_run(fixture, {}, false);
   CHECK(again.exit_ == 0);
   REQUIRE(!again.events_.empty());
   CHECK(again.events_.front().at("owed_at_start").as_array().empty());
+  CHECK(events_of(again, "ended").empty());
 }
 
 TEST_CASE("a run settles an earlier run's order that filled from the holdings, and one cancelled from the history") {
@@ -724,6 +735,13 @@ TEST_CASE("a run settles an earlier run's order that filled from the holdings, a
     CHECK(ran.reply_.at("outcome").as_string() == "clean");
     CHECK(ran.held_after_.at("005930").as_string() == "1");
     CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
+    const auto filled = events_of(ran, "filled");
+    REQUIRE(filled.size() == 1);
+    CHECK(filled.front().at("journal_id").as_string() == "dead-1");
+    CHECK(filled.front().at("quantity").as_string() == "1");
+    CHECK(filled.front().at("evidence").as_string() == "holdings");
+    CHECK(!filled.front().contains("amount"));
+    CHECK(events_of(ran, "ended").empty());
   }
   SECTION("cancelled in the broker's app") {
     const auto ran = owed_run(
@@ -741,11 +759,18 @@ TEST_CASE("a run settles an earlier run's order that filled from the holdings, a
     CHECK(owed_ids(ran.events_.front().at("owed_at_start")) == std::vector<std::string>{"dead-1"});
     CHECK(ran.reply_.at("outcome").as_string() == "clean");
     CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
+    // Not this run's cancellation: an end with no reason.
+    const auto ended = events_of(ran, "ended");
+    REQUIRE(ended.size() == 1);
+    CHECK(!ended.front().at("cancel_acknowledged").as_bool());
+    CHECK(events_of(ran, "filled").empty());
   }
   const auto again = owed_run(fixture, {}, false);
   CHECK(again.exit_ == 0);
   REQUIRE(!again.events_.empty());
   CHECK(again.events_.front().at("owed_at_start").as_array().empty());
+  CHECK(events_of(again, "filled").empty());
+  CHECK(events_of(again, "ended").empty());
 }
 
 TEST_CASE("a run waits out an earlier run's delayed history and holdings, then settles its order") {
@@ -1047,6 +1072,11 @@ TEST_CASE("an earlier day's order whose reply was lost is named from the history
   const auto outcomes = outcomes_of(fixture, "dead-1");
   CHECK(has(outcomes, "indeterminate"));
   CHECK(has(outcomes, "confirmed"));
+  // Matched to the owed row by its journal id; never acknowledged, so not taken as the run's.
+  const auto ended = events_of(ran, "ended");
+  REQUIRE(ended.size() == 1);
+  CHECK(ended.front().at("journal_id").as_string() == "dead-1");
+  CHECK(!ended.front().at("acknowledged").as_bool());
   // Started again on the placement's own day, nothing is owed, but the lost reply may still rest unseen: exit 4.
   const auto again = owed_run(fixture, {}, false);
   CHECK(again.exit_ == 4);

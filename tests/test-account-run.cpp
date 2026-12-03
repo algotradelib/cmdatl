@@ -659,7 +659,16 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
   CHECK(start.at("orders_left_today").as_int64() == 3);
   CHECK(start.at("holdings_at_start").as_object().size() == 1);
   CHECK(held_at_start(ran, "005930") == "0");
-  CHECK(events_of(ran, "placed").size() == 1);
+  const auto placed = events_of(ran, "placed");
+  REQUIRE(placed.size() == 1);
+  // Withdrawn at the signal: its end names the placement, nothing filled, the cancellation acknowledged.
+  CHECK(events_of(ran, "filled").empty());
+  const auto ended = events_of(ran, "ended");
+  REQUIRE(ended.size() == 1);
+  CHECK(ended.front().at("order_id") == placed.front().at("order_id"));
+  CHECK(ended.front().at("quantity").as_string() == "1");
+  CHECK(ended.front().at("cancel_acknowledged").as_bool());
+  CHECK(ended.front().at("acknowledged").as_bool());
   // The heartbeat names what the loop last read, each with its time.
   const auto beats = events_of(ran, "heartbeat");
   REQUIRE(!beats.empty());
@@ -1286,6 +1295,104 @@ TEST_CASE("the wall clock waits in slices, returns early once on a signal, and w
   clock.wait_for(std::chrono::seconds(5));
   CHECK(slices == 16);
   CHECK(t == std::chrono::steady_clock::time_point{} + std::chrono::seconds(16));
+}
+
+TEST_CASE(
+  "an order's end comes from the closing line appended, partial, booked or held, once and never after a failure"
+) {
+  using Action = atl::runner::JournalAction;
+  using Outcome = atl::runner::JournalOutcome;
+  ScratchDir scratch;
+  const auto path = (scratch.path() / "journal.jsonl").string();
+  atl::runner::FileJournal journal(path, "kis:demo:12345678-01");
+  REQUIRE(journal.open());
+  const auto line =
+    [](
+      const std::string& id, Action action, Outcome outcome, const char* quantity, std::optional<const char*> baseline,
+      const std::string& order_id
+    ) {
+      atl::runner::JournalEntry entry;
+      entry.id_ = id;
+      entry.action_ = action;
+      entry.outcome_ = outcome;
+      entry.recorded_at_ = std::chrono::system_clock::time_point{} + std::chrono::hours(24 * 19807);
+      entry.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::UNSPECIFIED, "005930"};
+      entry.quantity_ = atl::Decimal64::parse(quantity);
+      entry.price_ = atl::Decimal64::parse("78000");
+      if (baseline) {
+        entry.baseline_ = atl::Decimal64::parse(*baseline);
+      }
+      entry.order_id_ = order_id;
+      return entry;
+    };
+  const auto place = Action::PLACE;
+  const auto cancel = Action::CANCEL;
+  // An earlier run's order already closed, and one it left open.
+  REQUIRE(journal.append(line("e-1", place, Outcome::PENDING, "1", "0", "")));
+  REQUIRE(journal.append(line("e-1", place, Outcome::ACCEPTED, "1", "0", "1")));
+  REQUIRE(journal.append(line("e-1", place, Outcome::CONFIRMED, "1", "1", "1")));
+  REQUIRE(journal.append(line("e-2", place, Outcome::PENDING, "10", "0", "")));
+  REQUIRE(journal.append(line("e-2", place, Outcome::ACCEPTED, "10", "0", "2")));
+  cmdatl::driver::NotifyingJournal ends(journal);
+  CHECK(ends.replay().entries_.size() == 5);
+  // A cancellation of the same number for another quantity is not this placement's; one for the same order is.
+  CHECK(ends.append(line("c-1", cancel, Outcome::PENDING, "5", std::nullopt, "2")));
+  CHECK(ends.append(line("c-1", cancel, Outcome::ACCEPTED, "5", std::nullopt, "2")));
+  CHECK(ends.append(line("c-2", cancel, Outcome::PENDING, "10", std::nullopt, "2")));
+  CHECK(ends.append(line("c-2", cancel, Outcome::ACCEPTED, "10", std::nullopt, "2")));
+  // Unbooked, partly filled: its terminal row capped the fill at 4, and holdings showed it.
+  CHECK(ends.append(line("e-2", place, Outcome::CONFIRMED, "10", "4", "2")));
+  // Booked from its history row.
+  CHECK(ends.append(line("e-3", place, Outcome::PENDING, "2", "4", "")));
+  CHECK(ends.append(line("e-3", place, Outcome::ACCEPTED, "2", "4", "3")));
+  auto booked = line("e-3", place, Outcome::CONFIRMED, "2", "6", "3");
+  auto record = std::make_shared<atl::runner::RunRecord>();
+  record->run_ = "run-1";
+  record->filled_ = atl::Decimal64::parse("2");
+  record->amount_ = atl::Money{atl::Decimal64::parse("156000"), atl::Currency::krw()};
+  record->fee_ = atl::Decimal64::parse("23");
+  record->fee_estimated_ = true;
+  booked.run_ = record;
+  CHECK(ends.append(booked));
+  // Held for the operator: no end.
+  CHECK(ends.append(line("e-4", place, Outcome::PENDING, "1", "6", "")));
+  CHECK(ends.append(line("e-4", place, Outcome::HELD, "1", "6", "")));
+  std::vector<json::object> events;
+  const auto collect = [&events](json::object event) {
+    events.push_back(std::move(event));
+  };
+  ends.drain(collect);
+  REQUIRE(events.size() == 3);
+  CHECK(events[0].at("event").as_string() == "filled");
+  CHECK(events[0].at("journal_id").as_string() == "e-2");
+  CHECK(events[0].at("quantity").as_string() == "4");
+  CHECK(events[0].at("evidence").as_string() == "holdings");
+  CHECK(events[0].at("acknowledged").as_bool());
+  CHECK(events[1].at("event").as_string() == "ended");
+  CHECK(events[1].at("quantity").as_string() == "6");
+  CHECK(events[1].at("price").as_string() == "78000");
+  CHECK(events[1].at("evidence").as_string() == "broker_row");
+  CHECK(events[1].at("cancel_acknowledged").as_bool());
+  CHECK(events[2].at("event").as_string() == "filled");
+  CHECK(events[2].at("journal_id").as_string() == "e-3");
+  CHECK(events[2].at("evidence").as_string() == "broker_row");
+  CHECK(events[2].at("amount").as_string() == "156000");
+  CHECK(events[2].at("fee").as_string() == "23");
+  CHECK(events[2].at("fee_estimated").as_bool());
+  CHECK(events[2].at("currency").as_string() == "KRW");
+  // A second drain writes nothing again.
+  events.clear();
+  ends.drain(collect);
+  CHECK(events.empty());
+  CHECK(!ends.lost());
+  // A journal that cannot write (the file is this one's): the append fails, and tracking stops.
+  atl::runner::FileJournal second(path, "kis:demo:12345678-01");
+  REQUIRE(!second.open());
+  cmdatl::driver::NotifyingJournal refused(second);
+  CHECK(!refused.append(line("e-5", place, Outcome::PENDING, "1", "6", "")));
+  CHECK(refused.lost());
+  refused.drain(collect);
+  CHECK(events.empty());
 }
 
 TEST_CASE("the operator file takes a KIS account: demo by default, real written out, no [mock], a number optional") {

@@ -35,6 +35,7 @@
 #include "./clock.hpp"
 #include "./events.hpp"
 #include "./live.hpp"
+#include "./order_ends.hpp"
 
 #include <algotradelib/broker>
 #include <algotradelib/network>
@@ -665,6 +666,8 @@ int run_account(
         base, Exit::FAILED, "file.unwritable", "the account's journal could not be opened: " + journal.rejection()
       );
     }
+    // How the run's orders ended, from the closing lines the runner appends (`order_ends.hpp`).
+    NotifyingJournal ends(journal);
     EventLog events;
     atl::runner::StopSource stop;
     Guard guard;
@@ -731,6 +734,9 @@ int run_account(
         run_fields(run_view, run.symbols_, run.ids_, beat);
         guard.emit(std::move(beat));
       }
+      ends.drain([&guard](json::object event) {
+        guard.emit(std::move(event));
+      });
       guard.check(now());
     };
     Wiring wiring;
@@ -846,12 +852,16 @@ int run_account(
     };
     try {
       traded = trade_on_rails(
-        session, market_session, journal, std::move(strategy), wiring, stop, clock, on_ready, none_of_its_own_rests,
-        [] {}, diagnostics
+        session, market_session, ends, std::move(strategy), wiring, stop, clock, on_ready, none_of_its_own_rests, [] {},
+        diagnostics
       );
     } catch (const std::exception& error) {
       thrown = run.opaque_errors_ ? OPAQUE_EXCEPTION : error.what();
     }
+    // Settlements written after the last slice, in finalization.
+    ends.drain([&guard](json::object event) {
+      guard.emit(std::move(event));
+    });
     (void)write_line(diagnostics.str(), STDERR_FILENO);
     if (!thrown.empty() && !trading) {
       return run_error(base, Exit::FAILED, "internal.error", thrown);
