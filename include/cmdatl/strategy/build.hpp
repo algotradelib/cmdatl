@@ -466,6 +466,8 @@ struct Request {
   std::string broker_{};
   /** @brief A broker folder's files, read once, compiled into the driver as `adapter/`; none for no folder. */
   std::optional<auth::AdapterSnapshot> adapter_{};
+  /** @brief A run on a broker's account asked for the broker's order stream (`build.order_stream`). */
+  bool order_stream_{false};
 };
 
 /**
@@ -482,6 +484,46 @@ inline std::string adapter_digest(const auth::AdapterSnapshot& snapshot) {
   char digest[17];
   std::snprintf(digest, sizeof(digest), "%016llx", static_cast<unsigned long long>(fnv1a(framed)));
   return digest;
+}
+
+/**
+ * @brief Whether a run's driver is built with the order stream: asked, and on a broker's account (a built-in's or a
+ *   folder's); every other driver is built as without the key.
+ * @param request The build.
+ * @return Whether it is.
+ */
+inline bool streams_orders(const Request& request) {
+  return request.order_stream_ && request.kind_ == DriverKind::RUN && (!request.broker_.empty() || request.adapter_);
+}
+
+/**
+ * @brief The shape's inputs that come from the request alone, in the key's order: the backtest, the built-in broker,
+ *   the broker folder (its fingerprint) and the order stream.
+ * @param request The build.
+ * @return The key's fields.
+ */
+inline std::vector<std::string> shape_extras(const Request& request) {
+  std::vector<std::string> extra;
+  if (request.kind_ == DriverKind::BACKTEST) {
+    extra.push_back("backtest");
+  }
+  // A broker's driver compiles that broker's client; the mock's does not: each is its own shape.
+  if (!request.broker_.empty()) {
+    extra.push_back("broker=" + request.broker_);
+  }
+  // A broker folder's driver: its name, where it was read, and its files' fingerprint, so an edited adapter is another
+  // shape.
+  if (request.adapter_) {
+    extra.push_back(
+      "adapter=" + request.adapter_->name_ + ";" + request.adapter_->folder_ + ";" + adapter_digest(*request.adapter_)
+    );
+  }
+  // A streaming driver compiles another source than a polling one: its own shape, and without the key the key is as
+  // before.
+  if (streams_orders(request)) {
+    extra.push_back("order_stream");
+  }
+  return extra;
 }
 
 /**
@@ -662,21 +704,7 @@ inline std::optional<Reply> build_driver(
   // then joins the key and the build's environment.
   const bool store = backtest && request.store_;
   const bool duckdb_root = store && request.duckdb_.empty();
-  std::vector<std::string> extra;
-  if (backtest) {
-    extra.push_back("backtest");
-  }
-  // A broker's driver compiles that broker's client; the mock's does not: each is its own shape.
-  if (!request.broker_.empty()) {
-    extra.push_back("broker=" + request.broker_);
-  }
-  // A broker folder's driver: its name, where it was read, and its files' fingerprint, so an edited adapter is another
-  // shape.
-  if (request.adapter_) {
-    extra.push_back(
-      "adapter=" + request.adapter_->name_ + ";" + request.adapter_->folder_ + ";" + adapter_digest(*request.adapter_)
-    );
-  }
+  auto extra = shape_extras(request);
   if (store) {
     extra.push_back("store");
     if (duckdb_root) {
@@ -872,6 +900,9 @@ inline std::optional<Reply> build_driver(
     }
     if (request.adapter_) {
       configure.push_back("-DCMDATL_DRIVER_ADAPTER=" + request.adapter_->name_);
+    }
+    if (streams_orders(request)) {
+      configure.push_back("-DCMDATL_ORDER_STREAM=ON");
     }
     if (store) {
       configure.push_back("-DCMDATL_STORE=ON");

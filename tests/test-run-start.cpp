@@ -507,6 +507,16 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
   }
   env = {{"CMAKE_PREFIX_PATH", "/x"}, {"PATH", "/y"}};
   CHECK(build::shape_name("/p/a.atls", "A", "incremental", lookup, "/pkg") == base);
+  // The order stream is its own shape on a broker's account, and changes nothing where it is not built.
+  build::Request request{"atlc", "1", "/p/a.atls", "A", "incremental"};
+  request.broker_ = "kis";
+  const auto polling = build::shape_extras(request);
+  request.order_stream_ = true;
+  const auto streaming = build::shape_extras(request);
+  CHECK(polling == std::vector<std::string>{"broker=kis"});
+  CHECK(streaming == std::vector<std::string>{"broker=kis", "order_stream"});
+  request.broker_.clear();
+  CHECK(build::shape_extras(request).empty());
 }
 
 TEST_CASE("a build's children run without the locators the key does not hold") {

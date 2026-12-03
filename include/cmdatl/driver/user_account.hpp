@@ -312,6 +312,11 @@ public:
   template <typename Program>
   int start(AccountRun& run, const OperatorConfig& effective, Program&& strategy) {
     run.opaque_errors_ = true;
+    // The adapter contract gives no TLS context or config to build a stream from: asked, the run polls and says so.
+    if (order_stream_) {
+      run.order_stream_ = "none";
+      run.order_stream_text_ = NO_FOLDER_STREAM;
+    }
     if constexpr (runnable) {
       atl::BlockingSession<Client> adapter(connection_->client_, std::move(connection_->account_));
       ScrubbedSession<atl::BlockingSession<Client>> session(adapter);
@@ -329,6 +334,9 @@ public:
     }
   }
 
+  /** @brief Whether the run spec asked for the order stream (`build.order_stream`), which a folder cannot give. */
+  bool order_stream_{false};
+
 private:
   std::optional<Connection> connection_;
 };
@@ -336,6 +344,7 @@ private:
 /**
  * @brief Runs a program on a broker folder's account; see the file comment.
  * @tparam Program The program.
+ * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
  * @tparam Symbols A callable from the run's arguments to its symbols.
  * @tparam Make A callable from the run's arguments and instruments to the program.
  * @param argc The count.
@@ -344,9 +353,10 @@ private:
  * @param make Builds the program.
  * @return The exit.
  */
-template <typename Program, typename Symbols, typename Make>
+template <typename Program, bool ASKED = false, typename Symbols, typename Make>
 int user_account_main(int argc, char** argv, Symbols symbols_of, Make make) {
   UserAccountBroker broker;
+  broker.order_stream_ = ASKED;
   return account_main<Program>(argc, argv, std::move(symbols_of), std::move(make), broker);
 }
 

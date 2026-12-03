@@ -361,6 +361,7 @@ Changing `[orders]` does not rebuild: the pricing is an argument, like the param
 | --- | --- | --- | --- |
 | `build.duckdb` | path | `DUCKDB_ROOT`, then the system's paths | the directory of DuckDB's `duckdb.h` and shared library, for a store backtest |
 | `build.indicators` | `"incremental"`, `"naive"` or `"exact"` | `"incremental"` | how windows are summed (the language reference's types chapter, "Arithmetic") |
+| `build.order_stream` | boolean | `false` | a run on a broker's account listens to the broker's order notices ([The order stream](runs.md#the-order-stream)); spec file only, and it needs an algotradelib with order streams |
 
 `build.duckdb` holding `"`, `;` or `$` cannot be passed to CMake and is refused at its setting for a store backtest, before anything is built.
 `build.algotradelib` is refused: cmdatl builds against the algotradelib it was built with, which `cmdatl env` shows.

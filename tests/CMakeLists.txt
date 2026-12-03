@@ -109,7 +109,8 @@ target_include_directories(driver-no-data-facts PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_compile_definitions(driver-no-data-facts PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
 # A KIS, Kiwoom or Toss account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes
-# (checked by a test); never run here (it would call the broker).
+# (checked by a test); never run here (it would call the broker). KIS's and Kiwoom's as a run spec with
+# build.order_stream builds them, so their streams compile; Toss's without it, the path every run without the key takes.
 foreach(broker IN ITEMS kis kiwoom tossinvest)
   add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
   target_include_directories(driver-${broker} PRIVATE
@@ -118,16 +119,20 @@ foreach(broker IN ITEMS kis kiwoom tossinvest)
   target_compile_definitions(driver-${broker} PRIVATE
     TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}"
   )
+  if(NOT broker STREQUAL "tossinvest")
+    target_compile_definitions(driver-${broker} PRIVATE CMDATL_ORDER_STREAM=1)
+  endif()
   target_link_libraries(driver-${broker} PRIVATE cmdatl_core)
 endforeach()
-# An Alpaca account's driver, as a run's build compiles it: run by a test only up to its refusal (Alpaca states no
-# buying power, so no run starts without limits.budget), which comes before any login is read or the broker called.
+# An Alpaca account's driver, as a run's build compiles it with build.order_stream: run by a test only up to its refusal
+# (Alpaca states no buying power, so no run starts without limits.budget), which comes before any login is read or the
+# broker called.
 add_executable(driver-alpaca ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-alpaca PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/alpaca
 )
 target_compile_definitions(driver-alpaca PRIVATE
-  TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="alpaca"
+  TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="alpaca" CMDATL_ORDER_STREAM=1
 )
 target_link_libraries(driver-alpaca PRIVATE cmdatl_core)
 # Each built-in broker's backtest driver, compiled as a backtest fetching its history compiles it (never run here: it

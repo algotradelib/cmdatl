@@ -224,6 +224,22 @@ public:
   BuiltinSessions& operator=(const BuiltinSessions&) = delete;
 
   /**
+   * @brief The TLS context every client borrows, for an order stream built on the account's client.
+   * @return It.
+   */
+  boost::asio::ssl::context& tls() noexcept {
+    return *tls_;
+  }
+
+  /**
+   * @brief The account's client, paced at one request a second, for an order stream.
+   * @return It, shared.
+   */
+  const std::shared_ptr<Client>& client() const noexcept {
+    return client_;
+  }
+
+  /**
    * @brief Binds the account's session: where the broker lists its accounts, to the one it lists as the operator file's
    *   number (one listing request, which changes nothing at the broker); else to the login's account, sending nothing.
    * @param number The operator file's account number, as the broker writes it.

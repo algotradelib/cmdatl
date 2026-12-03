@@ -8,10 +8,12 @@
 #include "../brokers/derive.hpp"
 #include "../core/builtins.hpp"
 #include "./account_main.hpp"
+#include "./stream.hpp"
 
 #include <functional>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -32,8 +34,10 @@ struct BuiltinBrokerTest;
  *
  * `BuiltinBrokerTest` is defined by the tests alone, to read the configs `identify` built.
  * @tparam Client The broker's blocking client.
+ * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
+ * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
  */
-template <typename Client>
+template <typename Client, typename Stream = NoOrderStream, bool ASKED = false>
 class BuiltinAccountBroker {
 public:
   /** @brief Whether a second login, the real one, is read for market data on demo. */
@@ -106,7 +110,8 @@ public:
   /**
    * @brief Builds the sessions and trades: every client paced at one request a second, its tokens shared
    *   through `run_token_store()`; where the broker lists its accounts, the session is bound to the one it lists as the
-   *   operator file's number with one listing first, before the account's directory and lock.
+   *   operator file's number with one listing first, before the account's directory and lock. Asked for, the order
+   *   stream is built on the bound session's client and account, started by the loop and stopped after the reply.
    * @tparam Program The program.
    * @param run The run.
    * @param effective The operator file, with the login's account.
@@ -127,9 +132,23 @@ public:
     const auto make_clock = [](std::function<void()> after_slice) {
       return WallClock(std::move(after_slice));
     };
-    return run_account(
-      run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock
-    );
+    if constexpr (ASKED) {
+      const bool streams = !std::is_same<Stream, NoOrderStream>::value;
+      run.order_stream_ = streams ? "starting" : "none";
+      run.order_stream_text_ = streams ? std::string(brokers::facts_of<Client>().stream_exclusive_) : NO_BROKER_STREAM;
+    }
+    if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
+      // After `sessions`, so destroyed first: after the reply, before the clients and the TLS context it borrows.
+      std::optional<Stream> stream;
+      stream.emplace(sessions.tls(), sessions.client(), sessions.trading().account());
+      return run_account(
+        run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock, &*stream
+      );
+    } else {
+      return run_account(
+        run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock
+      );
+    }
   }
 
 private:
@@ -144,6 +163,8 @@ private:
  * @brief Runs a program on a built-in broker's account; see the file comment.
  * @tparam Program The program.
  * @tparam Client The broker's blocking client.
+ * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
+ * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
  * @tparam Symbols A callable from the run's arguments to its symbols.
  * @tparam Make A callable from the run's arguments and instruments to the program.
  * @param argc The count.
@@ -152,9 +173,12 @@ private:
  * @param make Builds the program.
  * @return The exit.
  */
-template <typename Program, typename Client, typename Symbols, typename Make>
+template <
+  typename Program, typename Client, typename Stream = NoOrderStream, bool ASKED = false, typename Symbols,
+  typename Make
+>
 int builtin_account_main(int argc, char** argv, Symbols symbols_of, Make make) {
-  BuiltinAccountBroker<Client> broker;
+  BuiltinAccountBroker<Client, Stream, ASKED> broker;
   return account_main<Program>(argc, argv, std::move(symbols_of), std::move(make), broker);
 }
 

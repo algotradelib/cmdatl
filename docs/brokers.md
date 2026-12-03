@@ -145,3 +145,4 @@ cmdatl strategy backtest daily.toml bars.options.exchange=KO # the Korean listin
 - It reads the folder once, checks the login against that folder, compiles the files as it read them, and names the folder and a fingerprint of its files when it builds.
 - A run's driver reads the operator's file again and refuses it when it names another folder than the one the driver was built from.
 - An adapter's error text and exception text are never shown (a vendor may put its token in a URL): a reply gives the error's category, HTTP status and code.
+- A folder's adapter gives no order stream: `order_stream = true` in a run spec's `[build]` on its account starts the run, which polls and says `order_stream: "none"` ([The order stream](runs.md#the-order-stream)).

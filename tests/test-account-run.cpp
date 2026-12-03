@@ -18,6 +18,7 @@
 #include <cmdatl/driver/account.hpp>
 #include <cmdatl/driver/builtin_account.hpp>
 #include <cmdatl/driver/clock.hpp>
+#include <cmdatl/driver/stream.hpp>
 #include <cmdatl/driver/user_account.hpp>
 #include <cmdatl/replay/fetch.hpp>
 #include <cmdatl/strategy/runs.hpp>
@@ -34,7 +35,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
@@ -43,6 +46,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <string>
@@ -116,6 +120,10 @@ struct Ran {
   std::vector<std::string> working_after_;
   /** @brief The net position the program read on each bar, history included. */
   std::vector<std::string> program_held_;
+  /** @brief With a stream: whether its worker thread had SIGINT, SIGTERM and SIGHUP blocked. */
+  bool worker_blocked_{false};
+  /** @brief With a stream: whether the run thread still had any of them blocked after the run. */
+  bool run_blocked_{true};
 };
 
 /**
@@ -202,6 +210,95 @@ atl::BarSeries minute_bars(const std::string& symbol, int from = 0) {
   return series;
 }
 
+/** @brief The slices the run's clock has slept, in the child. */
+std::atomic<int>& slices_slept() {
+  static std::atomic<int> slept{0};
+  return slept;
+}
+
+/** @brief How many of the three stop signals the stream's worker thread had blocked, in the child; -1 before it ran. */
+std::atomic<int>& worker_blocked() {
+  static std::atomic<int> blocked{-1};
+  return blocked;
+}
+
+/** @brief A reason no library stream gives, standing for an exception's text that must never be printed. */
+constexpr const char* UNKNOWN_REASON = "sentinel-7f3a: an exception's text, as an HTS ID could be";
+
+/**
+ * @brief Whether the calling thread blocks SIGINT, SIGTERM and SIGHUP: 3 for all, else how many.
+ * @return The count.
+ */
+int stop_signals_blocked() {
+  sigset_t mask;
+  ::pthread_sigmask(SIG_SETMASK, nullptr, &mask);
+  return (sigismember(&mask, SIGINT) == 1) + (sigismember(&mask, SIGTERM) == 1) + (sigismember(&mask, SIGHUP) == 1);
+}
+
+/**
+ * @brief A stream whose `start()` launches a real worker, which records its signal mask and confirms the subscription
+ *   before `start()` returns; the first `prepare()` after a slice of the clock gives up with `UNKNOWN_REASON`.
+ */
+class WorkerStream {
+public:
+  static constexpr std::chrono::seconds settle{1};
+
+  WorkerStream() = default;
+  WorkerStream(const WorkerStream&) = delete;
+  WorkerStream& operator=(const WorkerStream&) = delete;
+  ~WorkerStream() {
+    stop();
+  }
+
+  void start() {
+    started_at_ = slices_slept().load();
+    worker_ = std::thread([this] {
+      std::unique_lock<std::mutex> lock(mutex_);
+      worker_blocked() = stop_signals_blocked();
+      inbox_.ready(true);
+      recorded_ = true;
+      woken_.notify_all();
+      woken_.wait(lock, [this] {
+        return stopping_;
+      });
+    });
+    std::unique_lock<std::mutex> lock(mutex_);
+    woken_.wait(lock, [this] {
+      return recorded_;
+    });
+  }
+
+  void prepare() {
+    if (slices_slept().load() > started_at_) {
+      inbox_.gave_up(UNKNOWN_REASON);
+    }
+  }
+
+  void stop() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stopping_ = true;
+    }
+    woken_.notify_all();
+    if (worker_.joinable()) {
+      worker_.join();
+    }
+  }
+
+  atl::OrderNoticeInbox& inbox() noexcept {
+    return inbox_;
+  }
+
+private:
+  atl::OrderNoticeInbox inbox_;
+  std::mutex mutex_;
+  std::condition_variable woken_;
+  bool recorded_{false};
+  bool stopping_{false};
+  int started_at_{0};
+  std::thread worker_;
+};
+
 /** @brief Whether `run_account_child` gives 005930 reference data in dollars, as a US share on a Toss account. */
 bool& dollar_reference() {
   static bool on = false;
@@ -221,6 +318,7 @@ bool& dollar_reference() {
  * @param minutes Whether the run trades one-minute bars (`minute_bars`), from 09:05:30 KST, instead of daily ones.
  * @param minutes_from The minute bars' first minute after 09:00 (`minute_bars`); the run starts 5 minutes 30 after it.
  * @param raise_when Called in the child after each slice; when given, SIGINT is raised once it returns true instead.
+ * @param stream Whether the run asks for its order stream, a `WorkerStream` inside `MaskedStream`.
  * @return What it answered, and what the market held and the program read.
  */
 Ran run_account_child(
@@ -228,7 +326,8 @@ Ran run_account_child(
   const std::function<void(atl::mock::Market&, atl::mock::MockClient&, atl::BlockingSession<atl::mock::MockClient>&)>&
     before = {},
   bool scrubbed = false, const std::function<void(std::chrono::nanoseconds)>& on_sleep = {},
-  bool own_market_data = false, bool minutes = false, int minutes_from = 0, const std::function<bool()>& raise_when = {}
+  bool own_market_data = false, bool minutes = false, int minutes_from = 0,
+  const std::function<bool()>& raise_when = {}, bool stream = false
 ) {
   const auto reply_path = fixture.dir() / "account.reply";
   const auto after_path = fixture.dir() / "account.after";
@@ -300,6 +399,7 @@ Ran run_account_child(
           if (on_sleep) {
             on_sleep(duration);
           }
+          ++slices_slept();
           market.advance_to(market.now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(duration));
           if (!raised && (raise_when ? raise_when() : !market.working_orders().orders_.empty())) {
             raised = true;
@@ -312,7 +412,17 @@ Ran run_account_child(
       );
     };
     int code = 0;
-    if (scrubbed) {
+    json::object masks;
+    if (stream) {
+      run.order_stream_ = "starting";
+      run.order_stream_text_ = "the test's warning";
+      cmdatl::driver::MaskedStream<WorkerStream> worker;
+      code = cmdatl::driver::run_account(
+        run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock, &worker
+      );
+      masks["worker"] = worker_blocked().load();
+      masks["run"] = stop_signals_blocked();
+    } else if (scrubbed) {
       // As a broker folder's run trades: the adapter's errors scrubbed, an exception's text not shown.
       run.opaque_errors_ = true;
       cmdatl::driver::ScrubbedSession<atl::BlockingSession<atl::mock::MockClient>> opaque(session);
@@ -344,7 +454,10 @@ Ran run_account_child(
     }
     std::FILE* after = std::fopen(after_path.c_str(), "w");
     if (after != nullptr) {
-      std::fputs(json::serialize(json::object{{"held", held}, {"read", read}, {"working", working}}).c_str(), after);
+      std::fputs(
+        json::serialize(json::object{{"held", held}, {"read", read}, {"working", working}, {"masks", masks}}).c_str(),
+        after
+      );
       std::fclose(after);
     }
     std::fflush(nullptr);
@@ -383,6 +496,11 @@ Ran run_account_child(
     std::sort(ran.working_after_.begin(), ran.working_after_.end());
     for (const auto& net : after.at("read").as_array()) {
       ran.program_held_.emplace_back(net.as_string());
+    }
+    const auto& masks = after.at("masks").as_object();
+    if (!masks.empty()) {
+      ran.worker_blocked_ = masks.at("worker").as_int64() == 3;
+      ran.run_blocked_ = masks.at("run").as_int64() != 0;
     }
   }
   return ran;
@@ -646,43 +764,68 @@ std::string next_of_reply(const Ran& ran) {
 } // namespace
 
 TEST_CASE("an account run places at its first decision, withdraws on a signal, and ends clean") {
-  PaperFixture fixture;
-  fixture.write_config(kis_config());
-  fixture.arm();
-  one_decision();
-  const auto ran = run_account_child(fixture);
-  CHECK(ran.exit_ == 0);
-  CHECK(code_of(ran).empty());
-  REQUIRE(!ran.events_.empty());
-  const auto& start = ran.events_.front();
-  CHECK(start.at("event").as_string() == "start");
-  CHECK(start.at("account").as_string() == "kis-demo-12345678-01");
-  CHECK(start.at("orders_left_today").as_int64() == 3);
-  CHECK(start.at("holdings_at_start").as_object().size() == 1);
-  CHECK(held_at_start(ran, "005930") == "0");
-  const auto placed = events_of(ran, "placed");
-  REQUIRE(placed.size() == 1);
-  // Withdrawn at the signal: its end names the placement, nothing filled, the cancellation acknowledged.
-  CHECK(events_of(ran, "filled").empty());
-  const auto ended = events_of(ran, "ended");
-  REQUIRE(ended.size() == 1);
-  CHECK(ended.front().at("order_id") == placed.front().at("order_id"));
-  CHECK(ended.front().at("quantity").as_string() == "1");
-  CHECK(ended.front().at("cancel_acknowledged").as_bool());
-  CHECK(ended.front().at("acknowledged").as_bool());
-  // The heartbeat names what the loop last read, each with its time.
-  const auto beats = events_of(ran, "heartbeat");
-  REQUIRE(!beats.empty());
-  CHECK(beats.front().contains("phase"));
-  CHECK(beats.front().at("holdings").is_object());
-  CHECK(beats.front().at("holdings").as_object().contains("read_at"));
-  CHECK(ran.reply_.at("stopped").as_string() == "signal");
-  CHECK(ran.reply_.at("outcome").as_string() == "clean");
-  CHECK(ran.reply_.at("owed_at_end").as_array().empty());
-  CHECK(ran.reply_.at("holdings_at_end").as_object().at("005930").as_string() == "0");
-  CHECK(ran.reply_.at("holdings_at_end_error").is_null());
-  // The account's journal, kept for the next run.
-  CHECK(std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
+  // Once more with the order stream asked for: a worker thread alive, which must never take the stop signal.
+  for (const bool stream : {false, true}) {
+    INFO((stream ? "with a stream" : "without a stream"));
+    PaperFixture fixture;
+    fixture.write_config(kis_config());
+    fixture.arm();
+    one_decision();
+    const auto ran = run_account_child(fixture, {}, false, {}, false, false, 0, {}, stream);
+    CHECK(ran.exit_ == 0);
+    CHECK(code_of(ran).empty());
+    REQUIRE(!ran.events_.empty());
+    const auto& start = ran.events_.front();
+    CHECK(start.at("event").as_string() == "start");
+    CHECK(start.at("account").as_string() == "kis-demo-12345678-01");
+    CHECK(start.at("orders_left_today").as_int64() == 3);
+    CHECK(start.at("holdings_at_start").as_object().size() == 1);
+    CHECK(held_at_start(ran, "005930") == "0");
+    const auto placed = events_of(ran, "placed");
+    REQUIRE(placed.size() == 1);
+    // Withdrawn at the signal: its end names the placement, nothing filled, the cancellation acknowledged.
+    CHECK(events_of(ran, "filled").empty());
+    const auto ended = events_of(ran, "ended");
+    REQUIRE(ended.size() == 1);
+    CHECK(ended.front().at("order_id") == placed.front().at("order_id"));
+    CHECK(ended.front().at("quantity").as_string() == "1");
+    CHECK(ended.front().at("cancel_acknowledged").as_bool());
+    CHECK(ended.front().at("acknowledged").as_bool());
+    // The heartbeat names what the loop last read, each with its time.
+    const auto beats = events_of(ran, "heartbeat");
+    REQUIRE(!beats.empty());
+    CHECK(beats.front().contains("phase"));
+    CHECK(beats.front().at("holdings").is_object());
+    CHECK(beats.front().at("holdings").as_object().contains("read_at"));
+    CHECK(ran.reply_.at("stopped").as_string() == "signal");
+    CHECK(ran.reply_.at("outcome").as_string() == "clean");
+    CHECK(ran.reply_.at("owed_at_end").as_array().empty());
+    CHECK(ran.reply_.at("holdings_at_end").as_object().at("005930").as_string() == "0");
+    CHECK(ran.reply_.at("holdings_at_end_error").is_null());
+    // The account's journal, kept for the next run.
+    CHECK(std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
+    if (!stream) {
+      CHECK(start.at("order_stream").is_null());
+      CHECK(!beats.front().contains("order_stream"));
+      CHECK(events_of(ran, "order_stream").empty());
+      continue;
+    }
+    CHECK(start.at("order_stream").as_string() == "starting");
+    CHECK(start.at("order_stream_warning").as_string() == "the test's warning");
+    CHECK(beats.front().contains("order_stream"));
+    // Subscribed at the first readiness the run saw, then the give-up once, under a fixed code: never the inbox's text.
+    const auto said = events_of(ran, "order_stream");
+    REQUIRE(said.size() == 2);
+    CHECK(said[0].at("state").as_string() == "subscribed");
+    CHECK(said[1].at("state").as_string() == "gave_up");
+    CHECK(said[1].at("reason").as_string() == "failed");
+    CHECK(said[1].at("message").as_string() == cmdatl::driver::STREAM_FAILED.message_);
+    CHECK(slurp(fixture.dir() / "account.reply").find("sentinel-7f3a") == std::string::npos);
+    CHECK(slurp(fixture.dir() / "account.stderr").find("sentinel-7f3a") == std::string::npos);
+    // The worker took the run thread's mask with the stop signals blocked; the run thread's own mask was restored.
+    CHECK(ran.worker_blocked_);
+    CHECK(!ran.run_blocked_);
+  }
 }
 
 TEST_CASE("an account run on minute bars warms up on the minutes so far and places on a live bar") {

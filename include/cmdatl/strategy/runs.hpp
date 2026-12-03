@@ -482,6 +482,8 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     request.fill_header_ = resolved.fill_header_;
     request.fill_function_ = resolved.fill_function_;
     request.header_ = resolved.header_;
+    // Read on a broker's account only; a mock run polls its own market.
+    request.order_stream_ = broker && resolved.order_stream_;
     if (const auto* built_in = broker ? builtin::from_word(config.broker_) : nullptr) {
       // The driver compiles the broker named by its traits name (`tossinvest`, never the user's `toss`).
       request.broker_ = std::string(built_in->name_);

@@ -8,6 +8,7 @@
 
 #include "../core/runs.hpp"
 #include "../system/process.hpp"
+#include "./stream.hpp"
 
 #include <algotradelib/live>
 #include <algotradelib/mock>
@@ -370,6 +371,52 @@ struct Wiring {
 };
 
 /**
+ * @brief The library's source over a run's sessions, with its order stream where it has one.
+ *
+ * Named through a pack, so a driver without a stream names only the three-parameter source and builds against an
+ * algotradelib that has no stream parameter.
+ * @tparam Stream The run's stream: `NoOrderStream`, or a stream type.
+ * @tparam Args The source's session, journal and market-data types.
+ */
+template <typename Stream, typename... Args>
+struct SourceFor {
+  /** @brief The source with the stream. */
+  using type = atl::live::SessionSource<Args..., Stream>;
+};
+
+/**
+ * @brief The library's source without a stream.
+ * @tparam Args The source's session, journal and market-data types.
+ */
+template <typename... Args>
+struct SourceFor<NoOrderStream, Args...> {
+  /** @brief The source. */
+  using type = atl::live::SessionSource<Args...>;
+};
+
+/**
+ * @brief Builds the source, handing it the stream where the run has one.
+ * @tparam Source The source type (`SourceFor`).
+ * @tparam Stream The run's stream.
+ * @tparam Session The trading session.
+ * @tparam MarketData The market-data session.
+ * @param session The trading session.
+ * @param market_data The market-data session.
+ * @param stream The stream; null for `NoOrderStream`.
+ * @param universe The instruments.
+ * @return The source.
+ */
+template <typename Source, typename Stream, typename Session, typename MarketData>
+Source source_of(Session& session, MarketData& market_data, Stream* stream, std::vector<atl::InstrumentId> universe) {
+  if constexpr (std::is_same<Stream, NoOrderStream>::value) {
+    static_cast<void>(stream);
+    return Source(session, market_data, std::move(universe));
+  } else {
+    return Source(session, market_data, *stream, std::move(universe));
+  }
+}
+
+/**
  * @brief Whether a closing pass is complete but for the cancellations the boundary refused as another's.
  * @tparam Tag The broker's tag.
  * @param report The loop's report.
@@ -441,6 +488,7 @@ struct counts_pricing_refusals<
  * @tparam Ready A callable returning `bool`: whether to start the loop (false ends with `NOT_STARTED`, nothing sent).
  * @tparam Rests A callable returning `bool`: whether the broker's own list shows no working order.
  * @tparam Closed A callable, called when the session has been closed to placements.
+ * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @param session The session.
  * @param market_data The session reference data, quotes, bars and the calendar are read from: `session` itself, or one
  *   that cannot trade.
@@ -453,16 +501,18 @@ struct counts_pricing_refusals<
  * @param nothing_rests Whether no order the run must still see go rests, read once a round while nothing is owed.
  * @param on_closed Called once, right after the session is closed to placements.
  * @param err Where the recovery and the loop's report are printed for the operator.
+ * @param stream The broker's order stream, which the source starts at its first poll and the caller stops; null for a
+ *   run without one (`NoOrderStream`).
  * @return How it ended.
  */
 template <
   typename Strategy, typename Session, typename MarketData, typename Journal, typename Clock, typename Ready,
-  typename Rests, typename Closed
+  typename Rests, typename Closed, typename Stream = NoOrderStream
 >
 Traded trade_on_rails(
   Session& session, MarketData& market_data, Journal& journal, Strategy strategy, const Wiring& wiring,
   atl::runner::StopSource& stop, Clock clock, Ready&& on_ready, Rests&& nothing_rests, Closed&& on_closed,
-  std::ostream& err
+  std::ostream& err, Stream* stream = nullptr
 ) {
   Traded traded;
   // One clock for the loop and the journal: lines are stamped, and recovery's sweep asks the broker about, the market's
@@ -585,7 +635,8 @@ Traded trade_on_rails(
     bound.context().set_instrument(std::move(reference.answer_.value()));
   }
   // The journal resolves recovered instruments; the currencies let the guard read buying power.
-  atl::live::SessionSource<Session, Journal, MarketData> source(session, market_data, wiring.universe_);
+  using Source = typename SourceFor<Stream, Session, Journal, MarketData>::type;
+  Source source = source_of<Source>(session, market_data, stream, wiring.universe_);
   source.set_journal(journal);
   source.set_bar_query(wiring.interval_, wiring.bar_count_);
   source.set_calendar_country(wiring.country_);

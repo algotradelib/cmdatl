@@ -73,6 +73,24 @@ elseif(CMDATL_DRIVER_ADAPTER)
   endif()
   target_compile_definitions(driver PRIVATE CMDATL_DRIVER_USER=1 CMDATL_ADAPTER_NAME="${CMDATL_DRIVER_ADAPTER}")
 endif()
+# A run spec's build.order_stream, on a broker's account: a built-in's driver compiles the library's order stream,
+# which an algotradelib from before it lacks (named here, before anything is compiled); a broker folder's driver only
+# says it has none. Without it no driver names a stream, and every package that built it before still does.
+if(CMDATL_ORDER_STREAM AND (CMDATL_DRIVER_BROKER OR CMDATL_DRIVER_ADAPTER))
+  if(CMDATL_DRIVER_BROKER)
+    set(cmdatl_stream_found FALSE)
+    foreach(cmdatl_include IN LISTS cmdatl_package_includes)
+      if(EXISTS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp")
+        set(cmdatl_stream_found TRUE)
+      endif()
+    endforeach()
+    if(NOT cmdatl_stream_found)
+      message(FATAL_ERROR "the order stream needs a newer algotradelib than the one in ${CMDATL_ALGOTRADELIB_DIR}: "
+        "brew upgrade algotradelib, or remove build.order_stream from the run spec")
+    endif()
+  endif()
+  target_compile_definitions(driver PRIVATE CMDATL_ORDER_STREAM=1)
+endif()
 # As atlc compiles its exported strategies: no floating-point contraction on GCC.
 target_compile_options(driver PRIVATE $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>)
 target_link_options(driver PRIVATE

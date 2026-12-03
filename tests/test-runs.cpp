@@ -1168,7 +1168,8 @@ TEST_CASE(
         read_until(read_end, text, "\"event\":\"placed\"");
         if (full) {
           // While the run is held, the pipe is filled and never read again, as by a caller waiting on the process
-          // without reading its output; then SIGTERM. Every write after the stop must give up, not block.
+          // without reading its output; then SIGTERM. Every write after the stop must give up, not block. The test
+          // driver keeps an idle stream worker alive (`IdleStream`): the signal must still reach the run thread.
           const int flags = ::fcntl(write_end, F_GETFL);
           ::fcntl(write_end, F_SETFL, flags | O_NONBLOCK);
           const std::string filler(4096, ' ');

@@ -19,11 +19,53 @@ static_assert(
     cmdatl::brokers::facts_of<BuiltinClient>().account_,
   "the driver's broker.hpp names another broker than CMDATL_DRIVER_BROKER, or one cmdatl does not permit as an account"
 );
+
+#if defined(CMDATL_ORDER_STREAM)
+// The run spec asked for the broker's order stream (`build.order_stream`): the library's, its signals kept on the run
+// thread, where the library gives the broker one; none, said at the start, where it does not (Toss).
+#include <cmdatl/driver/stream.hpp>
+
+namespace {
+
+/**
+ * @brief The run's stream: `MaskedStream` over the library's, or `NoOrderStream` where the broker has none.
+ * @tparam Stream The library's stream type for the broker (`NoStream` for none).
+ */
+template <typename Stream, bool = algotradelib::is_order_stream<Stream>>
+struct BuiltinStreamOf {
+  /** @brief None. */
+  using type = cmdatl::driver::NoOrderStream;
+};
+
+/**
+ * @brief The run's stream where the library gives the broker one.
+ * @tparam Stream The library's stream type.
+ */
+template <typename Stream>
+struct BuiltinStreamOf<Stream, true> {
+  /** @brief The library's, masked. */
+  using type = cmdatl::driver::MaskedStream<Stream>;
+};
+
+} // namespace
+
+using BuiltinStream = BuiltinStreamOf<algotradelib::order_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
+inline constexpr bool ASKED_STREAM = true;
+#else
+using BuiltinStream = cmdatl::driver::NoOrderStream;
+inline constexpr bool ASKED_STREAM = false;
+#endif
 #elif defined(CMDATL_DRIVER_USER)
 // A broker folder's adapter, copied into the build by cmdatl run, before the folder's part of the run.
 #include "adapter/adapter.hpp"
 
 #include <cmdatl/driver/user_account.hpp>
+
+#if defined(CMDATL_ORDER_STREAM)
+inline constexpr bool ASKED_STREAM = true;
+#else
+inline constexpr bool ASKED_STREAM = false;
+#endif
 #endif
 
 #include <stdexcept>
@@ -166,7 +208,7 @@ int main(int argc, char** argv) {
 #if defined(CMDATL_DRIVER_BUILTIN)
   // A built-in broker's account: the bars come from the broker, so only the symbols and the strategy are read from the
   // arguments.
-  return cmdatl::driver::builtin_account_main<Program, BuiltinClient>(
+  return cmdatl::driver::builtin_account_main<Program, BuiltinClient, BuiltinStream, ASKED_STREAM>(
     argc, argv,
     [](const std::vector<std::string>& args) {
       return replay::symbols_of<Program>(settings_of(args));
@@ -175,7 +217,7 @@ int main(int argc, char** argv) {
   );
 #elif defined(CMDATL_DRIVER_USER)
   // A broker folder's account: as a built-in broker's account, through the folder's adapter.
-  return cmdatl::driver::user_account_main<Program>(
+  return cmdatl::driver::user_account_main<Program, ASKED_STREAM>(
     argc, argv,
     [](const std::vector<std::string>& args) {
       return replay::symbols_of<Program>(settings_of(args));

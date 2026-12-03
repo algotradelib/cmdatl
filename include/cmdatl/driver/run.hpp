@@ -29,6 +29,7 @@
 #include "./clock.hpp"
 #include "./events.hpp"
 #include "./live.hpp"
+#include "./stream.hpp"
 
 #include <algotradelib/backtest>
 #include <algotradelib/broker>
@@ -679,6 +680,12 @@ int run_main(int argc, char** argv, Load load, Make make) {
       guard.release_held();
       return true;
     };
+#if defined(CMDATL_RUN_TEST_HOOKS)
+    // Test-only: a thread that must not take the stop signals, as a broker's order stream has, alive while the run
+    // trades and writes its reply; a stop signal sent to the process must still reach this thread.
+    MaskedStream<IdleStream> idle;
+    idle.start();
+#endif
     Traded traded;
     // The recovery, loop and finalization lines, written to stderr after trading through the stop-aware writer: a
     // caller whose stderr shares an unread pipe with stdout cannot hold a stopped run there either.

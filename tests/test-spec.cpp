@@ -240,7 +240,7 @@ TEST_CASE("values are checked key by key, each error at its file and line") {
     {"[data]\nfile = \"bars.csv\"", "`data.file` moved to `bars.file`: [data] is now [bars]"},
     {"[data]\nopen_point = true", "`data.open_point` moved to `bars.open_point`"},
     {"[data.columns]\nopen = \"Open\"", "`data.columns.open` moved to `bars.columns.open`"},
-    {"[build]\ncache = \"x\"", "unknown setting `build.cache` ([build] takes duckdb and indicators)"},
+    {"[build]\ncache = \"x\"", "unknown setting `build.cache` ([build] takes duckdb, indicators and order_stream)"},
     {"[orders]\nprice = \"last\"", "unknown setting `orders.price` ([orders] takes type and offset)"},
     {"[build]\nindicators = \"pairwise\"", "`build.indicators` is one of \"incremental\", \"naive\", \"exact\""},
     {"[build]\nalgotradelib = \"/opt/atl\"", "cmdatl builds against the algotradelib it was built with"},
@@ -932,10 +932,18 @@ TEST_CASE("a market-price rule is a build setting, never a driver argument") {
 TEST_CASE("a market-price rule comes from the spec file, not the command line") {
   const auto file = spec(WIDE_SPEC);
   std::vector<std::string> errors;
-  const auto line = cli({"replay.fill_header=r.hpp", "replay.fill_function=f"}, errors);
+  const auto line = cli({"replay.fill_header=r.hpp", "replay.fill_function=f", "build.order_stream=true"}, errors);
   const auto r = resolve({file.entries_, line}, single());
-  REQUIRE(r.errors_.size() == 2);
+  REQUIRE(r.errors_.size() == 3);
   CHECK(has(r.errors_.front(), "not on the command line"));
+  CHECK(has(r.errors_.back(), "`build.order_stream`"));
+  // The order stream from the file: compiled in, never a driver argument; off by default.
+  const auto plain = resolve({file.entries_}, single());
+  const auto streamed = resolve({spec(WIDE_SPEC + "[build]\norder_stream = true\n").entries_}, single());
+  REQUIRE(streamed.errors_.empty());
+  CHECK(streamed.resolved_.order_stream_);
+  CHECK(!plain.resolved_.order_stream_);
+  CHECK(streamed.resolved_.args_ == plain.resolved_.args_);
 }
 
 TEST_CASE("the program's header: read against the spec, a regular file the include can name, never a driver argument") {

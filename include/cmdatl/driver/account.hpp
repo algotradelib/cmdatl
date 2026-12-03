@@ -36,6 +36,7 @@
 #include "./events.hpp"
 #include "./live.hpp"
 #include "./order_ends.hpp"
+#include "./stream.hpp"
 
 #include <algotradelib/broker>
 #include <algotradelib/network>
@@ -58,6 +59,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -236,6 +238,10 @@ struct AccountRun {
   bool opaque_errors_{false};
   /** @brief How a budgeted run takes up the account's run: `new`, `wait` or `resume` (`run.opening`). */
   std::string opening_{"new"};
+  /** @brief The order stream the run spec asked for: empty when not asked, `starting` or `none` (`build.order_stream`). */
+  std::string order_stream_;
+  /** @brief With `starting`, the broker's exclusive use of its stream (or empty); with `none`, why there is none. */
+  std::string order_stream_text_;
 };
 
 /** @brief What a reply says of an exception whose text is not shown. */
@@ -434,18 +440,21 @@ inline json::object account_heartbeat(
  * @tparam Inner The trading session.
  * @tparam Market The market-data session (the trading session itself, or one that cannot trade).
  * @tparam MakeClock A callable taking the per-slice callback and returning the clock (`WallClock`).
+ * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @param run The run's fixed inputs.
  * @param config The operator's file.
  * @param strategy The program, built.
  * @param inner The trading session.
  * @param market The market-data session.
  * @param make_clock Builds the clock.
+ * @param stream The order stream, which the loop starts at its first poll and the caller stops after the reply; null
+ *   without one.
  * @return The exit.
  */
-template <typename Program, typename Inner, typename Market, typename MakeClock>
+template <typename Program, typename Inner, typename Market, typename MakeClock, typename Stream = NoOrderStream>
 int run_account(
   const AccountRun& run, const OperatorConfig& config, Program strategy, Inner& inner, Market& market,
-  MakeClock make_clock
+  MakeClock make_clock, Stream* stream = nullptr
 ) {
   const auto& base = run.base_;
   // One clock for everything: the journal's lines, today's allowance, the boundary and the heartbeat.
@@ -726,12 +735,25 @@ int run_account(
     std::optional<std::chrono::steady_clock::time_point> heartbeat;
     // A budgeted run's figures, readable while the runner exists (filled by trade_on_rails after recovery).
     RunView run_view;
+    // What the run says of its order stream: read from the stream's inbox, never its text.
+    StreamReport stream_report(run.order_stream_);
+    const auto sample_stream = [&]() {
+      if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
+        stream_report.sample(stream->inbox(), now(), [&guard](json::object line) {
+          guard.emit(std::move(line));
+        });
+      }
+    };
     on_slice = [&]() {
+      sample_stream();
       const auto wall = clock.monotonic_now();
       if (trading && (!heartbeat || wall - *heartbeat >= ACCOUNT_HEARTBEAT)) {
         heartbeat = wall;
         auto beat = account_heartbeat(now(), reads, guarded.phase_now());
         run_fields(run_view, run.symbols_, run.ids_, beat);
+        if (!stream_report.state().empty()) {
+          beat["order_stream"] = stream_report.state();
+        }
         guard.emit(std::move(beat));
       }
       ends.drain([&guard](json::object event) {
@@ -813,6 +835,7 @@ int run_account(
       }
       start["symbols"] = listed;
       run_fields(run_view, run.symbols_, run.ids_, start);
+      stream_start_fields(run.order_stream_, run.order_stream_text_, start);
       if (!events.write(start)) {
         return false;
       }
@@ -853,7 +876,7 @@ int run_account(
     try {
       traded = trade_on_rails(
         session, market_session, ends, std::move(strategy), wiring, stop, clock, on_ready, none_of_its_own_rests, [] {},
-        diagnostics
+        diagnostics, stream
       );
     } catch (const std::exception& error) {
       thrown = run.opaque_errors_ ? OPAQUE_EXCEPTION : error.what();
@@ -1003,6 +1026,8 @@ int run_account(
       body["error"] = json::object{{"code", code}, {"message", message}, {"next", ACCOUNT_UNKNOWN_NEXT}};
     }
     body["result"] = exit == Exit::OK ? "ended" : "unknown";
+    // A give-up after the last slice is still said.
+    sample_stream();
     (void)events.write(
       json::object{
         {"event", "end"}, {"at", at_text(now())}, {"exit", static_cast<int>(exit)}, {"result", body["result"]},

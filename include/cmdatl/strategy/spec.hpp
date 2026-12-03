@@ -180,6 +180,7 @@ inline const std::vector<Key>& keys() {
     {"orders.offset", Kind::FRACTION, {}, {}},
     {"build.duckdb", Kind::PATH, {}, {}},
     {"build.indicators", Kind::CHOICE, {}, {"incremental", "naive", "exact"}},
+    {"build.order_stream", Kind::BOOL, {}, {}},
     {"evaluate.method", Kind::CHOICE, {}, {"grid", "windows", "walk-forward", "bootstrap"}, 0, false},
     {"evaluate.jobs", Kind::COUNT, {}, {}},
     {"evaluate.objective", Kind::TEXT, {}, {}},
@@ -1060,7 +1061,7 @@ inline std::optional<Error> check(Entry& e) {
     } else if (table == "data") {
       hint = " ([data.NAME] takes file, layout, column, symbol_column, time, time_format and timezone)";
     } else if (table == "build") {
-      hint = " ([build] takes duckdb and indicators)";
+      hint = " ([build] takes duckdb, indicators and order_stream)";
     } else if (table == "orders") {
       hint = " ([orders] takes type and offset)";
     } else {
@@ -1384,6 +1385,8 @@ struct Resolved {
   std::vector<Entry> fetch_options_;
   /** @brief `build.duckdb`, absolute, or empty. */
   std::string duckdb_;
+  /** @brief `build.order_stream`: a run on a broker's account compiles the broker's order stream. */
+  bool order_stream_{false};
   /** @brief `market` or `limit`. */
   std::string order_type_{"market"};
   /** @brief The limit's offset as written, or empty when no setting gives one. */
@@ -1916,6 +1919,16 @@ inline std::vector<Error> resolve(
       );
     }
   }
+  // The order stream can take another program's stream on the same login: the spec file's, never the quickest knob.
+  if (const auto* e = get("build.order_stream"); e != nullptr && e->origin_.file_.empty()) {
+    errors.push_back(
+      Error::at(
+        e->origin_,
+        "`build.order_stream` can take the order stream another program holds on the same login: give it in the spec "
+        "file, not on the command line"
+      )
+    );
+  }
   // The program's own C++ (its `extern` functions and indicators): one header, included before the generated strategy.
   if (const auto* e = get("header")) {
     std::error_code ec;
@@ -2348,6 +2361,7 @@ inline std::vector<Error> resolve(
     out.duckdb_ = e->value_.text();
   }
   out.indicators_ = text("build.indicators").value_or("incremental");
+  out.order_stream_ = text("build.order_stream").value_or("false") == "true";
   out.fill_header_ = text("replay.fill_header").value_or("");
   out.fill_function_ = text("replay.fill_function").value_or("");
   out.header_ = text("header").value_or("");

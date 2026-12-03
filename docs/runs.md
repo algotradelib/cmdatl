@@ -20,7 +20,7 @@ cmdatl run dip.toml params.lookback=30 > run.jsonl # the same, into a file
   Daily bars from date-only rows end at 09:00 KST, in `open`; bars stamped at the 15:30 close fall in `post_close`, so a run of those trades only when the operator permits `post_close`.
 - The run starts at the first bar and steps through the data 15 market minutes at a time, as fast as the machine allows; at the end it withdraws whatever rests and confirms it before it reports.
   A run's fills are those of `cmdatl strategy backtest` on the same spec when the program decides from bars alone, the bars end on that step (date-only rows do), and none of the operator's limits, the cash or the order budget refuses an order the backtest makes, since the backtest applies none of them.
-- The output is JSON lines whatever the output format: events (each with `event`: `start`, `placed`, `filled`, `canceled`, `expired`, `refused`, `stop`, `clock`, `end`; a run on a broker's account writes `ended` and `heartbeat` in place of `canceled`, `expired` and `clock`), then the reply as the last line, and the command exits with the run's exit.
+- The output is JSON lines whatever the output format: events (each with `event`: `start`, `placed`, `filled`, `canceled`, `expired`, `refused`, `stop`, `clock`, `end`; a run on a broker's account writes `ended` and `heartbeat` in place of `canceled`, `expired` and `clock`, and [`order_stream`](#the-order-stream) when it asks for its broker's order stream), then the reply as the last line, and the command exits with the run's exit.
   The reply's `refused` counts orders refused by the operator's limits or the market (`boundary`), by the library's guard (`guard`) and targets atlc could not price (`pricing`); a run with any that otherwise ended clean is `outcome: refused_orders`.
   A run keeps the sellable check on (it refuses `[replay] shorts`): a sale larger than what may be sold, as a target below zero asks for, is refused whole when it reaches the library's guard, and counted under `guard`, with no `refused` event.
   That check flattens nothing by itself: a target between -1 and 0 truncates to 0 and only asks for a flat position, with a sell that can expire unfilled; a negative target can stop at pricing or at the planning of its order, before the guard; a sell resting from an earlier target can still fill; a broker folder's lot can round the sale down to the holding; and a pair program's other leg is placed, refused or left unfilled on its own, so a run can hold one leg alone, or both long after the spread turns.
@@ -283,6 +283,27 @@ cmdatl auth login --broker toss # the client id and the client secret; asks Toss
   Toss's US day market (about 09:00-17:00 KST, shifting with US daylight saving; Toss's trading-hours FAQ has the times) overlaps KRX's hours; an app order on a run's symbol counts against the run's cap and target, so place none there while a run is up.
 - A domestic order needs the account's 투자자지시 거래소 set to 통합 (SOR) in the app, which the operator confirms before the first order; otherwise Toss refuses it (`422`), and like every Toss refusal but a rate limit that is an unknown outcome: exit 4, the row owed and the symbol held until the operator's `order release`.
 - Bars and quotes are KRX and NXT combined; a day order routed through SOR can rest on NXT and fill until 20:00.
+
+### The order stream
+
+`order_stream = true` in the run spec's `[build]` makes a run on a broker's account listen to the broker's order notices: a notice makes the run read the order list and holdings within a second or two instead of at the next ten-second read.
+
+```toml
+[build]
+order_stream = true # in the spec file only; read by a run on a broker's account
+```
+
+- A notice only says to read now: the broker's REST reads stay the truth, and a run whose stream stops polls as before.
+- The stream is compiled into the run's driver, which needs an algotradelib with order streams: an older one refuses the build (`brew upgrade algotradelib`).
+  The key is refused on the command line, and every other command and a mock run ignore it.
+- KIS, Kiwoom and Alpaca have a stream; a run on Toss or on a [broker folder](brokers.md)'s account starts and polls, and its `start` event says `order_stream: "none"` with `order_stream_reason`.
+- A run that streams says `order_stream: "starting"` in its `start` event (the stream starts at the first read after it), and `order_stream_warning` names what another program on the same login can do to it: KIS keeps one notice connection per app key, Kiwoom one session per token, Toss drops the oldest of three connections; Alpaca states no limit for it (`null`).
+  A run cannot see another program on the login: give the stream to one program at a time.
+- Two events follow: `{"event":"order_stream","state":"subscribed"}` when the run first sees the subscription confirmed, and `{"event":"order_stream","state":"gave_up","reason":...,"message":...}` once, when the stream stops for the rest of the run.
+  `reason` is one of `no_hts_id`, `hts_id_refused`, `key_in_use`, `approval_failed`, `refused`, `reconnect_limit`, `unpaced` and `failed` (anything else); the broker's or the library's own text is never shown.
+- The `heartbeat` gains `order_stream`: `connecting`, `subscribed`, `gave_up` or `none`.
+- KIS's stream needs the login's HTS ID ([Broker logins](logins.md)); without one the run says `gave_up` with `no_hts_id` and polls.
+- The stream closes after the reply: the account's lock is already released, and the process can take up to 2 seconds more to exit, longer while a name lookup is blocked.
 
 ### A run budget
 
