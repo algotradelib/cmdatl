@@ -10,7 +10,10 @@ cmdatl auth status # the stored logins, masked
 cmdatl auth logout --broker kis --env demo
 ```
 
-- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom and Alpaca, whose paper trading is its demo; Toss is real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number and product code; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key).
+- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom and Alpaca, whose paper trading is its demo; Toss is real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key).
+- KIS's HTS ID is read without echo, and Enter leaves it out: only a run with the [order stream](runs.md#the-order-stream) uses it, and on demo it is the demo login's.
+  `auth status` shows it masked under `hts_id` (`null` without one), and algotradelib reads it from `KIS_HTS_ID` too.
+  Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
 - `--with-secret` reads the broker's JSON credential document from standard input instead, as algotradelib's `from_json` reads a file; without a terminal nothing is asked, and a missing flag is exit 2.
 - One login per broker and environment, in the macOS keychain; on other systems this version has no store, and `auth login` refuses.
   A login replaces a stored one only when you answer yes, or with `--force`.

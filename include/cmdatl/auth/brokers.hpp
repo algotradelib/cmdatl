@@ -22,8 +22,10 @@ struct BrokerField {
   bool secret_{false};
   /** @brief The value Enter gives, for an optional field; none for a required one. */
   std::optional<std::string> default_;
-  /** @brief Whether `auth status` shows it masked (an account number). */
-  bool shown_masked_{false};
+  /** @brief The key `auth status` shows it masked under (`account`, `hts_id`), or empty: not shown. */
+  std::string masked_as_;
+  /** @brief Whether Enter leaves it out of the login (KIS's HTS ID): no default is written. */
+  bool optional_{false};
 };
 
 /** @brief A broker cmdatl can store a login for. */
@@ -70,7 +72,7 @@ inline const std::vector<Broker>& brokers() {
         broker.fields_.push_back(
           {std::string(field.json_), std::string(field.prompt_), field.secret_,
             field.default_.empty() ? std::nullopt : std::optional<std::string>(std::string(field.default_)),
-            field.shown_masked_}
+            std::string(field.masked_as_), field.optional_}
         );
       }
       for (std::size_t i = 0; i < facts.env_var_count_; ++i) {
@@ -153,6 +155,9 @@ inline std::optional<std::string> canonical_document(
   json::object out;
   for (const auto& field : broker.fields_) {
     const auto* value = document.if_contains(field.json_);
+    if (value == nullptr && field.optional_) {
+      continue;
+    }
     if (value == nullptr) {
       if (!field.default_) {
         return "the field " + field.json_ + " is missing";

@@ -18,15 +18,16 @@ namespace builtin {
 
 /**
  * @brief One field of a login, as `auth login` asks for it: its name in the library's JSON document, the prompt, whether
- *   it is a secret (read with echo off), the value Enter gives (empty for a required field), and whether `auth status`
- *   shows it masked (an account number).
+ *   it is a secret (read with echo off), the value Enter gives (empty for a required field), the key `auth status` shows
+ *   it masked under (`account`, `hts_id`; empty: not shown), and whether Enter leaves it out of the login.
  */
 struct LoginField {
   std::string_view json_;
   std::string_view prompt_;
   bool secret_{false};
   std::string_view default_;
-  bool shown_masked_{false};
+  std::string_view masked_as_;
+  bool optional_{false};
 };
 
 /**
@@ -45,6 +46,8 @@ struct LoginField {
  * names (`KRX`, or empty); `demo_bars_`: a backtest's fetch reads the demo login, not the real one.
  * `order_route_`: the venue cmdatl names on an order it places, for a broker that requires one (`KRX`), or empty where
  * the broker routes an unnamed order itself or takes no venue.
+ * `stream_exclusive_`: what a run's start line warns of the broker's order stream, which another program on the same
+ * login can take or lose (the broker's stated limit), or empty where the broker states none for it.
  */
 struct Facts {
   std::string_view name_;
@@ -56,9 +59,9 @@ struct Facts {
   bool real_market_data_on_demo_{false};
   bool account_and_product_{false};
   std::string_view token_minute_code_;
-  std::array<LoginField, 4> fields_;
+  std::array<LoginField, 5> fields_;
   std::size_t field_count_{0};
-  std::array<std::string_view, 5> env_vars_;
+  std::array<std::string_view, 6> env_vars_;
   std::size_t env_var_count_{0};
   std::string_view store_source_;
   std::string_view count_fetch_refused_;
@@ -66,6 +69,7 @@ struct Facts {
   std::string_view feed_;
   bool demo_bars_{false};
   std::string_view order_route_;
+  std::string_view stream_exclusive_;
 };
 
 /**
@@ -89,20 +93,28 @@ inline constexpr std::array<Market, 2> MARKETS{{
 inline constexpr std::array<Facts, 4> FACTS{{
   {"kis", "kis", "Korea Investment & Securities (KIS)", "KIS", "algotradelib::kis::KisBlockingClient", true, true, true,
     "EGW00133",
-    {{{"app_key", "App key: ", false, "", false}, {"app_secret", "App secret: ", true, "", false},
-      {"account_number", "Account number (8 digits): ", false, "", true},
-      {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", false}}},
-    4, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_DEMO", "KIS_CANO", "KIS_ACNT_PRDT_CD"}}, 5, "kis-krx", "1m", "kr", "KRX",
-    false, ""},
+    {{{"app_key", "App key: ", false, "", "", false}, {"app_secret", "App secret: ", true, "", "", false},
+      {"account_number", "Account number (8 digits): ", false, "", "account", false},
+      {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", "", false},
+      {"hts_id", "HTS ID, for the order stream (Enter to leave it out): ", true, "", "hts_id", true}}},
+    5, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_DEMO", "KIS_CANO", "KIS_ACNT_PRDT_CD", "KIS_HTS_ID"}}, 6, "kis-krx",
+    "1m", "kr", "KRX", false, "",
+    "KIS keeps one order-notice connection per app key: another program streaming on the same key is refused, or "
+    "refuses this run's stream"},
   {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
-    "", {{{"appkey", "App key: ", false, "", false}, {"secretkey", "Secret key: ", true, "", false}}}, 2,
-    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false, "KRX"},
+    "", {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
+    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false, "KRX",
+    "Kiwoom keeps one stream session per token: another program streaming on the same keys can displace this run's "
+    "stream, or be displaced"},
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false, false,
-    "", {{{"client_id", "Client id: ", false, "", false}, {"client_secret", "Client secret: ", true, "", false}}}, 2,
-    {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false, ""},
+    "",
+    {{{"client_id", "Client id: ", false, "", "", false}, {"client_secret", "Client secret: ", true, "", "", false}}},
+    2, {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false, "",
+    "Toss keeps three stream connections per key and drops the oldest: other programs streaming on the same key can "
+    "drop this run's stream"},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, false, "",
-    {{{"key_id", "API key ID: ", false, "", false}, {"secret_key", "Secret key: ", true, "", false}}}, 2,
-    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true, ""},
+    {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
+    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true, "", ""},
 }};
 
 /**

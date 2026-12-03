@@ -156,7 +156,8 @@ inline std::vector<Command> command_list() {
     .example("cmdatl auth login --broker eodhd --adapter adapters/eodhd")
     .describe(
       "Asks on a terminal for what is not given: the broker, demo or real (for a broker with a demo), and the\n"
-      "broker's fields (KIS: app key, app secret, account number, product code; Kiwoom: app key, secret key;\n"
+      "broker's fields (KIS: app key, app secret, account number, product code, and an HTS ID for the order\n"
+      "stream, which Enter leaves out; Kiwoom: app key, secret key;\n"
       "Toss: client id, client secret; Alpaca: API key ID, secret key), secrets without echo. --with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
@@ -180,6 +181,7 @@ inline std::vector<Command> command_list() {
     .returns("environment", "demo or real")
     .returns("key", "the key, masked")
     .returns("account", "the account number, masked, for a broker whose login has one")
+    .returns("hts_id", "KIS's HTS ID, masked, or null when the login has none")
     .returns("adapter", "a broker folder's login: the folder it is bound to, canonical (no field of the login is shown)")
     .returns("store", "keychain")
     .returns("checked", "false: the broker has not seen the login")
@@ -209,7 +211,8 @@ inline std::vector<Command> command_list() {
     .returns("store", "keychain, or null where cmdatl has no credential store")
     .returns(
       "logins",
-      "one per stored login: broker, environment, key (masked), account (masked, where the login has one), store, checked, and "
+      "one per stored login: broker, environment, key (masked), account (masked, where the login has one), hts_id "
+      "(KIS: masked, or null), store, checked, and "
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"
     )

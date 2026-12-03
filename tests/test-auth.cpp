@@ -191,6 +191,7 @@ private:
 
 const std::string KEY = "KEY-0123456789";
 const std::string SECRET = "SECRET-9876543210";
+const std::string HTS_ID = "HTSID-24680";
 
 /** @brief Every reply and prompt text a test saw, for the secret sweep. */
 std::vector<std::string>& seen() {
@@ -438,20 +439,28 @@ TEST_CASE("auth status shows the stored logins masked, and which variables are s
     login_with(store, "toss", "", R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"("})").exit_ ==
     Exit::OK
   );
+  REQUIRE(
+    login_with(store, "kis", "real", kis_document(R"(,"demo":false,"hts_id":")" + HTS_ID + R"(")")).exit_ == Exit::OK
+  );
   store.items_["junk"] = "x";
   auto reply = auth::status({}, &store);
   seen().push_back(json::serialize(reply.body_));
   REQUIRE(reply.exit_ == Exit::OK);
   CHECK(reply.body_.at("store").as_string() == "memory");
   const auto& logins = reply.body_.at("logins").as_array();
-  REQUIRE(logins.size() == 2);
+  REQUIRE(logins.size() == 3);
   CHECK(logins[0].at("broker").as_string() == "kis");
   CHECK(logins[0].at("key").as_string() == "KE****");
   CHECK(logins[0].at("account").as_string() == "12****");
+  CHECK(logins[0].at("hts_id").is_null());
   CHECK(logins[0].at("checked").as_bool() == false);
-  CHECK(logins[1].at("broker").as_string() == "toss");
+  // The HTS ID under its own key, masked; the account beside it is still the account's.
   CHECK(logins[1].at("environment").as_string() == "real");
-  CHECK(logins[1].at("account").as_string() == "PA****");
+  CHECK(logins[1].at("hts_id").as_string() == "HT****");
+  CHECK(logins[1].at("account").as_string() == "12****");
+  CHECK(logins[2].at("broker").as_string() == "toss");
+  CHECK(logins[2].at("environment").as_string() == "real");
+  CHECK(logins[2].at("account").as_string() == "PA****");
   CHECK(reply.body_.at("environment_variables").as_object().contains("kiwoom"));
 
   const auth::LoginFilter only_toss{std::string("toss"), std::nullopt};
@@ -954,7 +963,7 @@ bool asks_exactly(const std::string& transcript, const std::vector<std::string>&
   const std::vector<std::string> every{
     "Which broker?", "Which environment?", "Type real to go on: ", "Replace it? [y/N] ",
     "App key: ", "App secret: ", "Account number (8 digits): ", "Account product code (2 digits, Enter for 01): ",
-    "Secret key: ", "Client id: ", "Client secret: "
+    "Secret key: ", "Client id: ", "Client secret: ", "HTS ID, for the order stream (Enter to leave it out): "
   };
   std::vector<std::pair<std::size_t, std::string>> found;
   for (const auto& prompt : every) {
@@ -975,7 +984,7 @@ bool asks_exactly(const std::string& transcript, const std::vector<std::string>&
 
 TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
   const Watchdog watchdog("terminal login", 60);
-  SECTION("KIS: the environment, the keys and the account, the product code defaulting on Enter") {
+  SECTION("KIS: the environment, the keys and the account, the product code defaulting on Enter, no HTS ID") {
     const ScratchDir dir;
     TerminalLogin child(dir.path(), {});
     REQUIRE(child.wait_for("Choose 1-4: "));
@@ -990,11 +999,13 @@ TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
     child.type("12345678");
     REQUIRE(child.wait_for("Enter for 01): "));
     child.type("");
+    REQUIRE(child.wait_for("(Enter to leave it out): "));
+    child.type("");
     CHECK(child.finish() == 0);
     CHECK(asks_exactly(
       child.transcript(),
-      {"Which broker?", "Which environment?",
-        "App key: ", "App secret: ", "Account number (8 digits): ", "Account product code (2 digits, Enter for 01): "}
+      {"Which broker?", "Which environment?", "App key: ", "App secret: ", "Account number (8 digits): ",
+        "Account product code (2 digits, Enter for 01): ", "HTS ID, for the order stream (Enter to leave it out): "}
     ));
     // The secret was typed with echo off: the terminal never showed it.
     CHECK(child.transcript().find(SECRET) == std::string::npos);
@@ -1003,6 +1014,29 @@ TEST_CASE("auth login on a terminal asks only what the chosen broker needs") {
     CHECK(
       slurp(dir.path() / "kis_demo") ==
       R"({"app_key":")" + KEY + R"(","app_secret":")" + SECRET + R"(","account_number":"12345678","demo":true})"
+    );
+  }
+  SECTION("KIS: an HTS ID given is read without echo and kept") {
+    const ScratchDir dir;
+    auth::LoginRequest request;
+    request.broker_ = "kis";
+    request.env_ = "demo";
+    TerminalLogin child(dir.path(), request);
+    for (
+      const auto& [prompt, answer] : std::vector<std::pair<std::string, std::string>>{
+        {"App key: ", KEY}, {"App secret: ", SECRET}, {"(8 digits): ", "12345678"}, {"Enter for 01): ", ""},
+        {"(Enter to leave it out): ", HTS_ID}
+      }
+    ) {
+      REQUIRE(child.wait_for(prompt));
+      child.type(answer);
+    }
+    CHECK(child.finish() == 0);
+    CHECK(child.transcript().find(HTS_ID) == std::string::npos);
+    CHECK(
+      slurp(dir.path() / "kis_demo") ==
+      R"({"app_key":")" + KEY + R"(","app_secret":")" + SECRET + R"(","account_number":"12345678","hts_id":")" +
+        HTS_ID + R"(","demo":true})"
     );
   }
   SECTION("Kiwoom: the environment and the keys; the account is asked of Kiwoom") {
@@ -1193,11 +1227,13 @@ TEST_CASE("no auth reply or prompt repeats a key or a secret") {
   login_with(store, "kis", "demo", kis_document());
   login_with(store, "kis", "demo", "garbage " + SECRET);
   login_with(store, "toss", "", R"({")" + SECRET + R"(":1})");
+  login_with(store, "kis", "real", kis_document(R"(,"demo":false,"hts_id":")" + HTS_ID + R"(")"));
   seen().push_back(json::serialize(auth::status({}, &store).body_));
   REQUIRE_FALSE(seen().empty());
   for (const auto& text : seen()) {
     INFO(text);
     CHECK(text.find(SECRET) == std::string::npos);
     CHECK(text.find(KEY) == std::string::npos);
+    CHECK(text.find(HTS_ID) == std::string::npos);
   }
 }

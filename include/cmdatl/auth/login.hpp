@@ -200,7 +200,8 @@ inline std::optional<Reply> folder_login(
 
 /**
  * @brief The reply's row for a stored login of a built-in broker: broker, environment, the key masked, the account
- *   masked where the broker has one, the store, and `checked: false` (the broker has not seen it).
+ *   masked where the broker has one, KIS's HTS ID masked (null when the login has none), the store, and
+ *   `checked: false` (the broker has not seen it).
  * @param broker The broker.
  * @param demo Whether it is the demo environment.
  * @param document The canonical document.
@@ -216,11 +217,11 @@ inline json::object login_row(const Broker& broker, bool demo, const json::objec
     row["key"] = masked(std::string(value->get_string()));
   }
   for (const auto& field : broker.fields_) {
-    if (!field.shown_masked_) {
+    if (field.masked_as_.empty()) {
       continue;
     }
     const auto* value = document.if_contains(field.json_);
-    row["account"] = value != nullptr && value->is_string() ?
+    row[field.masked_as_] = value != nullptr && value->is_string() ?
       json::value(masked(std::string(value->get_string()))) :
       json::value(nullptr);
   }
@@ -529,7 +530,7 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
         return no_answer(answer.status_);
       }
       if (answer.text_.empty()) {
-        if (field.default_) {
+        if (field.default_ || field.optional_) {
           continue;
         }
         return bad_document("the field " + field.json_ + " is empty");
