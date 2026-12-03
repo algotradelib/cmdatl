@@ -200,8 +200,8 @@ inline std::optional<Reply> folder_login(
 
 /**
  * @brief The reply's row for a stored login of a built-in broker: broker, environment, the key masked, the account
- *   masked where the broker has one, KIS's HTS ID masked (null when the login has none), the store, and
- *   `checked: false` (the broker has not seen it).
+ *   masked where the broker has one, KIS's HTS ID masked or null, the store, and `checked: false` (the broker has not
+ *   seen it).
  * @param broker The broker.
  * @param demo Whether it is the demo environment.
  * @param document The canonical document.

@@ -466,7 +466,7 @@ struct Request {
   std::string broker_{};
   /** @brief A broker folder's files, read once, compiled into the driver as `adapter/`; none for no folder. */
   std::optional<auth::AdapterSnapshot> adapter_{};
-  /** @brief A run on a broker's account asked for the broker's order stream (`build.order_stream`). */
+  /** @brief `build.order_stream`. */
   bool order_stream_{false};
 };
 
@@ -486,22 +486,12 @@ inline std::string adapter_digest(const auth::AdapterSnapshot& snapshot) {
   return digest;
 }
 
-/**
- * @brief Whether a run's driver is built with the order stream: asked, and on a broker's account (a built-in's or a
- *   folder's); every other driver is built as without the key.
- * @param request The build.
- * @return Whether it is.
- */
+/** @brief Whether the driver is built with the order stream: asked, a run, on a broker's account. */
 inline bool streams_orders(const Request& request) {
   return request.order_stream_ && request.kind_ == DriverKind::RUN && (!request.broker_.empty() || request.adapter_);
 }
 
-/**
- * @brief The shape's inputs that come from the request alone, in the key's order: the backtest, the built-in broker,
- *   the broker folder (its fingerprint) and the order stream.
- * @param request The build.
- * @return The key's fields.
- */
+/** @brief The key's fields that come from the request alone, in the key's order. */
 inline std::vector<std::string> shape_extras(const Request& request) {
   std::vector<std::string> extra;
   if (request.kind_ == DriverKind::BACKTEST) {
@@ -518,8 +508,7 @@ inline std::vector<std::string> shape_extras(const Request& request) {
       "adapter=" + request.adapter_->name_ + ";" + request.adapter_->folder_ + ";" + adapter_digest(*request.adapter_)
     );
   }
-  // A streaming driver compiles another source than a polling one: its own shape, and without the key the key is as
-  // before.
+  // Its own shape; without the key the key is unchanged.
   if (streams_orders(request)) {
     extra.push_back("order_stream");
   }

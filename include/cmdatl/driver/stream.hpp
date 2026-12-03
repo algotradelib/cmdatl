@@ -1,15 +1,7 @@
 #pragma once
 
-// A run's order stream, as cmdatl wraps and reports it: `NoOrderStream` for a run without one, `MaskedStream`, which
-// keeps the stop signals on the run thread, and what the events say of it.
-//
-// Nothing here names the library's stream API: a driver built without `build.order_stream` includes this file too and
-// builds against an algotradelib that has none. Only `driver/main.cpp` picks the library's stream type, under
-// `CMDATL_ORDER_STREAM`.
-//
-// The library's inbox keeps the text a stream gave up with, which can be an exception's (`what()`). It is never
-// printed: `stream_reason` maps the library's fixed reasons, by exact text, to cmdatl's codes, and anything else to
-// `failed`.
+// A run's order stream as cmdatl wraps and reports it. Names no library stream API, so a driver without
+// `build.order_stream` builds against an algotradelib that has none; the inbox's text is never printed.
 
 #include "../system/process.hpp"
 #include "./events.hpp"
@@ -37,21 +29,18 @@ namespace driver {
 
 namespace json = boost::json;
 
-/** @brief A run's stream when it has none: `trade_on_rails` then builds the library's source without one. */
+/** @brief A run without a stream. */
 struct NoOrderStream {};
 
-/** @brief Why an opted-in run on a built-in broker has no stream: the library gives that broker none. */
+/** @brief Why an opted-in built-in broker's run has no stream. */
 inline constexpr const char* NO_BROKER_STREAM = "this broker has no order stream in this algotradelib";
-/** @brief Why an opted-in run on a broker folder's account has no stream. */
+/** @brief Why an opted-in broker folder's run has no stream. */
 inline constexpr const char* NO_FOLDER_STREAM = "a broker folder has none";
 
-/**
- * @brief Blocks SIGINT, SIGTERM and SIGHUP on the calling thread for its life, and restores the thread's mask on every
- *   path; a signal that arrives meanwhile stays pending and reaches the thread at the restore.
- */
+/** @brief Blocks SIGINT, SIGTERM and SIGHUP on this thread for its life; restores the mask on every path. */
 class StopSignalsBlocked {
 public:
-  /** @brief Blocks them. */
+  /** @brief Blocks. */
   StopSignalsBlocked() noexcept {
 #if !defined(_WIN32)
     const auto blocked = stop_signals();
@@ -62,7 +51,7 @@ public:
   StopSignalsBlocked(const StopSignalsBlocked&) = delete;
   StopSignalsBlocked& operator=(const StopSignalsBlocked&) = delete;
 
-  /** @brief Restores the mask it found. */
+  /** @brief Restores. */
   ~StopSignalsBlocked() {
 #if !defined(_WIN32)
     if (restore_) {
@@ -79,50 +68,41 @@ private:
 };
 
 /**
- * @brief A broker's order stream whose threads never take a stop signal: `start()` and `prepare()` run with SIGINT,
- *   SIGTERM and SIGHUP blocked, so the worker and any helper thread they start (Asio's resolver, KIS's approval
- *   request) inherit the blocked mask. The handler's flag then has one writer, the run thread, and a signal still
- *   interrupts the run thread's write to a full output.
+ * @brief A library stream whose `start()` and `prepare()` run with the stop signals blocked, so every thread it starts
+ *   inherits the mask and signals reach only the run thread.
  * @tparam S The library's stream type.
  */
 template <typename S>
 class MaskedStream {
 public:
-  /** @brief How long after a notice the broker's REST reads show it: the stream's own. */
+  /** @brief The stream's own. */
   static constexpr std::remove_cv_t<decltype(S::settle)> settle = S::settle;
 
-  /**
-   * @brief Builds the stream; nothing starts.
-   * @tparam Args What the stream is built from.
-   * @param args The TLS context, the client and the account, for the library's streams.
-   */
+  /** @brief Builds the stream from `args`; nothing starts. */
   template <typename... Args>
   explicit MaskedStream(Args&&... args) : stream_(std::forward<Args>(args)...) {}
 
   MaskedStream(const MaskedStream&) = delete;
   MaskedStream& operator=(const MaskedStream&) = delete;
 
-  /** @brief Starts the stream with the stop signals blocked. */
+  /** @brief Starts, masked. */
   void start() {
     const StopSignalsBlocked blocked;
     stream_.start();
   }
 
-  /** @brief The stream's step between REST calls, with the stop signals blocked. */
+  /** @brief Prepares, masked. */
   void prepare() {
     const StopSignalsBlocked blocked;
     stream_.prepare();
   }
 
-  /** @brief Stops the stream (also its destructor's). */
+  /** @brief Stops. */
   void stop() {
     stream_.stop();
   }
 
-  /**
-   * @brief The stream's inbox.
-   * @return It.
-   */
+  /** @brief The stream's inbox. */
   auto& inbox() noexcept {
     return stream_.inbox();
   }
@@ -131,23 +111,16 @@ private:
   S stream_;
 };
 
-/** @brief Why a stream gave up, as a run says it: a fixed code and a fixed sentence. */
+/** @brief A give-up as a run says it: fixed code and sentence. */
 struct StreamReason {
-  /** @brief The code. */
   const char* code_;
-  /** @brief The sentence. */
   const char* message_;
 };
 
-/** @brief What a run says when the reason is not one it knows. */
+/** @brief Any reason not known. */
 inline constexpr StreamReason STREAM_FAILED{"failed", "the order stream stopped; the run polls as before"};
 
-/**
- * @brief The library's fixed reason, by its exact text, as a run says it; `STREAM_FAILED` for any other text, so the
- *   text itself is never shown.
- * @param text The inbox's reason.
- * @return The code and the sentence.
- */
+/** @brief The library's fixed reason `text`, matched exactly, as a run says it; `STREAM_FAILED` for any other. */
 inline StreamReason stream_reason(const std::string& text) {
   struct Known {
     const char* text_;
@@ -184,11 +157,8 @@ inline StreamReason stream_reason(const std::string& text) {
 }
 
 /**
- * @brief The start line's order-stream fields: `order_stream` null when the run spec did not ask; `starting` with
- *   `order_stream_warning` (the broker's exclusive use, or null); `none` with `order_stream_reason`.
- * @param asked `""` (not asked), `"starting"` or `"none"`.
- * @param text The warning or the reason.
- * @param start The start line.
+ * @brief Writes `order_stream` into `start`: null when `asked` is empty, `starting` with `order_stream_warning`, or
+ *   `none` with `order_stream_reason`, either from `text`.
  */
 inline void stream_start_fields(const std::string& asked, const std::string& text, json::object& start) {
   if (asked.empty()) {
@@ -203,16 +173,10 @@ inline void stream_start_fields(const std::string& asked, const std::string& tex
   }
 }
 
-/**
- * @brief What a run has said of its stream: `subscribed` at the first readiness it observes (the inbox can clear it
- *   between samples), `gave_up` once, with a fixed reason; and the state the heartbeat shows.
- */
+/** @brief Says `subscribed` at the first readiness seen and `gave_up` once; keeps the heartbeat's state. */
 class StreamReport {
 public:
-  /**
-   * @brief A report for a run.
-   * @param asked `""` (not asked), `"starting"` or `"none"`, as the start line says.
-   */
+  /** @brief For `asked`: empty, `starting` or `none`. */
   explicit StreamReport(const std::string& asked)
   : state_(
       asked == "starting" ?
@@ -222,14 +186,7 @@ public:
         ""
     ) {}
 
-  /**
-   * @brief Samples the stream's inbox, and writes the event its change calls for.
-   * @tparam Inbox The library's inbox: `is_ready()`, `given_up()`, `reason()`.
-   * @tparam Emit A callable taking an event.
-   * @param inbox The inbox.
-   * @param at Now.
-   * @param emit Writes the event.
-   */
+  /** @brief Samples `inbox` and hands `emit` the event a change calls for, stamped `at`. */
   template <typename Inbox, typename Emit>
   void sample(const Inbox& inbox, std::chrono::system_clock::time_point at, Emit&& emit) {
     if (gave_up_) {
@@ -258,11 +215,7 @@ public:
     }
   }
 
-  /**
-   * @brief The heartbeat's field: `connecting`, `subscribed`, `gave_up` or `none`; empty when the run spec did not
-   *   ask.
-   * @return It.
-   */
+  /** @brief `connecting`, `subscribed`, `gave_up`, `none`, or empty when not asked. */
   const std::string& state() const noexcept {
     return state_;
   }
@@ -274,20 +227,17 @@ private:
 };
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
-/**
- * @brief Test-only: a stream whose worker thread waits idle until `stop()`, so a mock run's driver has a thread that
- *   must not take the stop signals (`run_main`). Compiled only where `CMDATL_RUN_TEST_HOOKS` is defined.
- */
+/** @brief Test-only: a stream whose worker idles until `stop()`, for the mock run's driver. */
 class IdleStream {
 public:
-  /** @brief Unused: the stream raises no notice. */
+  /** @brief Unused. */
   static constexpr std::chrono::seconds settle{1};
 
   IdleStream() = default;
   IdleStream(const IdleStream&) = delete;
   IdleStream& operator=(const IdleStream&) = delete;
 
-  /** @brief Stops the worker. */
+  /** @brief Stops. */
   ~IdleStream() {
     stop();
   }
@@ -305,10 +255,10 @@ public:
     });
   }
 
-  /** @brief Nothing to hand over. */
+  /** @brief Nothing. */
   void prepare() {}
 
-  /** @brief Wakes the worker and joins it. */
+  /** @brief Joins the worker. */
   void stop() {
     {
       std::lock_guard<std::mutex> lock(mutex_);

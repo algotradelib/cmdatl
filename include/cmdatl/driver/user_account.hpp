@@ -312,7 +312,7 @@ public:
   template <typename Program>
   int start(AccountRun& run, const OperatorConfig& effective, Program&& strategy) {
     run.opaque_errors_ = true;
-    // The adapter contract gives no TLS context or config to build a stream from: asked, the run polls and says so.
+    // An adapter gives nothing to build a stream from.
     if (order_stream_) {
       run.order_stream_ = "none";
       run.order_stream_text_ = NO_FOLDER_STREAM;
@@ -334,7 +334,7 @@ public:
     }
   }
 
-  /** @brief Whether the run spec asked for the order stream (`build.order_stream`), which a folder cannot give. */
+  /** @brief `build.order_stream`. */
   bool order_stream_{false};
 
 private:

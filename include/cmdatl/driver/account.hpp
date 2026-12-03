@@ -238,9 +238,9 @@ struct AccountRun {
   bool opaque_errors_{false};
   /** @brief How a budgeted run takes up the account's run: `new`, `wait` or `resume` (`run.opening`). */
   std::string opening_{"new"};
-  /** @brief The order stream the run spec asked for: empty when not asked, `starting` or `none` (`build.order_stream`). */
+  /** @brief `build.order_stream`: empty when not asked, `starting` or `none`. */
   std::string order_stream_;
-  /** @brief With `starting`, the broker's exclusive use of its stream (or empty); with `none`, why there is none. */
+  /** @brief The start line's warning (`starting`) or reason (`none`). */
   std::string order_stream_text_;
 };
 
@@ -447,8 +447,7 @@ inline json::object account_heartbeat(
  * @param inner The trading session.
  * @param market The market-data session.
  * @param make_clock Builds the clock.
- * @param stream The order stream, which the loop starts at its first poll and the caller stops after the reply; null
- *   without one.
+ * @param stream The order stream, stopped by the caller after the reply; null without one.
  * @return The exit.
  */
 template <typename Program, typename Inner, typename Market, typename MakeClock, typename Stream = NoOrderStream>
@@ -735,7 +734,7 @@ int run_account(
     std::optional<std::chrono::steady_clock::time_point> heartbeat;
     // A budgeted run's figures, readable while the runner exists (filled by trade_on_rails after recovery).
     RunView run_view;
-    // What the run says of its order stream: read from the stream's inbox, never its text.
+    // The stream's inbox, never its text.
     StreamReport stream_report(run.order_stream_);
     const auto sample_stream = [&]() {
       if constexpr (!std::is_same<Stream, NoOrderStream>::value) {

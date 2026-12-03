@@ -110,8 +110,8 @@ public:
   /**
    * @brief Builds the sessions and trades: every client paced at one request a second, its tokens shared
    *   through `run_token_store()`; where the broker lists its accounts, the session is bound to the one it lists as the
-   *   operator file's number with one listing first, before the account's directory and lock. Asked for, the order
-   *   stream is built on the bound session's client and account, started by the loop and stopped after the reply.
+   *   operator file's number with one listing first, before the account's directory and lock; then the order stream,
+   *   when asked.
    * @tparam Program The program.
    * @param run The run.
    * @param effective The operator file, with the login's account.
@@ -138,7 +138,7 @@ public:
       run.order_stream_text_ = streams ? std::string(brokers::facts_of<Client>().stream_exclusive_) : NO_BROKER_STREAM;
     }
     if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
-      // After `sessions`, so destroyed first: after the reply, before the clients and the TLS context it borrows.
+      // Destroyed after the reply and before `sessions`, whose client and TLS context it borrows.
       std::optional<Stream> stream;
       stream.emplace(sessions.tls(), sessions.client(), sessions.trading().account());
       return run_account(

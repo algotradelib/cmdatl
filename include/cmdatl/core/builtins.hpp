@@ -18,8 +18,8 @@ namespace builtin {
 
 /**
  * @brief One field of a login, as `auth login` asks for it: its name in the library's JSON document, the prompt, whether
- *   it is a secret (read with echo off), the value Enter gives (empty for a required field), the key `auth status` shows
- *   it masked under (`account`, `hts_id`; empty: not shown), and whether Enter leaves it out of the login.
+ *   it is a secret (read with echo off), the value Enter gives (empty for a required field), the key `auth status` masks
+ *   it under (or empty), and whether Enter leaves it out.
  */
 struct LoginField {
   std::string_view json_;
@@ -46,8 +46,7 @@ struct LoginField {
  * names (`KRX`, or empty); `demo_bars_`: a backtest's fetch reads the demo login, not the real one.
  * `order_route_`: the venue cmdatl names on an order it places, for a broker that requires one (`KRX`), or empty where
  * the broker routes an unnamed order itself or takes no venue.
- * `stream_exclusive_`: what a run's start line warns of the broker's order stream, which another program on the same
- * login can take or lose (the broker's stated limit), or empty where the broker states none for it.
+ * `stream_exclusive_`: the start line's warning of the limit the broker states on its order stream, or empty.
  */
 struct Facts {
   std::string_view name_;

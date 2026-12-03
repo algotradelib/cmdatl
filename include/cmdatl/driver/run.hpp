@@ -681,8 +681,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
       return true;
     };
 #if defined(CMDATL_RUN_TEST_HOOKS)
-    // Test-only: a thread that must not take the stop signals, as a broker's order stream has, alive while the run
-    // trades and writes its reply; a stop signal sent to the process must still reach this thread.
+    // Test-only: a stream worker alive through the run; a stop signal must still reach this thread.
     MaskedStream<IdleStream> idle;
     idle.start();
 #endif

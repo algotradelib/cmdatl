@@ -22,9 +22,9 @@ struct BrokerField {
   bool secret_{false};
   /** @brief The value Enter gives, for an optional field; none for a required one. */
   std::optional<std::string> default_;
-  /** @brief The key `auth status` shows it masked under (`account`, `hts_id`), or empty: not shown. */
+  /** @brief The key `auth status` shows it masked under, or empty. */
   std::string masked_as_;
-  /** @brief Whether Enter leaves it out of the login (KIS's HTS ID): no default is written. */
+  /** @brief Whether Enter leaves it out of the login. */
   bool optional_{false};
 };
 

@@ -21,29 +21,20 @@ static_assert(
 );
 
 #if defined(CMDATL_ORDER_STREAM)
-// The run spec asked for the broker's order stream (`build.order_stream`): the library's, its signals kept on the run
-// thread, where the library gives the broker one; none, said at the start, where it does not (Toss).
+// `build.order_stream`: the library's stream, masked, where the broker has one; else none (Toss).
 #include <cmdatl/driver/stream.hpp>
 
 namespace {
 
-/**
- * @brief The run's stream: `MaskedStream` over the library's, or `NoOrderStream` where the broker has none.
- * @tparam Stream The library's stream type for the broker (`NoStream` for none).
- */
+/** @brief `NoOrderStream` for a broker without a stream. */
 template <typename Stream, bool = algotradelib::is_order_stream<Stream>>
 struct BuiltinStreamOf {
-  /** @brief None. */
   using type = cmdatl::driver::NoOrderStream;
 };
 
-/**
- * @brief The run's stream where the library gives the broker one.
- * @tparam Stream The library's stream type.
- */
+/** @brief `MaskedStream` over the library's stream. */
 template <typename Stream>
 struct BuiltinStreamOf<Stream, true> {
-  /** @brief The library's, masked. */
   using type = cmdatl::driver::MaskedStream<Stream>;
 };
 

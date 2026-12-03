@@ -1385,7 +1385,7 @@ struct Resolved {
   std::vector<Entry> fetch_options_;
   /** @brief `build.duckdb`, absolute, or empty. */
   std::string duckdb_;
-  /** @brief `build.order_stream`: a run on a broker's account compiles the broker's order stream. */
+  /** @brief `build.order_stream`. */
   bool order_stream_{false};
   /** @brief `market` or `limit`. */
   std::string order_type_{"market"};
@@ -1919,7 +1919,7 @@ inline std::vector<Error> resolve(
       );
     }
   }
-  // The order stream can take another program's stream on the same login: the spec file's, never the quickest knob.
+  // It can take another program's stream on the same login: the spec file's only.
   if (const auto* e = get("build.order_stream"); e != nullptr && e->origin_.file_.empty()) {
     errors.push_back(
       Error::at(

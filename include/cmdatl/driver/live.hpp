@@ -370,42 +370,19 @@ struct Wiring {
   std::function<bool(const std::string&, const std::string&)> withheld_;
 };
 
-/**
- * @brief The library's source over a run's sessions, with its order stream where it has one.
- *
- * Named through a pack, so a driver without a stream names only the three-parameter source and builds against an
- * algotradelib that has no stream parameter.
- * @tparam Stream The run's stream: `NoOrderStream`, or a stream type.
- * @tparam Args The source's session, journal and market-data types.
- */
+/** @brief The library's source with `Stream`, named through a pack so a driver without one builds on old libraries. */
 template <typename Stream, typename... Args>
 struct SourceFor {
-  /** @brief The source with the stream. */
   using type = atl::live::SessionSource<Args..., Stream>;
 };
 
-/**
- * @brief The library's source without a stream.
- * @tparam Args The source's session, journal and market-data types.
- */
+/** @brief The three-parameter source. */
 template <typename... Args>
 struct SourceFor<NoOrderStream, Args...> {
-  /** @brief The source. */
   using type = atl::live::SessionSource<Args...>;
 };
 
-/**
- * @brief Builds the source, handing it the stream where the run has one.
- * @tparam Source The source type (`SourceFor`).
- * @tparam Stream The run's stream.
- * @tparam Session The trading session.
- * @tparam MarketData The market-data session.
- * @param session The trading session.
- * @param market_data The market-data session.
- * @param stream The stream; null for `NoOrderStream`.
- * @param universe The instruments.
- * @return The source.
- */
+/** @brief Builds `Source`, handing it `*stream` unless `Stream` is `NoOrderStream`. */
 template <typename Source, typename Stream, typename Session, typename MarketData>
 Source source_of(Session& session, MarketData& market_data, Stream* stream, std::vector<atl::InstrumentId> universe) {
   if constexpr (std::is_same<Stream, NoOrderStream>::value) {
@@ -501,8 +478,7 @@ struct counts_pricing_refusals<
  * @param nothing_rests Whether no order the run must still see go rests, read once a round while nothing is owed.
  * @param on_closed Called once, right after the session is closed to placements.
  * @param err Where the recovery and the loop's report are printed for the operator.
- * @param stream The broker's order stream, which the source starts at its first poll and the caller stops; null for a
- *   run without one (`NoOrderStream`).
+ * @param stream The order stream, started at the first poll and stopped by the caller; null without one.
  * @return How it ended.
  */
 template <

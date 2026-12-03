@@ -223,18 +223,12 @@ public:
   BuiltinSessions(const BuiltinSessions&) = delete;
   BuiltinSessions& operator=(const BuiltinSessions&) = delete;
 
-  /**
-   * @brief The TLS context every client borrows, for an order stream built on the account's client.
-   * @return It.
-   */
+  /** @brief The TLS context the clients borrow. */
   boost::asio::ssl::context& tls() noexcept {
     return *tls_;
   }
 
-  /**
-   * @brief The account's client, paced at one request a second, for an order stream.
-   * @return It, shared.
-   */
+  /** @brief The account's paced client. */
   const std::shared_ptr<Client>& client() const noexcept {
     return client_;
   }
