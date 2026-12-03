@@ -43,6 +43,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <thread>
@@ -1385,6 +1386,41 @@ TEST_CASE(
   ends.drain(collect);
   CHECK(events.empty());
   CHECK(!ends.lost());
+  // Only a cancellation for another quantity: not this placement's.
+  CHECK(ends.append(line("e-6", place, Outcome::PENDING, "3", "6", "")));
+  CHECK(ends.append(line("e-6", place, Outcome::ACCEPTED, "3", "6", "6")));
+  CHECK(ends.append(line("c-3", cancel, Outcome::ACCEPTED, "2", std::nullopt, "6")));
+  CHECK(ends.append(line("e-6", place, Outcome::CONFIRMED, "3", std::nullopt, "6")));
+  ends.drain(collect);
+  REQUIRE(events.size() == 1);
+  CHECK(events[0].at("event").as_string() == "ended");
+  CHECK(!events[0].at("cancel_acknowledged").as_bool());
+  events.clear();
+  // A sink that throws (an event that cannot be serialized): contained, and nothing is reported after.
+  CHECK(ends.append(line("e-7", place, Outcome::PENDING, "1", "6", "")));
+  CHECK(ends.append(line("e-7", place, Outcome::ACCEPTED, "1", "6", "7")));
+  CHECK(ends.append(line("e-7", place, Outcome::CONFIRMED, "1", std::nullopt, "7")));
+  CHECK_NOTHROW(ends.drain([](json::object) {
+    throw std::bad_alloc();
+  }));
+  CHECK(ends.lost());
+  ends.drain(collect);
+  CHECK(events.empty());
+  // A later read of the journal that finds a damaged line, as the order poll reads it: the runner gets the same replay,
+  // and a closing line after it is not reported.
+  cmdatl::driver::NotifyingJournal later(journal);
+  CHECK(later.replay().unreadable_lines_ == 0);
+  CHECK(later.append(line("e-8", place, Outcome::PENDING, "1", "6", "")));
+  CHECK(later.append(line("e-8", place, Outcome::ACCEPTED, "1", "6", "8")));
+  {
+    std::ofstream damage(path, std::ios::app);
+    damage << "not a journal line\n";
+  }
+  CHECK(later.replay().unreadable_lines_ == 1);
+  CHECK(later.lost());
+  CHECK(later.append(line("e-8", place, Outcome::CONFIRMED, "1", std::nullopt, "8")));
+  later.drain(collect);
+  CHECK(events.empty());
   // A journal that cannot write (the file is this one's): the append fails, and tracking stops.
   atl::runner::FileJournal second(path, "kis:demo:12345678-01");
   REQUIRE(!second.open());

@@ -38,8 +38,9 @@ namespace json = boost::json;
  * first `replay()`, which is `recover_runner`'s, seeds the placements an earlier run left open from the replay it
  * returns, before the runner restores them.
  *
- * Tracking is lost, and no event is queued after, on a replay that was not read whole, a failed append (a missed
- * acknowledgement would read as a lost reply), or an error of its own.
+ * Tracking is lost, and no event is queued or written after, on any replay that was not read whole (a damaged line or a
+ * torn tail, at the seeding or at a later read), a failed append (a missed acknowledgement would read as a lost reply),
+ * or an error of its own, writing an event included.
  */
 class NotifyingJournal {
 public:
@@ -71,16 +72,16 @@ public:
   }
 
   /**
-   * @brief Reads the journal back; the first call also seeds the open placements from what it read.
-   * @return The journal's replay.
+   * @brief Reads the journal back, checking each read; the first call also seeds the open placements from what it read.
+   * @return The journal's replay, unchanged.
    */
   const atl::runner::JournalReplay& replay() const {
     const auto& read = journal_->replay();
+    if (!read.readable() || read.unreadable_lines_ > 0 || read.truncated_tail_) {
+      lost_ = true;
+    }
     if (!seeded_) {
       seeded_ = true;
-      if (!read.readable() || read.unreadable_lines_ > 0) {
-        lost_ = true;
-      }
       if (!lost_) {
         try {
           for (const auto& entry : read.entries_) {
@@ -95,16 +96,27 @@ public:
   }
 
   /**
-   * @brief Writes the events queued since the last drain, then forgets them.
+   * @brief Writes the events queued since the last drain, then forgets them; throws nothing.
+   *
+   * An exception from `emit` (serializing an event) loses tracking: the rest are dropped, and the run goes on as if
+   * nothing were reported. A write that fails without throwing is `emit`'s to handle (the guard withdraws the run).
    * @tparam Emit A callable taking a `json::object`.
    * @param emit Where each event goes.
    */
   template <typename Emit>
-  void drain(Emit&& emit) {
-    auto queued = std::move(queued_);
-    queued_.clear();
-    for (auto& event : queued) {
-      emit(std::move(event));
+  void drain(Emit&& emit) noexcept {
+    try {
+      auto queued = std::move(queued_);
+      queued_.clear();
+      for (auto& event : queued) {
+        if (lost_) {
+          return;
+        }
+        emit(std::move(event));
+      }
+    } catch (...) {
+      lost_ = true;
+      queued_.clear();
     }
   }
 
