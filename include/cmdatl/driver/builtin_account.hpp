@@ -139,10 +139,9 @@ public:
     }
     if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
       // Destroyed after the reply and before `sessions`, whose client and TLS context it borrows.
-      std::optional<Stream> stream;
-      stream.emplace(sessions.tls(), sessions.client(), sessions.trading().account());
+      Stream stream(sessions.tls(), sessions.client(), sessions.trading().account());
       return run_account(
-        run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock, &*stream
+        run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock, &stream
       );
     } else {
       return run_account(

@@ -14,8 +14,7 @@
 #include <utility>
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
-#include <condition_variable>
-#include <mutex>
+#include <future>
 #include <thread>
 #endif
 
@@ -233,47 +232,31 @@ public:
   /** @brief Unused. */
   static constexpr std::chrono::seconds settle{1};
 
-  IdleStream() = default;
-  IdleStream(const IdleStream&) = delete;
-  IdleStream& operator=(const IdleStream&) = delete;
-
   /** @brief Stops. */
   ~IdleStream() {
     stop();
   }
 
-  /** @brief Starts the worker, once. */
+  /** @brief Starts the worker; called once. */
   void start() {
-    if (worker_.joinable()) {
-      return;
-    }
-    worker_ = std::thread([this] {
-      std::unique_lock<std::mutex> lock(mutex_);
-      woken_.wait(lock, [this] {
-        return stopping_;
-      });
+    worker_ = std::thread([stopped = stopped_.get_future()] {
+      stopped.wait();
     });
   }
 
   /** @brief Nothing. */
   void prepare() {}
 
-  /** @brief Joins the worker. */
+  /** @brief Wakes and joins the worker. */
   void stop() {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      stopping_ = true;
-    }
-    woken_.notify_all();
     if (worker_.joinable()) {
+      stopped_.set_value();
       worker_.join();
     }
   }
 
 private:
-  std::mutex mutex_;
-  std::condition_variable woken_;
-  bool stopping_{false};
+  std::promise<void> stopped_;
   std::thread worker_;
 };
 #endif
