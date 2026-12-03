@@ -297,7 +297,7 @@ order_stream = true # in the spec file only; read by a run on a broker's account
 - The stream is compiled into the run's driver, which needs an algotradelib with order streams: an older one refuses the build (`brew upgrade algotradelib`).
   The key is refused on the command line, and every other command and a mock run ignore it.
 - KIS, Kiwoom and Alpaca have a stream; a run on Toss or on a [broker folder](brokers.md)'s account starts and polls, and its `start` event says `order_stream: "none"` with `order_stream_reason`.
-- A run that streams says `order_stream: "starting"` in its `start` event (the stream starts at the first read after it), and `order_stream_warning` names what another program on the same login can do to it: KIS keeps one notice connection per app key, Kiwoom one session per token, Toss drops the oldest of three connections; Alpaca states no limit for it (`null`).
+- A run that streams says `order_stream: "starting"` in its `start` event (the stream starts at the first read after it), and `order_stream_warning` names what another program on the same login can do to it: KIS keeps one notice connection per app key, Kiwoom one session per token; Alpaca states no limit for it (`null`).
   A run cannot see another program on the login: give the stream to one program at a time.
 - Two events follow: `{"event":"order_stream","state":"subscribed"}` when the run first sees the subscription confirmed, and `{"event":"order_stream","state":"gave_up","reason":...,"message":...}` once, when the stream stops for the rest of the run.
   `reason` is one of `no_hts_id`, `hts_id_refused`, `key_in_use`, `approval_failed`, `refused`, `reconnect_limit`, `unpaced` and `failed` (anything else); the broker's or the library's own text is never shown.

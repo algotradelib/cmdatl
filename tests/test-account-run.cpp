@@ -808,6 +808,13 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
       CHECK(start.at("order_stream").is_null());
       CHECK(!beats.front().contains("order_stream"));
       CHECK(events_of(ran, "order_stream").empty());
+      // Asked where there is none (Toss, a broker folder): the start says so with a fixed reason, and so does the
+      // heartbeat.
+      json::object none;
+      cmdatl::driver::stream_start_fields("none", cmdatl::driver::NO_FOLDER_STREAM, none);
+      CHECK(none.at("order_stream").as_string() == "none");
+      CHECK(none.at("order_stream_reason").as_string() == cmdatl::driver::NO_FOLDER_STREAM);
+      CHECK(cmdatl::driver::StreamReport("none").state() == "none");
       continue;
     }
     CHECK(start.at("order_stream").as_string() == "starting");
