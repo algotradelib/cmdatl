@@ -732,6 +732,9 @@ int run_account(
         return std::nullopt;
       });
     }
+#elif __has_include(<algotradelib/src/core/trade_flow.hpp>)
+    // Fail closed: a stream carrying trades never runs without the gate above.
+    static_assert(!atl::is_trade_stream<Stream>, "a trade stream needs CMDATL_TRADE_STREAM");
 #endif
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);

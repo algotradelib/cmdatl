@@ -316,7 +316,7 @@ trade_stream = true # in the spec file only
 
 - No broker's signed trade feed is supported yet: until one is, every run with the key or with a program that reads flow is refused before anything connects.
 - Refused before any login is read (`spec.invalid`, with `key` naming the setting): a program reading flow without the key, or the key or such a program on an account whose broker has no supported feed, the mock and broker folders included (both `key: "build.trade_stream"`); `bars.interval` other than `"1m"`; more symbols than the broker's feed takes on one connection (`key: "instruments"`).
-- A run with trades places nothing until the broker has acknowledged every symbol's subscription: the boundary refuses each placement with the reason `trade_stream_not_ready`, after its own reads, and sends nothing.
+- A run with trades places nothing until the broker has acknowledged every symbol's subscription: the boundary refuses each placement with the reason `trade_stream_not_ready`, after its own reads and the operator's checks (whose reasons come first), and sends nothing.
   Without every acknowledgement 60 s after the start, the run withdraws (`stopped: trade_stream_not_ready`); when the trades stop for good it withdraws too (`stopped: trade_stream_gave_up`), as a signal does.
   A connection lost and regained only leaves its minutes' flow undefined.
 - A backtest or an evaluation of such a program is refused (`program.flow_unavailable`): bars from history carry no flow.

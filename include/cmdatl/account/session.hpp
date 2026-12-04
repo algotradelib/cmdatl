@@ -346,12 +346,9 @@ public:
       std::optional<std::string>("signal") :
       stopping_ && stopping_() ?
       std::optional<std::string>("stopping") :
-      gate_ && !closed_ ?
-      gate_() :
-      std::nullopt;
-    if (!reason) {
-      reason = placement_refusal(policy_, closed_, order, mark, phase);
-    }
+      placement_refusal(policy_, closed_, order, mark, phase);
+    // The operator's reasons first; then the run's own gate.
+    const bool gated = !reason && gate_ && (reason = gate_()).has_value();
     // A decision of one session is not sent in the next.
     if (!reason && decided_in) {
       const auto now_in = session_now_ ? session_now_() : std::nullopt;
@@ -365,7 +362,9 @@ public:
       error.category_ = atl::ErrorCategory::INVALID_ARGUMENT;
       error.reached_broker_ = false;
       error.broker_code_ = *reason;
-      error.message_ = "refused by the operator's limits before sending: " + *reason;
+      error.message_ = gated ?
+        "refused before sending: the run is not ready to place (" + *reason + "), not an operator limit" :
+        "refused by the operator's limits before sending: " + *reason;
       return Answer(std::move(error));
     }
     ++sends_;

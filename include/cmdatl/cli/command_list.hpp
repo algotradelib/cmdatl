@@ -596,7 +596,11 @@ inline std::vector<Command> command_list() {
     .returns("run", "the run id")
     .returns("result", "ended, refused, failed or unknown")
     .returns("outcome", "clean, refused_orders, or how the run ended otherwise")
-    .returns("stopped", "why the run stopped placing: end, signal, not_armed, lock_lost or event_log")
+    .returns(
+      "stopped",
+      "why the run stopped placing: end, signal, not_armed, lock_lost, event_log, trade_stream_not_ready or "
+      "trade_stream_gave_up"
+    )
     .returns(
       "refused",
       "orders refused, by whom: boundary (the operator's limits or the market), guard, pricing; signal, once stopping; "

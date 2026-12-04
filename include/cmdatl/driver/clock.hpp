@@ -57,8 +57,8 @@ struct Guard {
   EventLog* events_{nullptr};
   /** @brief The run's end: one tick after the last bar's period end. */
   std::chrono::system_clock::time_point end_{};
-  /** @brief Why the run stopped itself, the first reason: `end`, `not_armed`, `lock_lost`, `signal` or `event_log`;
-   *  empty while it has not. */
+  /** @brief Why the run stopped itself, the first reason: `end`, `not_armed`, `lock_lost`, `signal`, `event_log`,
+   *  `trade_stream_not_ready` or `trade_stream_gave_up`; empty while it has not. */
   std::string stopped_;
   /** @brief Whether the lock was lost at a step. */
   bool lock_lost_{false};
