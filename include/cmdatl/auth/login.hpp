@@ -6,6 +6,7 @@
 #include "../system/process.hpp"
 #include "../system/terminal.hpp"
 #include "./brokers.hpp"
+#include "./env_store.hpp"
 #include "./keychain.hpp"
 #include "./store.hpp"
 #include "./user_brokers.hpp"
@@ -90,11 +91,15 @@ inline bool interaction_allowed(int fd) {
 }
 
 /**
- * @brief The system's credential store: the macOS keychain; none elsewhere in this version.
+ * @brief The credential store: the environment's logins where `main` registered them, else the macOS keychain; none
+ *   elsewhere in this version.
  * @param interaction Whether the store may show its own dialogs.
  * @return The store, or null where there is none.
  */
 inline std::unique_ptr<CredentialStore> open_store(bool interaction) {
+  if (const auto& registration = environment_registration()) {
+    return std::make_unique<EnvStore>(registration->logins_);
+  }
 #if defined(__APPLE__)
   return std::make_unique<KeychainStore>(interaction);
 #else
@@ -200,8 +205,8 @@ inline std::optional<Reply> folder_login(
 
 /**
  * @brief The reply's row for a stored login of a built-in broker: broker, environment, the key masked, the account
- *   masked where the broker has one, KIS's HTS ID masked or null, the store, and `checked: false` (the broker has not
- *   seen it).
+ *   masked where the broker has one, KIS's HTS ID masked or null (each only `****` for the environment's logins), the
+ *   store, and `checked: false` (the broker has not seen it).
  * @param broker The broker.
  * @param demo Whether it is the demo environment.
  * @param document The canonical document.
@@ -209,12 +214,16 @@ inline std::optional<Reply> folder_login(
  * @return The row.
  */
 inline json::object login_row(const Broker& broker, bool demo, const json::object& document, const std::string& store) {
+  // A login from the environment shows no character of a value.
+  const auto hidden = [&store](const std::string& value) {
+    return store == "environment" ? std::string("****") : masked(value);
+  };
   json::object row;
   row["broker"] = broker.name_;
   row["environment"] = demo ? "demo" : "real";
   const auto& key = broker.fields_.front();
   if (const auto* value = document.if_contains(key.json_); value != nullptr && value->is_string()) {
-    row["key"] = masked(std::string(value->get_string()));
+    row["key"] = hidden(std::string(value->get_string()));
   }
   for (const auto& field : broker.fields_) {
     if (field.masked_as_.empty()) {
@@ -222,14 +231,14 @@ inline json::object login_row(const Broker& broker, bool demo, const json::objec
     }
     const auto* value = document.if_contains(field.json_);
     row[field.masked_as_] = value != nullptr && value->is_string() ?
-      json::value(masked(std::string(value->get_string()))) :
+      json::value(hidden(std::string(value->get_string()))) :
       json::value(nullptr);
   }
   if (broker.discovers_) {
     // The number the broker named at login (null for a login stored before cmdatl learned it).
     const auto* value = document.if_contains(brokers::ACCOUNT_NUMBER_KEY);
     row["account"] = value != nullptr && value->is_string() ?
-      json::value(masked(std::string(value->get_string()))) :
+      json::value(hidden(std::string(value->get_string()))) :
       json::value(nullptr);
   }
   row["store"] = store;
@@ -274,6 +283,16 @@ inline Reply no_store_reply() {
   return error_reply(
     Exit::FAILED, "auth.no_store", "this cmdatl has no credential store, so no login can be kept; nothing changed",
     "logins are kept in the macOS keychain; other systems have no store in this version"
+  );
+}
+
+/** @brief `auth login` and `auth logout` where the logins come from environment variables: `auth.no_store`. */
+inline Reply environment_store_reply() {
+  return error_reply(
+    Exit::FAILED, "auth.no_store",
+    "this cmdatl reads logins from environment variables (built with CMDATL_AUTH_ENV) and keeps none; nothing changed",
+    "the operator sets the variables before cmdatl starts (docs/logins.md), or uses a cmdatl built without "
+    "CMDATL_AUTH_ENV"
   );
 }
 
@@ -424,6 +443,9 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
   }
   if (store == nullptr) {
     return no_store_reply();
+  }
+  if (store->from_environment()) {
+    return environment_store_reply();
   }
   const bool terminal = sys::is_terminal(in);
 
@@ -666,10 +688,12 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
   }
   Reply reply;
   json::object variables;
+  // Logins from the environment were removed from it at start: the copy taken then.
+  const auto* taken = dynamic_cast<const EnvStore*>(store);
   for (const auto& broker : brokers()) {
     json::array set;
     for (const auto& variable : broker.env_vars_) {
-      if (std::getenv(variable.c_str()) != nullptr) {
+      if (taken != nullptr ? taken->logins_.count(variable) != 0 : std::getenv(variable.c_str()) != nullptr) {
         set.emplace_back(variable);
       }
     }
@@ -739,6 +763,9 @@ inline Reply logout(const LoginFilter& filter, int in, std::ostream& prompts, Cr
   }
   if (store == nullptr) {
     return no_store_reply();
+  }
+  if (store->from_environment()) {
+    return environment_store_reply();
   }
   const auto listed = store->list();
   if (listed.status_ != StoreStatus::OK) {

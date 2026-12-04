@@ -39,7 +39,8 @@ struct LoginField {
  * `real_market_data_on_demo_`: a demo account reads market data with the real login (a KIS demo host refuses reference
  * data and the calendar). `account_and_product_`: the operator file's number is eight digits, `-`, two digits.
  * `token_minute_code_`: the broker's code for a second access token asked within a minute, or empty. The login's fields
- * and the environment variables the library's `from_env()` reads are the first `field_count_` and `env_var_count_`.
+ * are the first `field_count_`; `env_vars_` names the variable each field is read from in a build with
+ * `CMDATL_AUTH_ENV`, in the same order (cmdatl's names).
  * As a bar source: `store_source_` is the store's `source=` for its bars, naming the tape (`kis-krx`); intervals a fetch
  * by count cannot page are `count_fetch_refused_` (KIS's `1m`, whose request never leaves its day).
  * `market_` is the market of its bars and its account (`kr` or `us`, `MARKETS`); `feed_` the feed a run's start line
@@ -62,7 +63,7 @@ struct Facts {
   std::string_view token_minute_code_;
   std::array<LoginField, 5> fields_;
   std::size_t field_count_{0};
-  std::array<std::string_view, 6> env_vars_;
+  std::array<std::string_view, 5> env_vars_;
   std::size_t env_var_count_{0};
   std::string_view store_source_;
   std::string_view count_fetch_refused_;
@@ -100,14 +101,14 @@ inline constexpr std::array<Facts, 4> FACTS{{
       {"account_number", "Account number (8 digits): ", false, "", "account", false},
       {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", "", false},
       {"hts_id", "HTS ID, for the order stream (Enter to leave it out): ", true, "", "hts_id", true}}},
-    5, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_DEMO", "KIS_CANO", "KIS_ACNT_PRDT_CD", "KIS_HTS_ID"}}, 6, "kis-krx",
-    "1m", "kr", "KRX", false, "",
+    5, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_CANO", "KIS_ACNT_PRDT_CD", "KIS_HTS_ID"}}, 5, "kis-krx", "1m", "kr",
+    "KRX", false, "",
     "KIS keeps one order-notice connection per app key: another program streaming on the same key is refused, or "
     "refuses this run's stream",
     false, 0},
   {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
     "", {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
-    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false, "KRX",
+    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY"}}, 2, "kiwoom-krx", "", "kr", "KRX", false, "KRX",
     "Kiwoom keeps one stream session per token: another program streaming on the same keys can displace this run's "
     "stream, or be displaced",
     false, 200},
@@ -120,7 +121,7 @@ inline constexpr std::array<Facts, 4> FACTS{{
     false, 0},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, false, "",
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
-    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true, "", "", false, 0},
+    {{"ALPACA_KEY", "ALPACA_SECRET"}}, 2, "alpaca-iex", "", "us", "IEX", true, "", "", false, 0},
 }};
 
 /**
@@ -140,6 +141,21 @@ constexpr bool rows_are_distinct() {
 
 // A row copied from another and left with its name or word would send one broker's commands to the other.
 static_assert(rows_are_distinct(), "two rows of builtin::FACTS share a name_ or a word_");
+
+/**
+ * @brief Whether every row names one variable per login field.
+ * @return True when `env_var_count_` equals `field_count_` in every row.
+ */
+constexpr bool rows_name_variables() {
+  for (const auto& facts : FACTS) {
+    if (facts.env_var_count_ != facts.field_count_) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static_assert(rows_name_variables(), "a row of builtin::FACTS names no variable for some login field");
 
 /**
  * @brief The row of a built-in by its traits name.

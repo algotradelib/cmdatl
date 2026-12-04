@@ -53,7 +53,7 @@ public:
 
   /**
    * @brief Names the store, for `auth status`.
-   * @return `keychain`.
+   * @return `keychain`, or `environment`.
    */
   virtual std::string kind() const = 0;
 
@@ -84,6 +84,16 @@ public:
    * @return The answer.
    */
   virtual StoreAnswer remove(const std::string& name) = 0;
+
+  /** @brief Whether the logins come from environment variables (a build with `CMDATL_AUTH_ENV`). */
+  virtual bool from_environment() const {
+    return false;
+  }
+
+  /** @brief A refusal's `next` for a login `get` did not find; empty for the caller's own (`cmdatl auth login`). */
+  virtual std::string missing_hint(const std::string&) const {
+    return std::string();
+  }
 };
 
 } // namespace auth

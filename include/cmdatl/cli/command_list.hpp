@@ -208,7 +208,9 @@ inline std::vector<Command> command_list() {
     .example("cmdatl auth status --broker kis --env demo")
     .option("broker", "NAME", "only this broker's logins")
     .option("env", "ENV", "only demo or only real logins")
-    .returns("store", "keychain, or null where cmdatl has no credential store")
+    .returns(
+      "store", "keychain, or environment in a build with CMDATL_AUTH_ENV; null where cmdatl has no credential store"
+    )
     .returns(
       "logins",
       "one per stored login: broker, environment, key (masked), account (masked, where the login has one), hts_id "

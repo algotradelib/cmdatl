@@ -8,9 +8,9 @@
 // and the holiday calendar, `EGW02006`), it is read with the traits' `no_account()`, which cannot trade, as the
 // library's `example-live-program` does. Every client is paced at one request a second, the rate a KIS demo key is
 // refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`brokers::set_tape`).
-// A broker that lists its accounts (Alpaca, Toss) has its number learned by `auth login` and stored in the login
-// (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the broker and
-// binds the account's session to the account the broker lists, before the account is opened.
+// A broker that lists its accounts (Alpaca, Kiwoom, Toss) has its number learned by `auth login` and stored in the
+// login (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the
+// broker and binds the account's session to the account the broker lists, before the account is opened.
 
 #include "../brokers/derive.hpp"
 #include "../brokers/stores.hpp"

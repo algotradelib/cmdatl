@@ -31,6 +31,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -129,15 +130,17 @@ private:
  *   document on real. A broker folder's run reads its own
  *   login only, bound to the folder found, and is refused for a data vendor's folder. A demo account its broker does not
  *   have (Toss, a folder whose broker.toml says so) is refused before any login is read.
+ * Logins from the environment get a listing broker's number here, from the broker, where a stored login keeps it.
  * @param config The operator's file, for a broker's account.
  * @param found The broker, found once from the operator's file (`lookup_broker`); a folder's files are compiled from it.
  * @param store The credential store, or null where the system has none.
  * @param documents Set to the documents, in that order.
+ * @param unreadable The code of an unanswered account listing: `account.unreadable`, or a run's `run.account_unreadable`.
  * @return The refusal, or nothing.
  */
 inline std::optional<Reply> read_run_logins(
   const OperatorConfig& config, const auth::BrokerLookup& found, auth::CredentialStore* store,
-  std::vector<std::string>& documents
+  std::vector<std::string>& documents, const std::string& unreadable = "account.unreadable"
 ) {
   const auto* broker = found.broker();
   if (broker == nullptr) {
@@ -170,7 +173,10 @@ inline std::optional<Reply> read_run_logins(
         return std::optional<Reply>();
       }
       if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
-        return std::optional<Reply>(error_reply(Exit::FAILED, "auth.not_found", message, "the operator runs " + login));
+        const auto hint = store->missing_hint(name);
+        return std::optional<Reply>(
+          error_reply(Exit::FAILED, "auth.not_found", message, hint.empty() ? "the operator runs " + login : hint)
+        );
       }
       return std::optional<Reply>(auth::store_failure(store->kind(), answer.status_, answer.detail_));
     };
@@ -198,6 +204,16 @@ inline std::optional<Reply> read_run_logins(
   const auto* built_in = found.folder_ ? nullptr : builtin::from_word(config.broker_);
   const bool second = built_in != nullptr && built_in->real_market_data_on_demo_;
   std::string market;
+  if (second && demo && store->from_environment()) {
+    // One set of variables is one key pair, and the real host refuses a demo key: refused, never tried.
+    return error_reply(
+      Exit::FAILED, "auth.not_found",
+      "a " + std::string(built_in->short_) + " demo account also reads market data with the real login, and the " +
+        "environment holds one set of keys",
+      "the operator uses a cmdatl built without CMDATL_AUTH_ENV for a " + std::string(built_in->short_) +
+        " demo account"
+    );
+  }
   if (second && demo) {
     if (
       auto refused = read(
@@ -210,6 +226,31 @@ inline std::optional<Reply> read_run_logins(
     ) {
       return refused;
     }
+  }
+  if (store->from_environment() && broker->discovers_ && !found.folder_) {
+    // The environment carries no number for a broker that lists its accounts: asked now, as auth login asks it.
+    const auto& env = auth::environment_registration();
+    std::string number;
+    std::string why = "the broker named no account number a journal can be kept under";
+    try {
+      number = env && env->discover_ ? env->discover_(broker->name_, account) : std::string();
+    } catch (const std::exception& e) {
+      why = e.what(); // whether the read reached the broker and a short code, never the reply
+    }
+    if (!account_number_text(number)) {
+      return error_reply(
+        Exit::FAILED, unreadable,
+        "the account of the keys in the environment could not be read for " + own + ": " + why + "; nothing was sent",
+        "the operator checks the variables and the account's env, then runs it again",
+        unreadable == "account.unreadable" // each code's retry, as the error catalog states it
+      );
+    }
+    if (interrupted()) {
+      return error_reply(Exit::INTERRUPTED, "interrupted", "a signal arrived after the account read; nothing was sent");
+    }
+    auto parsed = boost::json::parse(account);
+    parsed.as_object()[std::string(brokers::ACCOUNT_NUMBER_KEY)] = number;
+    account = boost::json::serialize(parsed);
   }
   documents = {std::move(account)};
   if (second) {
@@ -468,7 +509,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
         return std::move(*refused);
       }
       const auto store = auth::open_store(auth::interaction_allowed(0));
-      if (auto refused = read_run_logins(config, found, store.get(), logins)) {
+      if (auto refused = read_run_logins(config, found, store.get(), logins, "run.account_unreadable")) {
         return std::move(*refused);
       }
     }

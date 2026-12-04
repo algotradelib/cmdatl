@@ -12,10 +12,10 @@ cmdatl auth logout --broker kis --env demo
 
 - On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom and Alpaca, whose paper trading is its demo; Toss is real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key).
 - KIS's HTS ID is read without echo, and Enter leaves it out: only a run with the [order stream](runs.md#the-order-stream) uses it, and on demo it is the demo login's.
-  `auth status` shows it masked under `hts_id` (`null` without one), and algotradelib reads it from `KIS_HTS_ID` too.
+  `auth status` shows it masked under `hts_id` (`null` without one).
   Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
 - `--with-secret` reads the broker's JSON credential document from standard input instead, as algotradelib's `from_json` reads a file; without a terminal nothing is asked, and a missing flag is exit 2.
-- One login per broker and environment, in the macOS keychain; on other systems this version has no store, and `auth login` refuses.
+- One login per broker and environment, in the macOS keychain; on other systems this version has no store, and `auth login` refuses (a cmdatl built with `CMDATL_AUTH_ENV` reads logins from [environment variables](#logins-from-environment-variables) instead).
   A login replaces a stored one only when you answer yes, or with `--force`.
 - The document is checked with algotradelib's loaders, not with the broker: `auth status` shows `checked: false` until a run first uses the key.
 - A broker or vendor cmdatl was not built for is a [broker folder](brokers.md): `--adapter PATH` names it, its `broker.toml` says what is asked, and the login is stored unchecked, bound to that folder's path, for the adapter to read at a backtest or a run that names the same folder.
@@ -34,3 +34,27 @@ cmdatl auth logout --broker kis --env demo
 - `auth logout` removes the login's saved token when it can, then the login; `auth login` replacing a login removes the old login's token first in the same way.
   When the token cannot be removed (the login cannot be read, or the folder refuses), the login is removed or replaced all the same, and the reply's `token_warning` says the token may remain usable until it expires, and where the folder is.
 - `auth logout` does not stop a run already going: that run keeps its token, and may save a new one when it renews it.
+
+## Logins from environment variables
+
+A cmdatl built with `-DCMDATL_AUTH_ENV=ON` reads every login from environment variables instead of the keychain, for a shell that cannot open the keychain (one started over SSH).
+It is off by default, and the Homebrew build never has it.
+
+| Broker | Variables |
+| --- | --- |
+| KIS | `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_CANO` (account number), `KIS_ACNT_PRDT_CD` (product code; `01` when unset), `KIS_HTS_ID` (optional) |
+| Kiwoom | `KIWOOM_APP_KEY`, `KIWOOM_SECRET_KEY` |
+| Toss | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` |
+| Alpaca | `ALPACA_KEY`, `ALPACA_SECRET` |
+
+- The variables are the fields `auth login` asks for; an empty one counts as unset.
+- They hold keys only: demo or real is the operator file's `env`, as for a keychain login, and no `*_DEMO` variable is read.
+  Keys for the other environment are refused by the broker; real orders still need `env = "real"` and the armed file.
+- KIS's account number comes from `KIS_CANO`.
+  An Alpaca, Kiwoom or Toss account's number is asked of the broker each time a command or `cmdatl run` reads the login (one account read, on the saved token, then a pause of 1.5 s), as `auth login` asks it; `account.number` in the operator file, when written, must match it.
+- A KIS demo account is refused: it also reads market data with the real login, and one set of variables holds one set of keys.
+- A broker folder has no variables: its login is refused.
+- `auth login` and `auth logout` are refused (`auth.no_store`), and nothing is stored; `auth status` shows the logins the variables make (`store: "environment"`, every value shown only as `****`) and which variables were set.
+- A run's `start` event and the account's folder name the account in full, as for a keychain login: `account` is `<broker>-<env>-<number>` (KIS: `KIS_CANO`'s digits, `-`, the product code).
+- cmdatl copies the variables when it starts and removes them from its environment, values overwritten, before it starts anything: atlc, CMake, the compiler and a run's driver never see them.
+  The shell that started cmdatl still holds them: set them for one command or in a wrapper script, never in a shell profile.

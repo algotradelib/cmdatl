@@ -8,9 +8,11 @@
 #include <cmdatl/brokers/connect.hpp>
 #include <cmdatl/cli/builtin.hpp>
 
+#include <chrono>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace cmdatl {
@@ -42,22 +44,19 @@ Reply builtin_account_command(
   return std::move(reply.value());
 }
 
-/**
- * @brief Which account a login's keys trade, for `auth login` on a broker that lists its accounts: one read through the
- *   library's client (`brokers::discover_account`); registered by `main` as `auth::account_discoverer`.
- * @param word The broker's word.
- * @param login The canonical login document.
- * @return The account's number.
- * @throws std::runtime_error for any other broker, or a read that failed (its message shows nothing of the reply).
- */
-std::string builtin_discover_account(std::string_view word, const std::string& login) {
+namespace {
+
+/** @brief One read of a built-in's account listing (`brokers::discover_account`) on the given stores. */
+std::string discover(
+  std::string_view word, const std::string& login, const algotradelib::network::ClientStores& stores
+) {
   const auto* facts = builtin::from_word(word);
   auto number = algotradelib::with_broker<algotradelib::builtin_brokers>(
     facts != nullptr ? facts->name_ : std::string_view(), [&](auto tag) -> std::string {
       using Client = typename decltype(tag)::type;
       if constexpr (brokers::has_facts<Client>) {
         if constexpr (algotradelib::BrokerCaps<Client>::has_account_discovery && brokers::facts_of<Client>().account_) {
-          return brokers::discover_account<Client>(login);
+          return brokers::discover_account<Client>(login, stores);
         }
       }
       throw std::runtime_error("the broker's login carries its account");
@@ -67,6 +66,31 @@ std::string builtin_discover_account(std::string_view word, const std::string& l
     throw std::runtime_error("the broker is not built in");
   }
   return std::move(*number);
+}
+
+} // namespace
+
+/**
+ * @brief Which account a login's keys trade, for `auth login` (no token store); registered by `main` as
+ *   `auth::account_discoverer`.
+ * @throws std::runtime_error for any other broker, or a failed read (its message shows nothing of the reply).
+ */
+std::string builtin_discover_account(std::string_view word, const std::string& login) {
+  return discover(word, login, algotradelib::network::ClientStores{});
+}
+
+/**
+ * @brief The same for a login from the environment, on the shared token store, then a 1.5 s pause (cut short by a
+ *   signal): the session lists the accounts again at once, and Toss allows one account request a second.
+ * @throws std::runtime_error as `builtin_discover_account`.
+ */
+std::string builtin_discover_env_account(std::string_view word, const std::string& login) {
+  auto number = discover(word, login, run_client_stores());
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+  while (!interrupted() && std::chrono::steady_clock::now() < until) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  return number;
 }
 
 } // namespace cmdatl

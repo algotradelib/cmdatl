@@ -76,19 +76,22 @@ Connection<Client> connect_bars(const std::string& login, const std::string& opt
  *   for a broker that lists its accounts (`BrokerCaps::has_account_discovery`) only.
  * @tparam Client The client.
  * @param login The canonical login document, without the number.
+ * @param stores None for `auth login` (no token saved before the login is); the shared ones for a login from the
+ *   environment, so the session after it reuses this token instead of a new one revoking it (Toss).
  * @return The account's number as the broker shows it.
  * @throws std::runtime_error naming whether the read reached the broker and a short code, never the broker's text.
  */
 template <typename Client>
-std::string discover_account(const std::string& login) {
+std::string discover_account(
+  const std::string& login, const algotradelib::network::ClientStores& stores = algotradelib::network::ClientStores{}
+) {
   namespace atl = algotradelib;
   if constexpr (atl::BrokerCaps<Client>::has_account_discovery) {
     typename atl::BrokerTraits<Client>::Config config;
     config.from_json_text(login, "the login");
     // The context outlives the client, which is destroyed first.
     const auto tls = broker_tls();
-    // No token or calendar folder: one read needs neither.
-    const auto client = paced_client<Client>(*tls, std::move(config), atl::network::ClientStores{});
+    const auto client = paced_client<Client>(*tls, std::move(config), stores);
     const auto resolved = atl::resolve_account(*client, std::nullopt, std::string_view());
     if (!resolved) {
       const auto& code = resolved.error().broker_code_;
@@ -107,6 +110,7 @@ std::string discover_account(const std::string& login) {
     return resolved.value().display_number_;
   } else {
     static_cast<void>(login);
+    static_cast<void>(stores);
     throw std::logic_error("the broker's login carries its account");
   }
 }

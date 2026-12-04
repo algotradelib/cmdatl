@@ -256,6 +256,7 @@ inline std::optional<Reply> prepare_fetch(
   }
   auth::StoreAnswer answer;
   std::string kind = "store";
+  std::string hint;
   bool hooked = false;
 #if defined(CMDATL_RUN_TEST_HOOKS)
   // Test builds only: the login from a file, and the system's store never opened.
@@ -271,11 +272,14 @@ inline std::optional<Reply> prepare_fetch(
     }
     kind = store->kind();
     answer = store->get(name);
+    if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
+      hint = store->missing_hint(name);
+    }
   }
   if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
     return error_reply(
       Exit::FAILED, "auth.not_found", "no login " + name + " in the credential store: the backtest fetches with it",
-      "the operator runs " + login_command
+      hint.empty() ? "the operator runs " + login_command : hint
     );
   }
   if (answer.status_ != auth::StoreStatus::OK) {

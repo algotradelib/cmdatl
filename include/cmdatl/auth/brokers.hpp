@@ -38,7 +38,7 @@ struct Broker {
   bool has_demo_{false};
   /** @brief The fields login asks for, in order. */
   std::vector<BrokerField> fields_;
-  /** @brief The environment variables the library's `from_env()` reads for it, named in `auth status`. */
+  /** @brief The variable each field is read from in a build with `CMDATL_AUTH_ENV`, in `fields_` order. */
   std::vector<std::string> env_vars_;
   /**
    * @brief Reads a canonical document with the library's loaders, as a run will; null for a broker folder, whose
