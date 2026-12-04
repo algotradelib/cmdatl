@@ -240,7 +240,8 @@ TEST_CASE("values are checked key by key, each error at its file and line") {
     {"[data]\nfile = \"bars.csv\"", "`data.file` moved to `bars.file`: [data] is now [bars]"},
     {"[data]\nopen_point = true", "`data.open_point` moved to `bars.open_point`"},
     {"[data.columns]\nopen = \"Open\"", "`data.columns.open` moved to `bars.columns.open`"},
-    {"[build]\ncache = \"x\"", "unknown setting `build.cache` ([build] takes duckdb, indicators and order_stream)"},
+    {"[build]\ncache = \"x\"",
+      "unknown setting `build.cache` ([build] takes duckdb, indicators, order_stream and trade_stream)"},
     {"[orders]\nprice = \"last\"", "unknown setting `orders.price` ([orders] takes type and offset)"},
     {"[build]\nindicators = \"pairwise\"", "`build.indicators` is one of \"incremental\", \"naive\", \"exact\""},
     {"[build]\nalgotradelib = \"/opt/atl\"", "cmdatl builds against the algotradelib it was built with"},
@@ -932,11 +933,14 @@ TEST_CASE("a market-price rule is a build setting, never a driver argument") {
 TEST_CASE("a market-price rule comes from the spec file, not the command line") {
   const auto file = spec(WIDE_SPEC);
   std::vector<std::string> errors;
-  const auto line = cli({"replay.fill_header=r.hpp", "replay.fill_function=f", "build.order_stream=true"}, errors);
+  const auto line = cli(
+    {"replay.fill_header=r.hpp", "replay.fill_function=f", "build.trade_stream=true", "build.order_stream=true"}, errors
+  );
   const auto r = resolve({file.entries_, line}, single());
-  REQUIRE(r.errors_.size() == 3);
+  REQUIRE(r.errors_.size() == 4);
   CHECK(has(r.errors_.front(), "not on the command line"));
-  CHECK(has(r.errors_.back(), "`build.order_stream`"));
+  CHECK(has(r.errors_[2], "`build.order_stream`"));
+  CHECK(has(r.errors_.back(), "`build.trade_stream`"));
   // The order stream from the file: compiled in, never a driver argument; off by default.
   const auto plain = resolve({file.entries_}, single());
   const auto streamed = resolve({spec(WIDE_SPEC + "[build]\norder_stream = true\n").entries_}, single());
@@ -944,6 +948,14 @@ TEST_CASE("a market-price rule comes from the spec file, not the command line") 
   CHECK(streamed.resolved_.order_stream_);
   CHECK(!plain.resolved_.order_stream_);
   CHECK(streamed.resolved_.args_ == plain.resolved_.args_);
+  // The trade stream implies the order stream; undefined flow is the build's check, never a driver argument.
+  const auto traded =
+    resolve({spec(WIDE_SPEC + "[build]\ntrade_stream = true\n[replay]\nundefined_flow = true\n").entries_}, single());
+  REQUIRE(traded.errors_.empty());
+  CHECK(traded.resolved_.order_stream_);
+  CHECK(traded.resolved_.trade_stream_);
+  CHECK(traded.resolved_.undefined_flow_);
+  CHECK(traded.resolved_.args_ == plain.resolved_.args_);
 }
 
 TEST_CASE("the program's header: read against the spec, a regular file the include can name, never a driver argument") {
@@ -1143,6 +1155,12 @@ TEST_CASE("atlc check --info's data names are read in order and an atlc without 
   const auto without = sp::read_info(base + "}}", "/p/m.atls");
   REQUIRE(without);
   CHECK(without->program_.data_.empty());
+  CHECK(!without->program_.flow_);
+  // `flow`, from an atlc that reports it: a boolean.
+  const auto flow = sp::read_info(base + ",\"flow\":true}}", "/p/m.atls");
+  REQUIRE(flow);
+  CHECK(flow->program_.flow_);
+  CHECK(!sp::read_info(base + ",\"flow\":1}}", "/p/m.atls"));
   CHECK(!sp::read_info(base + ",\"data\":[{\"name\":\"b\",\"type\":\"int\"}]}}", "/p/m.atls"));
   CHECK(!sp::read_info(base + ",\"data\":[{\"name\":\"a b\",\"type\":\"real\"}]}}", "/p/m.atls"));
 }

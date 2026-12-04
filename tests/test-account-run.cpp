@@ -299,6 +299,51 @@ private:
   std::thread worker_;
 };
 
+#if defined(CMDATL_TRADE_STREAM)
+/** @brief How `run_account_child`'s stream carries trades: 0 not at all, 1 never acknowledged, 2 given up at start. */
+int& trades_mode() {
+  static int mode = 0;
+  return mode;
+}
+
+/** @brief A trade stream without a worker: its notices ready at once, its lanes never acknowledged. */
+class TradeStream {
+public:
+  static constexpr std::chrono::seconds settle{1};
+
+  void set_trades(const std::vector<atl::InstrumentId>& universe) {
+    flow_.set_lanes(universe.size());
+  }
+
+  void start() {
+    inbox_.ready(true);
+    if (trades_mode() == 2) {
+      flow_.give_up("the test's give-up");
+    }
+  }
+
+  void prepare() {}
+
+  void stop() {}
+
+  atl::OrderNoticeInbox& inbox() noexcept {
+    return inbox_;
+  }
+
+  atl::FlowBuckets& flow() noexcept {
+    return flow_;
+  }
+
+private:
+  atl::OrderNoticeInbox inbox_;
+  atl::FlowBuckets flow_;
+};
+
+// The mask keeps the trades visible to the library's source, and adds none to a stream without them.
+static_assert(atl::is_trade_stream<cmdatl::driver::MaskedStream<TradeStream>>, "MaskedStream hides the trades");
+static_assert(!atl::is_trade_stream<cmdatl::driver::MaskedStream<WorkerStream>>, "MaskedStream invents trades");
+#endif
+
 /** @brief Whether `run_account_child` gives 005930 reference data in dollars, as a US share on a Toss account. */
 bool& dollar_reference() {
   static bool on = false;
@@ -413,7 +458,19 @@ Ran run_account_child(
     };
     int code = 0;
     json::object masks;
-    if (stream) {
+    bool traded = false;
+#if defined(CMDATL_TRADE_STREAM)
+    traded = stream && trades_mode() != 0;
+#endif
+    if (traded) {
+#if defined(CMDATL_TRADE_STREAM)
+      run.order_stream_ = "starting";
+      cmdatl::driver::MaskedStream<TradeStream> trades;
+      code = cmdatl::driver::run_account(
+        run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock, &trades
+      );
+#endif
+    } else if (stream) {
       run.order_stream_ = "starting";
       run.order_stream_text_ = "the test's warning";
       cmdatl::driver::MaskedStream<WorkerStream> worker;
@@ -834,6 +891,36 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
     CHECK(!ran.run_blocked_);
   }
 }
+
+#if defined(CMDATL_TRADE_STREAM)
+TEST_CASE("an account run with trades places nothing until every lane is acknowledged and withdraws without them") {
+  // Never acknowledged: refused at the boundary, then withdrawn 60 s after the start. Given up: withdrawn at once.
+  for (const int mode : {1, 2}) {
+    const std::string reason = mode == 1 ? "trade_stream_not_ready" : "trade_stream_gave_up";
+    INFO(reason);
+    PaperFixture fixture;
+    fixture.write_config(kis_config());
+    fixture.arm();
+    one_decision();
+    trades_mode() = mode;
+    const auto ran = run_account_child(fixture, {}, false, {}, false, false, 0, {}, true);
+    trades_mode() = 0;
+    CHECK(ran.exit_ == 0);
+    CHECK(events_of(ran, "placed").empty());
+    CHECK(ran.working_after_.empty());
+    CHECK(ran.reply_.at("stopped").as_string() == reason);
+    const auto stops = events_of(ran, "stop");
+    REQUIRE(stops.size() == 1);
+    CHECK(stops.front().at("reason").as_string() == reason);
+    CHECK(stops.front().at("intent").as_string() == "withdraw");
+    if (mode == 1) {
+      const auto refused = events_of(ran, "refused");
+      REQUIRE(!refused.empty());
+      CHECK(refused.front().at("reason").as_string() == reason);
+    }
+  }
+}
+#endif
 
 TEST_CASE("an account run on minute bars warms up on the minutes so far and places on a live bar") {
   // Started at 09:05:30 with a warm-up of ten bars: the first read holds five closed minutes, fed as history; the run

@@ -175,12 +175,14 @@ inline const std::vector<Key>& keys() {
     {"replay.fill_header", Kind::PATH, {}, {}},
     {"replay.fill_function", Kind::TEXT, {}, {}},
     {"replay.shorts", Kind::BOOL, {}, {}},
+    {"replay.undefined_flow", Kind::BOOL, {}, {}},
     {"replay.periods_per_year", Kind::NUMBER, {}, {}, 0, true},
     {"orders.type", Kind::CHOICE, {}, {"market", "limit"}},
     {"orders.offset", Kind::FRACTION, {}, {}},
     {"build.duckdb", Kind::PATH, {}, {}},
     {"build.indicators", Kind::CHOICE, {}, {"incremental", "naive", "exact"}},
     {"build.order_stream", Kind::BOOL, {}, {}},
+    {"build.trade_stream", Kind::BOOL, {}, {}},
     {"evaluate.method", Kind::CHOICE, {}, {"grid", "windows", "walk-forward", "bootstrap"}, 0, false},
     {"evaluate.jobs", Kind::COUNT, {}, {}},
     {"evaluate.objective", Kind::TEXT, {}, {}},
@@ -1061,7 +1063,7 @@ inline std::optional<Error> check(Entry& e) {
     } else if (table == "data") {
       hint = " ([data.NAME] takes file, layout, column, symbol_column, time, time_format and timezone)";
     } else if (table == "build") {
-      hint = " ([build] takes duckdb, indicators and order_stream)";
+      hint = " ([build] takes duckdb, indicators, order_stream and trade_stream)";
     } else if (table == "orders") {
       hint = " ([orders] takes type and offset)";
     } else {
@@ -1364,6 +1366,8 @@ struct Program {
   std::vector<std::string> data_;
   /** @brief The names in `measures {}`, in order; empty without it (or from an atlc that reports none). */
   std::vector<std::string> measures_;
+  /** @brief Whether it reads `buy_volume` or `sell_volume` (false from an atlc that reports none). */
+  bool flow_{false};
 };
 
 /** @brief The settings checked against their program: the build's settings and the driver's arguments. */
@@ -1385,8 +1389,12 @@ struct Resolved {
   std::vector<Entry> fetch_options_;
   /** @brief `build.duckdb`, absolute, or empty. */
   std::string duckdb_;
-  /** @brief `build.order_stream`. */
+  /** @brief `build.order_stream`, or `build.trade_stream`, which implies it. */
   bool order_stream_{false};
+  /** @brief `build.trade_stream`. */
+  bool trade_stream_{false};
+  /** @brief `replay.undefined_flow`: a backtest of a flow program reads its flow undefined. */
+  bool undefined_flow_{false};
   /** @brief `market` or `limit`. */
   std::string order_type_{"market"};
   /** @brief The limit's offset as written, or empty when no setting gives one. */
@@ -1920,14 +1928,17 @@ inline std::vector<Error> resolve(
     }
   }
   // It can take another program's stream on the same login: the spec file's only.
-  if (const auto* e = get("build.order_stream"); e != nullptr && e->origin_.file_.empty()) {
-    errors.push_back(
-      Error::at(
-        e->origin_,
-        "`build.order_stream` can take the order stream another program holds on the same login: give it in the spec "
-        "file, not on the command line"
-      )
-    );
+  for (const auto* k : {"build.order_stream", "build.trade_stream"}) {
+    if (const auto* e = get(k); e != nullptr && e->origin_.file_.empty()) {
+      errors.push_back(
+        Error::at(
+          e->origin_,
+          "`" + std::string(k) +
+            "` can take the order stream another program holds on the same login: give it in the spec file, not on "
+            "the command line"
+        )
+      );
+    }
   }
   // The program's own C++ (its `extern` functions and indicators): one header, included before the generated strategy.
   if (const auto* e = get("header")) {
@@ -2322,7 +2333,8 @@ inline std::vector<Error> resolve(
     if (
       e.key_ == "strategy" || e.key_ == "bars.source" || e.key_.rfind("build.", 0) == 0 ||
       e.key_.rfind("params.", 0) == 0 || e.key_ == "replay.fill_header" || e.key_ == "replay.fill_function" ||
-      e.key_ == "bars.adapter" || e.key_.rfind("bars.options", 0) == 0 || e.key_.rfind("grid.", 0) == 0
+      e.key_ == "replay.undefined_flow" || e.key_ == "bars.adapter" || e.key_.rfind("bars.options", 0) == 0 ||
+      e.key_.rfind("grid.", 0) == 0
     ) {
       if (folder && e.key_.rfind("bars.options.", 0) == 0) {
         out.fetch_options_.push_back(e);
@@ -2361,7 +2373,9 @@ inline std::vector<Error> resolve(
     out.duckdb_ = e->value_.text();
   }
   out.indicators_ = text("build.indicators").value_or("incremental");
-  out.order_stream_ = text("build.order_stream").value_or("false") == "true";
+  out.trade_stream_ = text("build.trade_stream").value_or("false") == "true";
+  out.order_stream_ = out.trade_stream_ || text("build.order_stream").value_or("false") == "true";
+  out.undefined_flow_ = text("replay.undefined_flow").value_or("false") == "true";
   out.fill_header_ = text("replay.fill_header").value_or("");
   out.fill_function_ = text("replay.fill_function").value_or("");
   out.header_ = text("header").value_or("");
@@ -3029,6 +3043,12 @@ inline std::optional<Info> read_info(const std::string& text, const std::string&
       }
       p.data_.emplace_back(value_name->as_string());
     }
+  }
+  if (const auto* flow = facts.if_contains("flow")) {
+    if (!flow->is_bool()) {
+      return std::nullopt;
+    }
+    p.flow_ = flow->as_bool();
   }
   if (const auto* measures = facts.if_contains("measures")) {
     if (!measures->is_array() || measures->as_array().size() > MAX_ARGS) {

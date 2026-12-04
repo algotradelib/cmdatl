@@ -226,4 +226,52 @@ inline std::optional<std::pair<std::string, std::string>> interval_refusal(
   );
 }
 
+/**
+ * @brief Why a run refuses a flow program or `build.trade_stream`, or nothing: the program's flow needs the key; the key
+ *   needs a broker whose signed trade feed cmdatl supports (`builtin::Facts::trade_stream_`), one-minute bars, and no
+ *   more symbols than the feed takes.
+ * @param flow Whether the program reads `buy_volume` or `sell_volume`.
+ * @param asked `build.trade_stream`.
+ * @param facts The account's built-in broker, or null (the mock, a broker folder).
+ * @param args atlc's arguments.
+ * @return The key and why, or nothing.
+ */
+inline std::optional<std::pair<std::string, std::string>> flow_refusal(
+  bool flow, bool asked, const builtin::Facts* facts, const std::vector<std::string>& args
+) {
+  if (!flow && !asked) {
+    return std::nullopt;
+  }
+  if (!asked) {
+    return std::make_pair(
+      std::string("build.trade_stream"),
+      std::string("the program reads buy_volume or sell_volume, which only a run with build.trade_stream = true gets")
+    );
+  }
+  if (facts == nullptr || !facts->trade_stream_) {
+    return std::make_pair(
+      std::string("build.trade_stream"),
+      std::string("this account's broker has no signed trade feed cmdatl supports yet, so a run gets no flow")
+    );
+  }
+  const auto interval = atlc_value(args, "bars.interval").value_or("1d");
+  if (interval != "1m") {
+    return std::make_pair(
+      std::string("bars.interval"),
+      std::string("build.trade_stream sums trades into one-minute bars: set bars.interval = \"1m\"")
+    );
+  }
+  const auto symbols = static_cast<std::size_t>(std::count_if(args.begin(), args.end(), [](const std::string& arg) {
+    return arg.rfind("instrument.", 0) == 0;
+  }));
+  if (facts->trade_symbols_ != 0 && symbols > facts->trade_symbols_) {
+    return std::make_pair(
+      std::string("instruments"),
+      std::to_string(symbols) + " symbols: the broker's trade feed takes at most " +
+        std::to_string(facts->trade_symbols_) + " on one connection"
+    );
+  }
+  return std::nullopt;
+}
+
 } // namespace cmdatl

@@ -106,6 +106,18 @@ public:
     return stream_.inbox();
   }
 
+  /** @brief The stream's trade flow, where it carries trades. */
+  template <typename T = S>
+  auto flow() -> decltype(std::declval<T&>().flow()) {
+    return stream_.flow();
+  }
+
+  /** @brief Gives the stream its lanes, where it carries trades; before `start()`. */
+  template <typename Universe, typename T = S>
+  auto set_trades(const Universe& universe) -> decltype(std::declval<T&>().set_trades(universe)) {
+    return stream_.set_trades(universe);
+  }
+
 private:
   S stream_;
 };

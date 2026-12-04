@@ -180,6 +180,13 @@ target_compile_definitions(test-runs PRIVATE
   CMDATL_HOLD_LOCK="$<TARGET_FILE:hold-lock>"
 )
 add_test(NAME test-runs COMMAND test-runs)
+# The trade gate's case, against an algotradelib with trade flow (the run drivers' wiring comes with a broker's stream).
+get_target_property(cmdatl_test_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
+foreach(cmdatl_include IN LISTS cmdatl_test_includes)
+  if(EXISTS "${cmdatl_include}/algotradelib/src/core/trade_flow.hpp")
+    target_compile_definitions(test-runs PRIVATE CMDATL_TRADE_STREAM=1)
+  endif()
+endforeach()
 if(NOT WIN32)
   # The whole command line on KIS's shipped setup, its clients pointed at loopback servers: never installed, and the
   # one test program that compiles the KIS client's transport replacement.

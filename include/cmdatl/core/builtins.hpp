@@ -47,6 +47,8 @@ struct LoginField {
  * `order_route_`: the venue cmdatl names on an order it places, for a broker that requires one (`KRX`), or empty where
  * the broker routes an unnamed order itself or takes no venue.
  * `stream_exclusive_`: the start line's warning of the limit the broker states on its order stream, or empty.
+ * `trade_stream_`: cmdatl supports the broker's signed trade feed (`build.trade_stream`); `trade_symbols_` the most
+ * symbols that feed takes on one connection, 0 when not known.
  */
 struct Facts {
   std::string_view name_;
@@ -69,6 +71,8 @@ struct Facts {
   bool demo_bars_{false};
   std::string_view order_route_;
   std::string_view stream_exclusive_;
+  bool trade_stream_{false};
+  std::size_t trade_symbols_{0};
 };
 
 /**
@@ -99,21 +103,24 @@ inline constexpr std::array<Facts, 4> FACTS{{
     5, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_DEMO", "KIS_CANO", "KIS_ACNT_PRDT_CD", "KIS_HTS_ID"}}, 6, "kis-krx",
     "1m", "kr", "KRX", false, "",
     "KIS keeps one order-notice connection per app key: another program streaming on the same key is refused, or "
-    "refuses this run's stream"},
+    "refuses this run's stream",
+    false, 0},
   {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
     "", {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
     {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY", "KIWOOM_DEMO"}}, 3, "kiwoom-krx", "", "kr", "KRX", false, "KRX",
     "Kiwoom keeps one stream session per token: another program streaming on the same keys can displace this run's "
-    "stream, or be displaced"},
+    "stream, or be displaced",
+    false, 200},
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false, false,
     "",
     {{{"client_id", "Client id: ", false, "", "", false}, {"client_secret", "Client secret: ", true, "", "", false}}},
     2, {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false, "",
     "Toss keeps three stream connections per key and drops the oldest: other programs streaming on the same key can "
-    "drop this run's stream"},
+    "drop this run's stream",
+    false, 0},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, false, "",
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
-    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true, "", ""},
+    {{"ALPACA_KEY", "ALPACA_SECRET", "ALPACA_DEMO"}}, 3, "alpaca-iex", "", "us", "IEX", true, "", "", false, 0},
 }};
 
 /**

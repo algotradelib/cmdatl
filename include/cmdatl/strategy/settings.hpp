@@ -332,6 +332,14 @@ inline std::optional<Reply> check_given(
   if (!errors.empty()) {
     return settings_refusal(errors, given.spec_);
   }
+  // A replay's bars come from history, which holds no trades.
+  if (purpose != spec::Purpose::RUN && checked.info_.program_.flow_ && !checked.resolved_.undefined_flow_) {
+    return error_reply(
+      Exit::PROGRAM, "program.flow_unavailable",
+      "the program reads buy_volume or sell_volume, and bars from history carry no flow",
+      "set replay.undefined_flow = true to replay it with both undefined"
+    );
+  }
   return std::nullopt;
 }
 

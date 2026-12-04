@@ -413,6 +413,17 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
         return reply;
       }
     }
+    // Flow before any login is read: the mock and broker folders have no signed trade feed.
+    if (
+      const auto refusal = flow_refusal(
+        checked.info_.program_.flow_, resolved.trade_stream_, broker ? builtin::from_word(config.broker_) : nullptr,
+        args
+      )
+    ) {
+      auto reply = error_reply(Exit::USAGE, "spec.invalid", refusal->second, "fix the run spec");
+      reply.body_["key"] = refusal->first;
+      return reply;
+    }
     for (const auto& arg : args) {
       if (arg.rfind("instrument.", 0) == 0) {
         const auto symbol = arg.substr(arg.find('=') + 1);

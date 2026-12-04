@@ -213,6 +213,9 @@ json::object working_row(const atl::WorkingOrder<Tag>& row) {
 /** @brief How often the run writes a heartbeat with what it last read. */
 inline constexpr std::chrono::seconds ACCOUNT_HEARTBEAT{60};
 
+/** @brief How long after its start a run with trades waits for every lane's acknowledgement before it withdraws. */
+inline constexpr std::chrono::seconds TRADES_ACKNOWLEDGED_WITHIN{60};
+
 /** @brief What a run on an account is given: fixed by the driver, never by a run's arguments. */
 struct AccountRun {
   /** @brief The reply's base: `env` and `run`. */
@@ -714,6 +717,22 @@ int run_account(
     guarded.set_stopping([&stop]() {
       return stop.intent().has_value();
     });
+    // Trades: nothing is placed until every lane is acknowledged; a give-up for good withdraws, as a stop does.
+    [[maybe_unused]] std::optional<std::chrono::steady_clock::time_point> trades_from;
+#if defined(CMDATL_TRADE_STREAM)
+    if constexpr (atl::is_trade_stream<Stream>) {
+      guarded.set_gate([&guard, &now, stream]() -> std::optional<std::string> {
+        if (stream->flow().given_up()) {
+          guard.latch("trade_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
+          return std::string("stopping");
+        }
+        if (!stream->flow().all_acknowledged()) {
+          return std::string("trade_stream_not_ready");
+        }
+        return std::nullopt;
+      });
+    }
+#endif
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
     });
@@ -746,6 +765,17 @@ int run_account(
     on_slice = [&]() {
       sample_stream();
       const auto wall = clock.monotonic_now();
+#if defined(CMDATL_TRADE_STREAM)
+      if constexpr (atl::is_trade_stream<Stream>) {
+        if (stream->flow().given_up()) {
+          guard.latch("trade_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
+        } else if (
+          trades_from && wall - *trades_from >= TRADES_ACKNOWLEDGED_WITHIN && !stream->flow().all_acknowledged()
+        ) {
+          guard.latch("trade_stream_not_ready", atl::runner::StopIntent::WITHDRAW, now());
+        }
+      }
+#endif
       if (trading && (!heartbeat || wall - *heartbeat >= ACCOUNT_HEARTBEAT)) {
         heartbeat = wall;
         auto beat = account_heartbeat(now(), reads, guarded.phase_now());
@@ -839,6 +869,7 @@ int run_account(
         return false;
       }
       trading = true;
+      trades_from = clock.monotonic_now();
       guard.release_held();
       return true;
     };

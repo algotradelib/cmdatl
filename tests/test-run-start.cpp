@@ -93,6 +93,26 @@ TEST_CASE("the market settings a run refuses before anything is built") {
   // Served, but a week cannot be told finished while it is read.
   CHECK(cmdatl::interval_refusal({"bars.interval=1w"}, kis));
   CHECK(cmdatl::interval_refusal({"bars.interval=1d"}, {"1m"}));
+  // Flow: the key, then a broker with a signed feed (none yet), one-minute bars, the feed's symbol cap.
+  auto feed = *cmdatl::builtin::from_word("kiwoom");
+  feed.trade_stream_ = true;
+  feed.trade_symbols_ = 1;
+  const std::vector<std::string> one{"bars.interval=1m", "instrument.x=005930"};
+  const auto key = [&](bool flow, bool asked, const cmdatl::builtin::Facts* facts, std::vector<std::string> args) {
+    const auto refused = cmdatl::flow_refusal(flow, asked, facts, args);
+    return refused ? refused->first : std::string();
+  };
+  CHECK(key(false, false, nullptr, one).empty());
+  CHECK(key(true, false, &feed, one) == "build.trade_stream");
+  CHECK(key(false, true, nullptr, one) == "build.trade_stream");
+  for (const auto& facts : cmdatl::builtin::FACTS) {
+    CHECK(key(true, true, &facts, one) == "build.trade_stream");
+  }
+  CHECK(key(true, true, &feed, {"bars.interval=5m", "instrument.x=005930"}) == "bars.interval");
+  CHECK(key(true, true, &feed, {"instrument.x=005930"}) == "bars.interval");
+  CHECK(key(true, true, &feed, {"bars.interval=1m", "instrument.x=005930", "instrument.y=000660"}) == "instruments");
+  CHECK(key(true, true, &feed, one).empty());
+  CHECK(key(false, true, &feed, one).empty());
 }
 
 namespace {
@@ -615,7 +635,7 @@ TEST_CASE("the table's run command: arguments, codes and the schema version") {
     CHECK(std::find(run->errors_.begin(), run->errors_.end(), code) != run->errors_.end());
   }
   CHECK(cmdatl::check_table(table).empty());
-  CHECK(cmdatl::SCHEMA_VERSION == 27);
+  CHECK(cmdatl::SCHEMA_VERSION == 28);
 }
 
 // --- Processes, against the real atlc and algotradelib ---
@@ -1134,6 +1154,18 @@ TEST_CASE("run gives its own refusals before anything is built", "[acceptance][r
     CHECK(preset.exit_ == 2);
     CHECK(run_code(preset) == "spec.invalid");
     CHECK(preset.reply_.at("key").as_string() == "replay.fill");
+    // A program reading flow: refused before anything is built, the mock having no signed trade feed.
+    spit(
+      fixture.dir() / "flow.atls",
+      "series {\n  real lead = buy_volume - sell_volume;\n}\non_bar {\n  if (lead > 0) {\n    target(10);\n  }\n}\n"
+    );
+    spit(fixture.dir() / "flow.toml", "strategy = \"flow.atls\"\n" + spec.substr(spec.find('\n')) + orders);
+    const auto flow = run_process({(fixture.dir() / "flow.toml").string()});
+    INFO(flow.out_);
+    CHECK(flow.exit_ == 2);
+    CHECK(run_code(flow) == "spec.invalid");
+    CHECK(flow.reply_.at("key").as_string() == "build.trade_stream");
+    CHECK(!std::filesystem::exists(cache.path() / "cmdatl" / "drivers"));
   }
 }
 

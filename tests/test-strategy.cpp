@@ -89,6 +89,12 @@ std::vector<Case> cases() {
   const auto info_ok = "check out " + INFO_OK + "\n";
   return {
     {"a report", info_ok + "driver err building\ndriver out " + REPORT + "\n", 0, ""},
+    {"a flow program", "check out " + info_with("\"session\":false", "\"session\":false,\"flow\":true") + "\n", 5,
+      "program.flow_unavailable"},
+    {"a flow program, its flow undefined",
+      "check out " + info_with("\"session\":false", "\"session\":false,\"flow\":true") + "\ndriver out " + REPORT +
+        "\n",
+      0, "", true, {"replay.undefined_flow=true"}},
     {"program errors", "check out " + failed_info(PROGRAM_ERROR) + "\ncheck exit 1\n", 5, "program.invalid"},
     {"a program atlc cannot read", "check out " + failed_info(UNREADABLE) + "\ncheck exit 2\n", 5, "program.invalid"},
     {"atlc refuses cmdatl's arguments", "check out " + failed_info(USAGE_ERROR) + "\ncheck exit 2\n", 1, "atlc.failed"},
