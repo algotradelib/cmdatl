@@ -205,19 +205,9 @@ inline StreamReason trade_stream_reason(const std::string& text) {
   return TRADES_FAILED;
 }
 
-/** @brief Why an opted-in built-in broker's run has no trades. */
-inline constexpr const char* NO_BROKER_TRADES = "this broker has no trade stream in this algotradelib";
-
-/** @brief Writes `trade_stream` into `start`: null when `asked` is empty, else `asked`, with a reason for `none`. */
-inline void trade_start_fields(const std::string& asked, json::object& start) {
-  if (asked.empty()) {
-    start["trade_stream"] = nullptr;
-    return;
-  }
-  start["trade_stream"] = asked;
-  if (asked == "none") {
-    start["trade_stream_reason"] = NO_BROKER_TRADES;
-  }
+/** @brief Writes `trade_stream` into `start`: `starting` for a run with a trade stream, else null. */
+inline void trade_start_fields(bool trades, json::object& start) {
+  start["trade_stream"] = trades ? json::value("starting") : json::value(nullptr);
 }
 
 /**

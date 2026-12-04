@@ -438,7 +438,8 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = std::string("replay.fill_header");
       return reply;
     }
-    // The early refusals, with nothing built; the driver checks each again, and its checks are what count.
+    // The early refusals, with nothing built; the driver checks each again, and its checks are what count, except
+    // `flow_refusal` below, which the driver does not repeat.
     if (const auto refusal = spec_refusal(args, builtin::account_market_word(config.broker_))) {
       auto reply = error_reply(Exit::USAGE, "spec.invalid", refusal->second, "fix the run spec");
       reply.body_["key"] = refusal->first;

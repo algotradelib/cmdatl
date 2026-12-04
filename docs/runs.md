@@ -320,10 +320,10 @@ trade_stream = true # in the spec file only
   Without every acknowledgement 60 s after the start, the run withdraws (`stopped: trade_stream_not_ready`); when the trades stop for good it withdraws too (`stopped: trade_stream_gave_up`), as a signal does.
   A connection lost and regained only leaves its minutes' flow undefined.
 - The trades are compiled into the run's driver, which needs an algotradelib with trade streams: an older one refuses the build (`brew upgrade algotradelib`).
-- The `start` event says `trade_stream`: `null` when not asked, `"starting"`, or `"none"` with `trade_stream_reason` when the broker's stream carries no trades in this algotradelib (the run then polls, and its flow stays undefined).
+- On a broker's account the `start` event says `trade_stream`: `"starting"`, or `null` when not asked (a mock run's `start` has neither stream field).
 - Two events follow, as for the order stream: `{"event":"trade_stream","state":"subscribed"}` when the run first sees every symbol acknowledged, and `{"event":"trade_stream","state":"gave_up","reason":...,"message":...}` once, when the trades stop for good (the run then withdraws).
   `reason` is one of `no_symbols`, `too_many_symbols`, `tape`, `refused`, `reconnect_limit` and `failed` (anything else); the broker's or the library's own text is never shown.
-- The `heartbeat` and the `end` event gain `trade_stream` (`connecting`, `subscribed`, `gave_up` or `none`) and, with trades, `flow_minutes`: `attached`, the one-minute bars that got flow so far, and `missing`, those that did not (counted at each symbol's read of a closed minute).
+- The `heartbeat` and the `end` event gain `trade_stream` (`connecting`, `subscribed` or `gave_up`) and, with trades, `flow_minutes`: `attached`, the one-minute bars that got flow so far, and `missing`, those that did not (counted at each symbol's read of a closed minute).
 - A backtest or an evaluation of such a program is refused (`program.flow_unavailable`): bars from history carry no flow.
   `replay.undefined_flow = true` replays it with `buy_volume` and `sell_volume` undefined on every bar.
 

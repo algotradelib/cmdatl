@@ -245,11 +245,6 @@ struct AccountRun {
   std::string order_stream_;
   /** @brief The start line's warning (`starting`) or reason (`none`). */
   std::string order_stream_text_;
-  /**
-   * @brief `build.trade_stream`: empty when not asked, or `none` when the broker's stream carries no trades; a stream
-   *   that carries them is reported `starting` whatever this says.
-   */
-  std::string trade_stream_;
 };
 
 /** @brief What a reply says of an exception whose text is not shown. */
@@ -768,7 +763,7 @@ int run_account(
 #if defined(CMDATL_TRADE_STREAM)
     trades = atl::is_trade_stream<Stream>;
 #endif
-    StreamReport trade_report(trades ? "starting" : run.trade_stream_, "trade_stream", trade_stream_reason);
+    StreamReport trade_report(trades ? "starting" : "", "trade_stream", trade_stream_reason);
     const auto sample_stream = [&]() {
       if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
         stream_report.sample(stream->inbox(), now(), [&guard](json::object line) {
@@ -908,7 +903,7 @@ int run_account(
       start["symbols"] = listed;
       run_fields(run_view, run.symbols_, run.ids_, start);
       stream_start_fields(run.order_stream_, run.order_stream_text_, start);
-      trade_start_fields(trades ? std::string("starting") : run.trade_stream_, start);
+      trade_start_fields(trades, start);
       if (!events.write(start)) {
         return false;
       }

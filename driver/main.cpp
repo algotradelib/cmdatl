@@ -41,35 +41,15 @@ struct BuiltinStreamOf<Stream, true> {
 } // namespace
 
 #if defined(CMDATL_TRADE_STREAM)
-// `build.trade_stream`: the broker's stream that also carries trades, where it has one; else its order stream, and the
-// start line says the trades are `none`. `trade_stream_t` is named only here, where the driver's CMake checked for it.
-namespace {
-
-/** @brief The order stream's choice, for a broker whose stream carries no trades. */
-template <typename Trades, bool = algotradelib::is_trade_stream<Trades>>
-struct BuiltinTradesOf {
-  using type =
-    typename BuiltinStreamOf<algotradelib::order_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
-};
-
-/** @brief `MaskedStream` over the library's trade stream. */
-template <typename Trades>
-struct BuiltinTradesOf<Trades, true> {
-  using type = cmdatl::driver::MaskedStream<Trades>;
-};
-
-} // namespace
-
-using BuiltinStream = BuiltinTradesOf<algotradelib::trade_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
-inline constexpr bool ASKED_TRADES = true;
-// A broker whose feed cmdatl supports must get its trades and their gate, never the order stream alone.
+// `build.trade_stream`: the broker's stream that also carries trades. `trade_stream_t` is named only here, where the
+// driver's CMake checked for it; `cmdatl run` refuses the key for a broker without a supported feed before building.
+using BuiltinTrades = algotradelib::trade_stream_t<algotradelib::BlockingSession<BuiltinClient>>;
 static_assert(
-  !cmdatl::brokers::facts_of<BuiltinClient>().trade_stream_ || algotradelib::is_trade_stream<BuiltinStream>,
-  "cmdatl supports this broker's trade feed, but this algotradelib gives its session no trade stream"
+  algotradelib::is_trade_stream<BuiltinTrades>, "build.trade_stream on a broker whose session has no trade stream"
 );
+using BuiltinStream = cmdatl::driver::MaskedStream<BuiltinTrades>;
 #else
 using BuiltinStream = BuiltinStreamOf<algotradelib::order_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
-inline constexpr bool ASKED_TRADES = false;
 #endif
 inline constexpr bool ASKED_STREAM = true;
 #else
@@ -78,7 +58,6 @@ inline constexpr bool ASKED_STREAM = true;
 #endif
 using BuiltinStream = cmdatl::driver::NoOrderStream;
 inline constexpr bool ASKED_STREAM = false;
-inline constexpr bool ASKED_TRADES = false;
 #endif
 #elif defined(CMDATL_DRIVER_USER)
 // A broker folder's adapter, copied into the build by cmdatl run, before the folder's part of the run.
@@ -233,7 +212,7 @@ int main(int argc, char** argv) {
 #if defined(CMDATL_DRIVER_BUILTIN)
   // A built-in broker's account: the bars come from the broker, so only the symbols and the strategy are read from the
   // arguments.
-  return cmdatl::driver::builtin_account_main<Program, BuiltinClient, BuiltinStream, ASKED_STREAM, ASKED_TRADES>(
+  return cmdatl::driver::builtin_account_main<Program, BuiltinClient, BuiltinStream, ASKED_STREAM>(
     argc, argv,
     [](const std::vector<std::string>& args) {
       return replay::symbols_of<Program>(settings_of(args));
