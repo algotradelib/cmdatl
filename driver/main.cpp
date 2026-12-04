@@ -62,6 +62,11 @@ struct BuiltinTradesOf<Trades, true> {
 
 using BuiltinStream = BuiltinTradesOf<algotradelib::trade_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
 inline constexpr bool ASKED_TRADES = true;
+// A broker whose feed cmdatl supports must get its trades and their gate, never the order stream alone.
+static_assert(
+  !cmdatl::brokers::facts_of<BuiltinClient>().trade_stream_ || algotradelib::is_trade_stream<BuiltinStream>,
+  "cmdatl supports this broker's trade feed, but this algotradelib gives its session no trade stream"
+);
 #else
 using BuiltinStream = BuiltinStreamOf<algotradelib::order_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
 inline constexpr bool ASKED_TRADES = false;
