@@ -468,6 +468,8 @@ struct Request {
   std::optional<auth::AdapterSnapshot> adapter_{};
   /** @brief `build.order_stream`. */
   bool order_stream_{false};
+  /** @brief `build.trade_stream`, which implies `order_stream_`. */
+  bool trade_stream_{false};
 };
 
 /**
@@ -491,6 +493,11 @@ inline bool streams_orders(const Request& request) {
   return request.order_stream_ && request.kind_ == DriverKind::RUN && (!request.broker_.empty() || request.adapter_);
 }
 
+/** @brief Whether the driver is built with the trade stream: asked, with the order stream, on a built-in broker. */
+inline bool streams_trades(const Request& request) {
+  return request.trade_stream_ && streams_orders(request) && !request.broker_.empty();
+}
+
 /** @brief The key's fields that come from the request alone, in the key's order. */
 inline std::vector<std::string> shape_extras(const Request& request) {
   std::vector<std::string> extra;
@@ -511,6 +518,9 @@ inline std::vector<std::string> shape_extras(const Request& request) {
   // Its own shape; without the key the key is unchanged.
   if (streams_orders(request)) {
     extra.push_back("order_stream");
+  }
+  if (streams_trades(request)) {
+    extra.push_back("trade_stream");
   }
   return extra;
 }
@@ -892,6 +902,9 @@ inline std::optional<Reply> build_driver(
     }
     if (streams_orders(request)) {
       configure.push_back("-DCMDATL_ORDER_STREAM=ON");
+    }
+    if (streams_trades(request)) {
+      configure.push_back("-DCMDATL_TRADE_STREAM=ON");
     }
     if (store) {
       configure.push_back("-DCMDATL_STORE=ON");

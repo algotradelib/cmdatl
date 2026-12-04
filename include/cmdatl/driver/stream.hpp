@@ -1,7 +1,8 @@
 #pragma once
 
 // A run's order stream as cmdatl wraps and reports it. Names no library stream API, so a driver without
-// `build.order_stream` builds against an algotradelib that has none; the inbox's text is never printed.
+// `build.order_stream` builds against an algotradelib that has none; the inbox's text is never printed. The trades'
+// minute counts name the library's `FlowGap`, so they are compiled only with `CMDATL_TRADE_STREAM`.
 
 #include "../system/process.hpp"
 #include "./events.hpp"
@@ -12,6 +13,13 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+
+#if defined(CMDATL_TRADE_STREAM)
+#include <algotradelib/core>
+
+#include <cstddef>
+#include <cstdint>
+#endif
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
 #include <future>
@@ -167,6 +175,51 @@ inline StreamReason stream_reason(const std::string& text) {
   return STREAM_FAILED;
 }
 
+/** @brief Any trades' give-up not known. */
+inline constexpr StreamReason TRADES_FAILED{"failed", "the trade stream stopped; the run withdraws"};
+
+/** @brief The library's fixed reason `text` for the trades, matched exactly, as a run says it; `TRADES_FAILED` else. */
+inline StreamReason trade_stream_reason(const std::string& text) {
+  struct Known {
+    const char* text_;
+    StreamReason reason_;
+  };
+  static constexpr Known KNOWN[]{
+    {"the Kiwoom trade stream has no symbols", {"no_symbols", "the run has no symbols to stream; the run withdraws"}},
+    {"more symbols than Kiwoom streams on one session (200)",
+      {"too_many_symbols", "more symbols than the broker streams on one connection; the run withdraws"}},
+    {"the client reads another tape than KRX, the one the trade stream carries",
+      {"tape", "the run's bars come from another tape than the trades; the run withdraws"}},
+    {"Kiwoom refused the trade registration (REG of 0B)",
+      {"refused", "the broker refused the trade subscription; the run withdraws"}},
+    {"Kiwoom refused the order-notice registration (REG)",
+      {"refused", "the broker refused the stream's registration; the run withdraws"}},
+    {"the Kiwoom stream reached its reconnect limit",
+      {"reconnect_limit", "the stream lost its connection too often; the run withdraws"}},
+  };
+  for (const auto& known : KNOWN) {
+    if (text == known.text_) {
+      return known.reason_;
+    }
+  }
+  return TRADES_FAILED;
+}
+
+/** @brief Why an opted-in built-in broker's run has no trades. */
+inline constexpr const char* NO_BROKER_TRADES = "this broker has no trade stream in this algotradelib";
+
+/** @brief Writes `trade_stream` into `start`: null when `asked` is empty, else `asked`, with a reason for `none`. */
+inline void trade_start_fields(const std::string& asked, json::object& start) {
+  if (asked.empty()) {
+    start["trade_stream"] = nullptr;
+    return;
+  }
+  start["trade_stream"] = asked;
+  if (asked == "none") {
+    start["trade_stream_reason"] = NO_BROKER_TRADES;
+  }
+}
+
 /**
  * @brief Writes `order_stream` into `start`: null when `asked` is empty, `starting` with `order_stream_warning`, or
  *   `none` with `order_stream_reason`, either from `text`.
@@ -184,45 +237,77 @@ inline void stream_start_fields(const std::string& asked, const std::string& tex
   }
 }
 
-/** @brief Says `subscribed` at the first readiness seen and `gave_up` once; keeps the heartbeat's state. */
+/**
+ * @brief Says `subscribed` at the first readiness seen and `gave_up` once, as events named `event`; keeps the
+ *   heartbeat's state.
+ */
 class StreamReport {
 public:
-  /** @brief For `asked`: empty, `starting` or `none`. */
-  explicit StreamReport(const std::string& asked)
+  /**
+   * @brief For `asked`: empty, `starting` or `none`.
+   * @param asked What the start line said.
+   * @param event The events' name: `order_stream`, or `trade_stream` for the trades.
+   * @param reason_of The fixed reason of a give-up's text.
+   */
+  explicit StreamReport(
+    const std::string& asked, const char* event = "order_stream",
+    StreamReason (*reason_of)(const std::string&) = stream_reason
+  )
   : state_(
       asked == "starting" ?
         "connecting" :
         asked == "none" ?
         "none" :
         ""
-    ) {}
+    ),
+    event_(event),
+    reason_of_(reason_of) {}
 
   /** @brief Samples `inbox` and hands `emit` the event a change calls for, stamped `at`. */
   template <typename Inbox, typename Emit>
   void sample(const Inbox& inbox, std::chrono::system_clock::time_point at, Emit&& emit) {
+    observe(
+      inbox.given_up(),
+      [&inbox]() {
+        return std::string(inbox.reason());
+      },
+      inbox.is_ready(), at, std::forward<Emit>(emit)
+    );
+  }
+
+  /**
+   * @brief Takes the stream's state and hands `emit` the event a change calls for, stamped `at`.
+   * @param given_up Whether it gave up for the run.
+   * @param reason Gives the give-up's text.
+   * @param ready Whether it is subscribed (for trades: every lane acknowledged).
+   * @param at The instant.
+   * @param emit Takes an event.
+   */
+  template <typename Reason, typename Emit>
+  void observe(bool given_up, Reason&& reason, bool ready, std::chrono::system_clock::time_point at, Emit&& emit) {
     if (gave_up_) {
       return;
     }
-    if (inbox.given_up()) {
+    if (given_up) {
       gave_up_ = true;
       state_ = "gave_up";
-      const auto reason = stream_reason(inbox.reason());
+      const auto said = reason_of_(reason());
       emit(
         json::object{
-          {"event", "order_stream"}, {"at", at_text(at)}, {"state", "gave_up"}, {"reason", reason.code_},
-          {"message", reason.message_}
+          {"event", event_}, {"at", at_text(at)}, {"state", "gave_up"}, {"reason", said.code_},
+          {"message", said.message_}
         }
       );
       return;
     }
-    if (!inbox.is_ready()) {
+    if (!ready) {
       state_ = "connecting";
       return;
     }
     state_ = "subscribed";
     if (!subscribed_) {
       subscribed_ = true;
-      emit(json::object{{"event", "order_stream"}, {"at", at_text(at)}, {"state", "subscribed"}});
+      emit(json::object{{"event", event_}, {"at", at_text(at)}, {"state", "subscribed"}});
     }
   }
 
@@ -233,9 +318,32 @@ public:
 
 private:
   std::string state_;
+  const char* event_;
+  StreamReason (*reason_of_)(const std::string&);
   bool subscribed_{false};
   bool gave_up_{false};
 };
+
+#if defined(CMDATL_TRADE_STREAM)
+/**
+ * @brief The trades' minutes so far, for the heartbeat and the end: `attached` got flow, `missing` did not, counted
+ *   at each symbol's REST read of a one-minute bar (the library's `FlowBuckets::count`).
+ * @param flow The stream's buckets.
+ * @return `{"attached": n, "missing": n}`.
+ */
+template <typename Flow>
+json::object flow_minutes(const Flow& flow) {
+  static_assert(static_cast<int>(algotradelib::FlowGap::NONE) == 0, "the gaps after NONE are the missing minutes");
+  std::size_t missing = 0;
+  for (std::size_t gap = 1; gap < algotradelib::flow_gap_count; ++gap) {
+    missing += flow.count(static_cast<algotradelib::FlowGap>(gap));
+  }
+  return json::object{
+    {"attached", static_cast<std::uint64_t>(flow.count(algotradelib::FlowGap::NONE))},
+    {"missing", static_cast<std::uint64_t>(missing)},
+  };
+}
+#endif
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
 /** @brief Test-only: a stream whose worker idles until `stop()`, for the mock run's driver. */

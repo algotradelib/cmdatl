@@ -40,11 +40,40 @@ struct BuiltinStreamOf<Stream, true> {
 
 } // namespace
 
+#if defined(CMDATL_TRADE_STREAM)
+// `build.trade_stream`: the broker's stream that also carries trades, where it has one; else its order stream, and the
+// start line says the trades are `none`. `trade_stream_t` is named only here, where the driver's CMake checked for it.
+namespace {
+
+/** @brief The order stream's choice, for a broker whose stream carries no trades. */
+template <typename Trades, bool = algotradelib::is_trade_stream<Trades>>
+struct BuiltinTradesOf {
+  using type =
+    typename BuiltinStreamOf<algotradelib::order_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
+};
+
+/** @brief `MaskedStream` over the library's trade stream. */
+template <typename Trades>
+struct BuiltinTradesOf<Trades, true> {
+  using type = cmdatl::driver::MaskedStream<Trades>;
+};
+
+} // namespace
+
+using BuiltinStream = BuiltinTradesOf<algotradelib::trade_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
+inline constexpr bool ASKED_TRADES = true;
+#else
 using BuiltinStream = BuiltinStreamOf<algotradelib::order_stream_t<algotradelib::BlockingSession<BuiltinClient>>>::type;
+inline constexpr bool ASKED_TRADES = false;
+#endif
 inline constexpr bool ASKED_STREAM = true;
 #else
+#if defined(CMDATL_TRADE_STREAM)
+#error "build.trade_stream implies build.order_stream: CMDATL_TRADE_STREAM needs CMDATL_ORDER_STREAM"
+#endif
 using BuiltinStream = cmdatl::driver::NoOrderStream;
 inline constexpr bool ASKED_STREAM = false;
+inline constexpr bool ASKED_TRADES = false;
 #endif
 #elif defined(CMDATL_DRIVER_USER)
 // A broker folder's adapter, copied into the build by cmdatl run, before the folder's part of the run.
@@ -199,7 +228,7 @@ int main(int argc, char** argv) {
 #if defined(CMDATL_DRIVER_BUILTIN)
   // A built-in broker's account: the bars come from the broker, so only the symbols and the strategy are read from the
   // arguments.
-  return cmdatl::driver::builtin_account_main<Program, BuiltinClient, BuiltinStream, ASKED_STREAM>(
+  return cmdatl::driver::builtin_account_main<Program, BuiltinClient, BuiltinStream, ASKED_STREAM, ASKED_TRADES>(
     argc, argv,
     [](const std::vector<std::string>& args) {
       return replay::symbols_of<Program>(settings_of(args));

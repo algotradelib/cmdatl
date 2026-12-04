@@ -863,7 +863,9 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
     CHECK(std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
     if (!stream) {
       CHECK(start.at("order_stream").is_null());
+      CHECK(start.at("trade_stream").is_null());
       CHECK(!beats.front().contains("order_stream"));
+      CHECK(!beats.front().contains("trade_stream"));
       CHECK(events_of(ran, "order_stream").empty());
       // Asked where there is none (Toss, a broker folder): the start says so with a fixed reason, and so does the
       // heartbeat.
@@ -918,7 +920,34 @@ TEST_CASE("an account run with trades places nothing until every lane is acknowl
       REQUIRE(!refused.empty());
       CHECK(refused.front().at("reason").as_string() == reason);
     }
+    // The start, the heartbeat and the end say the trades' state; a give-up is said once, under a fixed code.
+    REQUIRE(!ran.events_.empty());
+    CHECK(ran.events_.front().at("trade_stream").as_string() == "starting");
+    const auto said = events_of(ran, "trade_stream");
+    const auto ends = events_of(ran, "end");
+    REQUIRE(ends.size() == 1);
+    CHECK(ends.front().at("flow_minutes").at("attached").as_int64() == 0);
+    if (mode == 1) {
+      CHECK(said.empty());
+      CHECK(ends.front().at("trade_stream").as_string() == "connecting");
+      const auto beats = events_of(ran, "heartbeat");
+      REQUIRE(!beats.empty());
+      CHECK(beats.front().at("trade_stream").as_string() == "connecting");
+      CHECK(beats.front().at("flow_minutes").at("missing").as_int64() == 0);
+    } else {
+      REQUIRE(said.size() == 1);
+      CHECK(said.front().at("state").as_string() == "gave_up");
+      CHECK(said.front().at("reason").as_string() == "failed");
+      CHECK(said.front().at("message").as_string() == cmdatl::driver::TRADES_FAILED.message_);
+      CHECK(ends.front().at("trade_stream").as_string() == "gave_up");
+    }
   }
+  // The library's fixed reasons, each under its code; any other text is `failed`.
+  CHECK(
+    std::string(cmdatl::driver::trade_stream_reason("Kiwoom refused the trade registration (REG of 0B)").code_) ==
+    "refused"
+  );
+  CHECK(std::string(cmdatl::driver::trade_stream_reason("the test's give-up").code_) == "failed");
 }
 #endif
 

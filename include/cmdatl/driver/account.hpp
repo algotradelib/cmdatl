@@ -245,6 +245,11 @@ struct AccountRun {
   std::string order_stream_;
   /** @brief The start line's warning (`starting`) or reason (`none`). */
   std::string order_stream_text_;
+  /**
+   * @brief `build.trade_stream`: empty when not asked, or `none` when the broker's stream carries no trades; a stream
+   *   that carries them is reported `starting` whatever this says.
+   */
+  std::string trade_stream_;
 };
 
 /** @brief What a reply says of an exception whose text is not shown. */
@@ -758,12 +763,46 @@ int run_account(
     RunView run_view;
     // The stream's inbox, never its text.
     StreamReport stream_report(run.order_stream_);
+    // The trades' acknowledgements and give-up, never their text.
+    bool trades = false;
+#if defined(CMDATL_TRADE_STREAM)
+    trades = atl::is_trade_stream<Stream>;
+#endif
+    StreamReport trade_report(trades ? "starting" : run.trade_stream_, "trade_stream", trade_stream_reason);
     const auto sample_stream = [&]() {
       if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
         stream_report.sample(stream->inbox(), now(), [&guard](json::object line) {
           guard.emit(std::move(line));
         });
       }
+#if defined(CMDATL_TRADE_STREAM)
+      if constexpr (atl::is_trade_stream<Stream>) {
+        auto& flow = stream->flow();
+        trade_report.observe(
+          flow.given_up(),
+          [&flow]() {
+            const char* reason = flow.reason();
+            return std::string(reason != nullptr ? reason : "");
+          },
+          flow.all_acknowledged(), now(),
+          [&guard](json::object line) {
+            guard.emit(std::move(line));
+          }
+        );
+      }
+#endif
+    };
+    // The heartbeat's and the end's trade fields: the state, and with a trade stream its minutes so far.
+    const auto trade_fields = [&](json::object& line) {
+      if (trade_report.state().empty()) {
+        return;
+      }
+      line["trade_stream"] = trade_report.state();
+#if defined(CMDATL_TRADE_STREAM)
+      if constexpr (atl::is_trade_stream<Stream>) {
+        line["flow_minutes"] = flow_minutes(stream->flow());
+      }
+#endif
     };
     on_slice = [&]() {
       sample_stream();
@@ -786,6 +825,7 @@ int run_account(
         if (!stream_report.state().empty()) {
           beat["order_stream"] = stream_report.state();
         }
+        trade_fields(beat);
         guard.emit(std::move(beat));
       }
       ends.drain([&guard](json::object event) {
@@ -868,6 +908,7 @@ int run_account(
       start["symbols"] = listed;
       run_fields(run_view, run.symbols_, run.ids_, start);
       stream_start_fields(run.order_stream_, run.order_stream_text_, start);
+      trade_start_fields(trades ? std::string("starting") : run.trade_stream_, start);
       if (!events.write(start)) {
         return false;
       }
@@ -1061,12 +1102,12 @@ int run_account(
     body["result"] = exit == Exit::OK ? "ended" : "unknown";
     // A give-up after the last slice is still said.
     sample_stream();
-    (void)events.write(
-      json::object{
-        {"event", "end"}, {"at", at_text(now())}, {"exit", static_cast<int>(exit)}, {"result", body["result"]},
-        {"left_resting", left_resting}
-      }
-    );
+    json::object end{
+      {"event", "end"}, {"at", at_text(now())}, {"exit", static_cast<int>(exit)}, {"result", body["result"]},
+      {"left_resting", left_resting}
+    };
+    trade_fields(end);
+    (void)events.write(end);
     return write_run_reply(body, exit);
   } catch (const std::exception& error) {
     const char* text = run.opaque_errors_ ? OPAQUE_EXCEPTION : error.what();

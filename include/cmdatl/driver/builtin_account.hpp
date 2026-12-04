@@ -36,8 +36,9 @@ struct BuiltinBrokerTest;
  * @tparam Client The broker's blocking client.
  * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
+ * @tparam TRADES Whether it asked for trades too (`build.trade_stream`).
  */
-template <typename Client, typename Stream = NoOrderStream, bool ASKED = false>
+template <typename Client, typename Stream = NoOrderStream, bool ASKED = false, bool TRADES = false>
 class BuiltinAccountBroker {
 public:
   /** @brief Whether a second login, the real one, is read for market data on demo. */
@@ -137,6 +138,10 @@ public:
       run.order_stream_ = streams ? "starting" : "none";
       run.order_stream_text_ = streams ? std::string(brokers::facts_of<Client>().stream_exclusive_) : NO_BROKER_STREAM;
     }
+    if constexpr (TRADES) {
+      // `run_account` reports a stream carrying trades as `starting` whatever this says.
+      run.trade_stream_ = "none";
+    }
     if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
       // Destroyed after the reply and before `sessions`, whose client and TLS context it borrows.
       Stream stream(sessions.tls(), sessions.client(), sessions.trading().account());
@@ -164,6 +169,7 @@ private:
  * @tparam Client The broker's blocking client.
  * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
+ * @tparam TRADES Whether it asked for trades too (`build.trade_stream`).
  * @tparam Symbols A callable from the run's arguments to its symbols.
  * @tparam Make A callable from the run's arguments and instruments to the program.
  * @param argc The count.
@@ -173,11 +179,11 @@ private:
  * @return The exit.
  */
 template <
-  typename Program, typename Client, typename Stream = NoOrderStream, bool ASKED = false, typename Symbols,
-  typename Make
+  typename Program, typename Client, typename Stream = NoOrderStream, bool ASKED = false, bool TRADES = false,
+  typename Symbols, typename Make
 >
 int builtin_account_main(int argc, char** argv, Symbols symbols_of, Make make) {
-  BuiltinAccountBroker<Client, Stream, ASKED> broker;
+  BuiltinAccountBroker<Client, Stream, ASKED, TRADES> broker;
   return account_main<Program>(argc, argv, std::move(symbols_of), std::move(make), broker);
 }
 

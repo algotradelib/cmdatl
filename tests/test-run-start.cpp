@@ -535,6 +535,9 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
   const auto streaming = build::shape_extras(request);
   CHECK(polling == std::vector<std::string>{"broker=kis"});
   CHECK(streaming == std::vector<std::string>{"broker=kis", "order_stream"});
+  // So are the trades, which come with the order stream.
+  request.trade_stream_ = true;
+  CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "order_stream", "trade_stream"});
   request.broker_.clear();
   CHECK(build::shape_extras(request).empty());
 }

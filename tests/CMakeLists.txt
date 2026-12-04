@@ -111,6 +111,16 @@ target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
 # A KIS, Kiwoom or Toss account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes
 # (checked by a test); never run here (it would call the broker). KIS's and Kiwoom's as a run spec with
 # build.order_stream builds them, so their streams compile; Toss's without it, the path every run without the key takes.
+# Kiwoom's with build.trade_stream too, where the algotradelib has trade streams (`trade_stream_t`), as the driver's
+# own CMake checks.
+get_target_property(cmdatl_test_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
+set(cmdatl_test_trades "")
+foreach(cmdatl_include IN LISTS cmdatl_test_includes)
+  if(EXISTS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp")
+    file(STRINGS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp" cmdatl_test_trades
+      REGEX "using trade_stream_t")
+  endif()
+endforeach()
 foreach(broker IN ITEMS kis kiwoom tossinvest)
   add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
   target_include_directories(driver-${broker} PRIVATE
@@ -121,6 +131,9 @@ foreach(broker IN ITEMS kis kiwoom tossinvest)
   )
   if(NOT broker STREQUAL "tossinvest")
     target_compile_definitions(driver-${broker} PRIVATE CMDATL_ORDER_STREAM=1)
+  endif()
+  if(broker STREQUAL "kiwoom" AND cmdatl_test_trades)
+    target_compile_definitions(driver-${broker} PRIVATE CMDATL_TRADE_STREAM=1)
   endif()
   target_link_libraries(driver-${broker} PRIVATE cmdatl_core)
 endforeach()
@@ -181,7 +194,6 @@ target_compile_definitions(test-runs PRIVATE
 )
 add_test(NAME test-runs COMMAND test-runs)
 # The trade gate's case, against an algotradelib with trade flow (the run drivers' wiring comes with a broker's stream).
-get_target_property(cmdatl_test_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
 foreach(cmdatl_include IN LISTS cmdatl_test_includes)
   if(EXISTS "${cmdatl_include}/algotradelib/src/core/trade_flow.hpp")
     target_compile_definitions(test-runs PRIVATE CMDATL_TRADE_STREAM=1)
