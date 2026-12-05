@@ -896,6 +896,8 @@ TEST_CASE("open points match the program and the data") {
       "give a C++ function's name"},
     {"[bars]\nfile = \"c\"\n[replay]\nfill_header = \"r.hpp\"\nfill_function = \"f\"\n[orders]\ntype = \"limit\"",
       &plain, "prices market orders"},
+    {"[bars]\nfile = \"c\"\n[replay]\nmarket = \"kr\"\nprice_rule = \"us-equity\"", &plain,
+      "is for replay.market = \"us\""},
   };
   for (const auto& [src, program, says] : cases) {
     const auto r = run("strategy = \"m.atls\"\n" + src + "\n", *program);

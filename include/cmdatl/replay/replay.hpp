@@ -38,6 +38,14 @@
 #include <algotradelib/krx>
 #endif
 
+// The US equity grid (`replay.price_rule = us-equity`): the public header where the library has one, else the one the
+// library's Alpaca adapter includes, which every algotradelib cmdatl builds against has.
+#if __has_include(<algotradelib/us>)
+#include <algotradelib/us>
+#else
+#include <algotradelib/src/brokers/common/us.hpp>
+#endif
+
 /**
  * @file
  * @brief The replay of a strategy `atlc build` generated: the run settings as `key=value` arguments, the bars (wide
@@ -376,6 +384,27 @@ inline std::string market_of(const Settings& s) {
     }
   }
   return "us";
+}
+
+/**
+ * @brief The price grid `replay.price_rule` names, in place of the market's own.
+ * @param s The settings.
+ * @param market The replay's market (`market_of`).
+ * @return The US equity grid for `us-equity`; nothing without the key (the market's rule, `instrument_of`).
+ * @throws std::invalid_argument for another value, or `us-equity` on a market other than `us`.
+ */
+inline std::optional<atl::PriceRule> price_rule_of(const Settings& s, const std::string& market) {
+  const auto rule = s.get("replay.price_rule");
+  if (!rule) {
+    return std::nullopt;
+  }
+  if (*rule != "us-equity") {
+    throw std::invalid_argument("replay.price_rule: '" + *rule + "' is not us-equity");
+  }
+  if (market != "us") {
+    throw std::invalid_argument("replay.price_rule = us-equity is for replay.market = us; this replay is " + market);
+  }
+  return atl::us::equity_price_rule();
 }
 
 /** @brief One symbol's bars from an OHLCV source, in time order. */
@@ -1539,8 +1568,12 @@ inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& 
   atl::backtest::ReplayConfig replay;
   replay.cash_ = decimal_of(s.get_or("replay.cash", market == "kr" ? "100000000" : "100000"), "replay.cash");
   replay.currency_ = atl::Currency{market == "kr" ? "KRW" : "USD"};
+  const auto rule = price_rule_of(s, market);
   for (const auto& symbol : data.symbols_) {
     replay.instruments_.push_back(instrument_of(symbol, market));
+    if (rule) {
+      replay.instruments_.back().price_rule_ = *rule;
+    }
   }
   replay.session_ = session_of(market);
   replay.series_capacity_ = 512;

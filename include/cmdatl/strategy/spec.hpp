@@ -166,6 +166,7 @@ inline const std::vector<Key>& keys() {
     {"replay.from", Kind::DATE, {}, {}},
     {"replay.to", Kind::DATE, {}, {}},
     {"replay.market", Kind::CHOICE, {}, {"us", "kr"}},
+    {"replay.price_rule", Kind::CHOICE, {}, {"us-equity"}},
     {"replay.cash", Kind::NUMBER, {}, {}, 0, true},
     {"replay.commission", Kind::NUMBER, {}, {}, 0, false},
     {"replay.min_commission", Kind::NUMBER, {}, {}, 0, false},
@@ -2011,16 +2012,12 @@ inline std::vector<Error> resolve(
       }
     }
   }
-  // A session program's edges come from the market's session window: the market stated, or the one the replay
-  // infers (kr for a KIS, Kiwoom, Toss or KRX store, else us). Only US intraday bars are refused: daylight saving moves
-  // the session an hour, and a file spanning both seasons would meet closes in winter and silently miss them in summer.
-  // A market that meets no edge at all (Korean minute bars read as us) fails the replay instead.
-  if (program.session_ && !daily) {
-    const auto* market = get("replay.market");
-    std::string effective = "us";
-    if (market != nullptr) {
-      effective = market->value_.text();
-    } else if (const auto* store = get("bars.store")) {
+  // The market stated, or the one the replay infers: kr for a KIS, Kiwoom, Toss or KRX store, else us.
+  const auto effective_market = [&get]() {
+    if (const auto* market = get("replay.market")) {
+      return market->value_.text();
+    }
+    if (const auto* store = get("bars.store")) {
       const auto first = store->value_.type_ == Value::Type::LIST ?
         (store->value_.items_.empty() ? std::string() : store->value_.items_.front().text()) :
         store->value_.text();
@@ -2029,10 +2026,23 @@ inline std::vector<Error> resolve(
         source.rfind("kis", 0) == 0 || source.rfind("kiwoom", 0) == 0 || source.rfind("toss", 0) == 0 ||
         source.find("krx") != std::string::npos
       ) {
-        effective = "kr";
+        return std::string("kr");
       }
     }
-    if (effective == "us") {
+    return std::string("us");
+  };
+  // The US equity grid is for a us replay: a kr replay prices on KRX's table already.
+  if (const auto* rule = get("replay.price_rule"); rule != nullptr && effective_market() != "us") {
+    errors.push_back(
+      Error::at(rule->origin_, "`replay.price_rule` = \"us-equity\" is for replay.market = \"us\"; this replay is kr")
+    );
+  }
+  // A session program's edges come from the market's session window. Only US intraday bars are refused: daylight
+  // saving moves the session an hour, and a file spanning both seasons would meet closes in winter and silently miss
+  // them in summer. A market that meets no edge at all (Korean minute bars read as us) fails the replay instead.
+  if (program.session_ && !daily) {
+    const auto* market = get("replay.market");
+    if (effective_market() == "us") {
       const std::string message =
         "on_open and on_close on US intraday bars would follow a fixed UTC-5 session that daylight saving moves: not "
         "supported yet (US daily bars with bars.open_point are)";

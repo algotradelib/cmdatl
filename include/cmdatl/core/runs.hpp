@@ -189,6 +189,15 @@ inline std::optional<std::pair<std::string, std::string>> spec_refusal(
       std::string("a market-price rule prices a backtest's fills; a run's fills are the market's: remove [replay] fill")
     );
   }
+  if (atlc_value(args, "replay.price_rule")) {
+    return std::make_pair(
+      std::string("replay.price_rule"),
+      std::string(
+        "a run's price grid is its market's (the mock's KRX table, a broker's reference data): remove [replay] "
+        "price_rule"
+      )
+    );
+  }
   if (atlc_value(args, "bars.open_point").value_or("false") == "true") {
     return std::make_pair(
       std::string("bars.open_point"),

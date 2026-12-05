@@ -257,12 +257,13 @@ timezone = "UTC"
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `replay.from`, `replay.to` | date: `"YYYY-MM-DD"`, or yyyymmdd as a number or string, from 1970 | the first and last bar | the dates replayed, inclusive, in UTC |
-| `replay.market` | `"us"` or `"kr"` | `"kr"` when the first store coordinate's source starts with `kis`, `kiwoom` or `toss` or contains `krx`, else `"us"` (so `alpaca-iex` is `"us"`) | `us`: USD, any price; `kr`: KRW, prices on the KRX equity tick table, also for ETFs and ETNs, whose live ladder is finer (1 KRW below 2,000 KRW, 5 KRW from 2,000 KRW), so a replay's limits and `slippage_ticks` are coarser for them and can fill differently from a live run |
+| `replay.market` | `"us"` or `"kr"` | `"kr"` when the first store coordinate's source starts with `kis`, `kiwoom` or `toss` or contains `krx`, else `"us"` (so `alpaca-iex` is `"us"`) | `us`: USD, any price (`replay.price_rule` puts it on the US equity grid); `kr`: KRW, prices on the KRX equity tick table, also for ETFs and ETNs, whose live ladder is finer (1 KRW below 2,000 KRW, 5 KRW from 2,000 KRW), so a replay's limits and `slippage_ticks` are coarser for them and can fill differently from a live run |
+| `replay.price_rule` | `"us-equity"` | none: the market's own grid | the US equity grid the installed algotradelib uses for Alpaca's limits ($0.0001 below $1, $0.01 from $1), on a `us` replay: limits round onto it (a buy down, a sell up) and `slippage_ticks` steps on it; refused on `kr` and in a run, whose grid is its market's |
 | `replay.cash` | number above 0 | 100000 (`us`), 100000000 (`kr`) | the opening cash |
 | `replay.commission` | number, 0 or more | 0 | the commission, a rate of each fill's value |
 | `replay.min_commission` | number, 0 or more | 0 | the least commission of a fill |
 | `replay.sell_tax` | number, 0 or more | 0 | the tax, a rate of each sell's value |
-| `replay.slippage_ticks` | whole number, 0 to 1e9 | 0 | slippage, in ticks |
+| `replay.slippage_ticks` | whole number, 0 to 1e9 | 0 | slippage, in ticks of the replay's grid: KRX's on `kr`, the US equity grid on `us` with `replay.price_rule`, none on `us` without it (free decimals have no tick); each step takes the tick at the price it starts from, so a sell starting at $1 steps $0.0001, and a step from a price off the grid can end off it |
 | `replay.fill` | `"next-open"`, `"decision-close"` or `"next-close"` | `"next-open"` | the price of a market order (below) |
 | `replay.fill_header` | path, in the spec file only | none | a C++ header declaring a market-price rule of your own (below); with `replay.fill_function` |
 | `replay.fill_function` | a C++ name, such as `decision_close` or `rules::decision_close`, in the spec file only | none | the rule the header declares; with `replay.fill_header` |
@@ -333,7 +334,7 @@ A fill is dated at the bar it fills against: an `on_close` exit at the next sess
 With `bars.open_point` a day is two bars and two equity points, so its counted periods a year are about twice the trading days.
 A `DAY` order still resting at an open point (a rule that named no price there) expires with it, since a daily bar ends its session.
 
-A run (`cmdatl run`) takes neither a program with `on_open` or `on_close`, nor `replay.fill` other than `next-open`, nor a market-price rule of your own, nor `bars.open_point`: a run's orders fill at the market.
+A run (`cmdatl run`) takes neither a program with `on_open` or `on_close`, nor `replay.fill` other than `next-open`, nor a market-price rule of your own, nor `bars.open_point`, nor `replay.price_rule`: a run's orders fill at the market, on its grid.
 
 ### `[params]`
 

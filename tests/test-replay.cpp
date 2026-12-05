@@ -668,6 +668,40 @@ TEST_CASE("replay main: shorts go through only with replay.shorts true") {
   CHECK(refused.out_.find("\"guard:") != std::string::npos);
 }
 
+TEST_CASE("replay main: replay.price_rule puts a us replay on the US equity grid, and us is free decimals without it") {
+  const FreshScript fresh;
+  Scratch dir;
+  const auto file = dir.write("bars.csv", flat_bars({100, 100, 100, 100, 100}));
+  const std::vector<std::string> base{"bars.source=csv", "bars.file=" + file, "bars.symbol=AAA", "instrument.x=AAA"};
+  const auto rule_of = [](std::vector<std::string> args) {
+    const auto s = settings(args);
+    return replay::replay_config(s, replay::load(s, {})).instruments_.front().price_rule_;
+  };
+  const auto at = [](const atl::PriceRule& rule, const char* price) {
+    return rule.on_tick(atl::Decimal64::parse(price)).value_or(false);
+  };
+  CHECK(at(rule_of(base), "10.005"));
+  auto grid = base;
+  grid.push_back("replay.price_rule=us-equity");
+  CHECK(!at(rule_of(grid), "10.005"));
+  CHECK(at(rule_of(grid), "10.01"));
+  CHECK(at(rule_of(grid), "0.5001"));
+  auto kr = grid;
+  kr.push_back("replay.market=kr");
+  CHECK_THROWS_AS(rule_of(kr), std::invalid_argument);
+  // Two ticks of slippage on a market buy at 100: none without a grid, two cents on it.
+  runtest::script().decisions_[1] = runtest::Decision{1, "1", true};
+  const auto fills = [&](std::vector<std::string> args) {
+    args.insert(args.end(), {"replay.slippage_ticks=2", "output.fills=" + dir.at("fills.csv")});
+    const auto ran = replay_main<runtest::Program>(args);
+    INFO(ran.err_);
+    REQUIRE(ran.exit_ == 0);
+    return slurp(dir.at("fills.csv"));
+  };
+  CHECK(fills(base).find(",AAA,buy,1,100,") != std::string::npos);
+  CHECK(fills(grid).find(",AAA,buy,1,100.02,") != std::string::npos);
+}
+
 TEST_CASE("replay main: the periods a year are counted from the replay's own curve and a given count wins") {
   const FreshScript fresh;
   Scratch dir;
