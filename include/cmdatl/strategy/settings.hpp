@@ -302,8 +302,7 @@ struct CheckedSettings {
 
 /**
  * @brief Checks the settings given against the program's facts: the program asked of atlc, then (for a run) a
- *   program with session handlers refused as the driver refuses it, and on a broker's account one with `data {}`,
- *   then every rule that reads the program.
+ *   program with session handlers refused as the driver refuses it, then every rule that reads the program.
  * @param given The settings, read by `read_given`.
  * @param atlc atlc's path.
  * @param output Where progress goes.
@@ -326,13 +325,6 @@ inline std::optional<Reply> check_given(
   if (purpose == spec::Purpose::RUN && checked.info_.program_.session_) {
     auto reply = error_reply(Exit::PROGRAM, "program.live_unsupported", SESSION_UNSUPPORTED, SESSION_UNSUPPORTED_NEXT);
     reply.body_["unsupported"] = "session";
-    return reply;
-  }
-  // Nothing feeds a data {} value on a broker's account: the driver's own refusal, before the rules that would ask for
-  // the [data.NAME] file.
-  if (purpose == spec::Purpose::RUN && broker && !checked.info_.program_.data_.empty()) {
-    auto reply = error_reply(Exit::PROGRAM, "program.live_unsupported", DATA_UNSUPPORTED, DATA_UNSUPPORTED_NEXT);
-    reply.body_["unsupported"] = "data";
     return reply;
   }
   const auto errors =

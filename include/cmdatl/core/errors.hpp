@@ -188,7 +188,7 @@ inline const std::vector<ErrorSpec>& error_catalog() {
     {"unknown.broker_refused", Exit::UNKNOWN, false,
       "the market refused it and nothing rests: cmdatl order reconcile SYMBOL shows nothing owed; do not place again in the same phase, report it"},
     {"program.live_unsupported", Exit::PROGRAM, false,
-      "a run takes programs without on_fill, on_open or on_close, warming up on at most 10,000 bars, and on a broker's account without data {}; cmdatl strategy backtest replays the rest"},
+      "a run takes programs without on_fill, on_open or on_close, warming up on at most 10,000 bars; cmdatl strategy backtest replays the rest"},
     {"program.flow_unavailable", Exit::PROGRAM, false,
       "bars from history carry no flow: set replay.undefined_flow = true to replay the program with it undefined"},
     {"spec.no_instruments", Exit::USAGE, false,

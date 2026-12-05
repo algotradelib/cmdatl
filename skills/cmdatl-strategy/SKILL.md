@@ -78,7 +78,7 @@ offset = 0.01 # a buy's limit 1 % above the price, a sell's 1 % below, inside th
 
 - A run also needs bars from a file and the operator's armed file; each missing condition is refused before anything is built, with what to do in `error.next`.
   The armed file is the operator's: never create, remove or edit it or the operator's file; on `refused.not_armed`, ask.
-- A run refuses a program with `on_open` or `on_close`, and on a broker's account one with `data {}`, before the build (exit 5, `program.live_unsupported`): backtest such a program instead (from an atlc too old to say: exit 1, `atlc.unsupported`).
+- A run refuses a program with `on_open` or `on_close` before the build (exit 5, `program.live_unsupported`): backtest such a program instead.
 - `on_open` and `on_close` follow the market's session on any bars (Korean bars in a CSV: `market = "kr"` under `[replay]`), with `open_point = true` under `[bars]` on daily bars; a backtest in which no bar opened or closed a session fails.
 - `fill = "decision-close"` under `[replay]` fills a backtest's market orders at the price the program decided on (the textbook close), instead of the next bar's open; a run refuses it.
 - `fill = "next-close"` under `[replay]` fills them at the close of the bar they fill against (zipline's price basis); an order it would fill on a weekly or monthly bar halts the backtest; a run refuses it too.

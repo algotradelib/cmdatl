@@ -240,7 +240,7 @@ timezone = "UTC"
 - Rows at one instant keep their file's order: the later row is the newer value.
 - Values through `replay.to`'s day are read; values before `replay.from` are kept, so the first bar reads the latest known.
 - The report counts the values fed (`records`), for a program with `data {}` only.
-- A run on the mock market reads each value at its first poll at or after its time; a run on a broker's account refuses a program with `data {}`.
+- A run reads each value at its first poll at or after its time.
 
 ### `[instruments]`: names to symbols
 
