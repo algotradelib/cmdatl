@@ -14,10 +14,10 @@ cmdatl run dip.toml params.lookback=30 > run.jsonl # the same, into a file
   The operator's file describes what may be placed: `limits.symbols`, the position caps (a run with several symbols gets the smallest of their caps), `order_value`, `daily_orders` (per run, per 24 hours of market time), `order_type`, `collar` and `phases`; no setting loosens them.
 - A run on the mock market needs `[replay] market = "kr"`, daily bars from a file (not a store), `[orders] type = "limit"` with an `offset` within `limits.collar`, symbols in `limits.symbols`, and the armed file: each missing one is refused before anything is built.
   It also needs a program without `on_fill`, a warm-up of at most 10,000 bars, and daily bars: those are refused by the run itself, after the program is built and before anything is placed.
-  A program with `on_open` or `on_close` is refused too: `run` learns it from `atlc check --info` and answers `program.live_unsupported` before anything is built.
-  On a broker's account a program with `data {}` is refused the same way (`unsupported: data`): nothing feeds its values there yet; backtest it.
-  So is one from an atlc too old to say whether it has `data {}` (`atlc.unsupported`).
   Every refusal says what to do in `error.next`.
+- A run on any market refuses a program with `on_open` or `on_close`: `run` learns it from `atlc check --info` and answers `program.live_unsupported` before anything is built.
+  On a broker's account a program with `data {}` is refused the same way (`unsupported: data`): nothing feeds its values there yet; backtest it.
+  One from an atlc too old to say whether it has `data {}` is refused with `atlc.unsupported` (exit 1).
 - Every placement is checked once more as the last step before the market: the armed file, a limit inside the collar of the last price, and a permitted phase, closing orders included.
   Daily bars from date-only rows end at 09:00 KST, in `open`; bars stamped at the 15:30 close fall in `post_close`, so a run of those trades only when the operator permits `post_close`.
 - The run starts at the first bar and steps through the data 15 market minutes at a time, as fast as the machine allows; at the end it withdraws whatever rests and confirms it before it reports.
@@ -349,6 +349,7 @@ amount = "1000"
   A fee the broker states on a fill is booked as stated; otherwise it is estimated from these, rounded up.
 - `cmdatl run` opens a new run: the old run's open orders are cancelled first and booked to it (`--wait-open-orders` waits for them instead), then the new run starts with `limits.budget` and no shares.
   `cmdatl run --resume` takes up the account's current run, its cash and shares, and applies the `[[limits.transfer]]` entries it has not applied yet; a new run refuses a file that lists transfers.
+  A run this cmdatl refuses (a program with `data {}`, or one from an atlc too old to say) cannot be resumed: withdraw what rests with `cmdatl order cancel SYMBOL`.
 - The order commands always take up the account's current run; with no run on the account they answer `refused.no_run` (exit 3, nothing sent); they never apply `[[limits.transfer]]`, which only `cmdatl run --resume` applies.
   On the mock account the order commands therefore need a run that only a broker account's `cmdatl run` opens: a mock run keeps its own market and journal, and opens its own run.
 - A buy must fit the run's cash less what its open buys reserve, and a sell the run's own shares less its open sells; the guard's reasons are `run_budget_exceeded`, `run_buy_needs_limit` (a market buy; cmdatl's orders carry a limit), `run_holding_exceeded` and `run_ledger_unsettled` (the run's figures unknown, as while an order's outcome is unknown), in an order command's refusal (`refused.guard`, its `detail`); a run counts them under its reply's `refused.guard`.
