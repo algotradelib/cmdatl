@@ -22,6 +22,7 @@
 #include "../account/operator.hpp"
 #include "../brokers/derive.hpp"
 #include "../core/runs.hpp"
+#include "../replay/replay.hpp"
 #include "../system/credential_pipe.hpp"
 #include "../system/process.hpp"
 #include "./account.hpp"
@@ -78,6 +79,13 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
     return run_error(
       base, Exit::PROGRAM, "program.live_unsupported", SESSION_UNSUPPORTED, SESSION_UNSUPPORTED_NEXT,
       {{"unsupported", "session"}}
+    );
+  }
+  // Nothing feeds a data {} value on a broker's account (`cmdatl run` refused it first, from atlc's facts).
+  if constexpr (replay::reads_data<Program>::value) {
+    return run_error(
+      base, Exit::PROGRAM, "program.live_unsupported", DATA_UNSUPPORTED, DATA_UNSUPPORTED_NEXT,
+      {{"unsupported", "data"}}
     );
   }
   if (const auto refusal = spec_refusal(args.atlc_, broker.market())) {

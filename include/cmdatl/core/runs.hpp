@@ -105,6 +105,15 @@ inline constexpr const char* SESSION_UNSUPPORTED_NEXT =
   "run it with cmdatl strategy backtest (intraday bars, or bars.open_point on daily ones); a run takes programs "
   "without on_open/on_close";
 
+/** @brief Why a run on a broker's account refuses a program with data {}: one wording for `run` and the driver. */
+inline constexpr const char* DATA_UNSUPPORTED =
+  "the program has data {}, and a run on a broker's account has no source for its values: they would stay undefined";
+
+/** @brief What to do with a program with data {} on a broker's account. */
+inline constexpr const char* DATA_UNSUPPORTED_NEXT =
+  "backtest it with cmdatl strategy backtest, which reads [data.NAME] files; a run on a broker's account takes "
+  "programs without data {}";
+
 /** @brief Why a run on a broker that states no buying power does not start: one wording for `run` and the driver. */
 inline constexpr const char* NO_BUYING_POWER_RUN =
   "the broker states no buying power and the operator file writes no limits.budget, so a run cannot start; nothing "

@@ -219,6 +219,30 @@ TEST_CASE("an account's market follows its broker's row and a run on Alpaca is r
   CHECK(!std::filesystem::exists(fixture.dir() / "state"));
 }
 
+TEST_CASE("a run on a broker's account refuses a program with data {} before anything is built or read") {
+  const PaperFixture fixture;
+  fixture.write_config(
+    "[account]\nbroker = \"kis\"\nnumber = \"12345678-01\"\n\n[limits]\nsymbols = [\"005930\"]\n"
+    "position = { \"005930\" = 1 }\norder_value = 1000\ndaily_orders = 3\n"
+  );
+  const ScratchDir cache;
+  const ScopedVariable own_cache("XDG_CACHE_HOME", cache.path().string());
+  auto info = INFO_OK;
+  info.replace(info.find("\"params\""), 0, "\"data\":[{\"name\":\"level\",\"type\":\"real\"}],");
+  const FakeAtlc fake("check out " + info + "\n");
+  const auto ran = fixture.json({"run", "s.toml"});
+  INFO(ran.out_ << ran.err_);
+  CHECK(ran.exit_ == 5);
+  const auto reply = json::parse(ran.out_).as_object();
+  CHECK(reply.at("unsupported").as_string() == "data");
+  const auto& error = reply.at("error").as_object();
+  CHECK(error.at("code").as_string() == "program.live_unsupported");
+  CHECK(error.at("message").as_string() == cmdatl::DATA_UNSUPPORTED);
+  CHECK(error.at("next").as_string() == cmdatl::DATA_UNSUPPORTED_NEXT);
+  CHECK(!std::filesystem::exists(fixture.dir() / "state" / "cmdatl" / "runs"));
+  CHECK(!std::filesystem::exists(cache.path() / "cmdatl" / "drivers"));
+}
+
 TEST_CASE("the driver's broker.hpp the build writes for each built-in is the fixture its compile target reads") {
   for (const auto& facts : cmdatl::builtin::FACTS) {
     const auto fixture =
@@ -638,7 +662,7 @@ TEST_CASE("the table's run command: arguments, codes and the schema version") {
     CHECK(std::find(run->errors_.begin(), run->errors_.end(), code) != run->errors_.end());
   }
   CHECK(cmdatl::check_table(table).empty());
-  CHECK(cmdatl::SCHEMA_VERSION == 28);
+  CHECK(cmdatl::SCHEMA_VERSION == 29);
 }
 
 // --- Processes, against the real atlc and algotradelib ---
