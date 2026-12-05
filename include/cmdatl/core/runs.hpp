@@ -114,6 +114,14 @@ inline constexpr const char* DATA_UNSUPPORTED_NEXT =
   "backtest it with cmdatl strategy backtest, which reads [data.NAME] files; a run on a broker's account takes "
   "programs without data {}";
 
+/**
+ * @brief Why a run on a broker's account refuses a program whose atlc does not say whether it has data {}: one wording
+ *   for `run` and the driver (`atlc.unsupported`, whose next is the catalog's).
+ */
+inline constexpr const char* DATA_UNSTATED =
+  "the atlc that compiled the program does not say whether it has data {}, which a run on a broker's account must "
+  "know: it is older than data {}";
+
 /** @brief Why a run on a broker that states no buying power does not start: one wording for `run` and the driver. */
 inline constexpr const char* NO_BUYING_POWER_RUN =
   "the broker states no buying power and the operator file writes no limits.budget, so a run cannot start; nothing "

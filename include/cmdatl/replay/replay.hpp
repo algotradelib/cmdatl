@@ -1410,6 +1410,17 @@ template <typename Strategy>
 struct reads_data<Strategy, std::void_t<decltype(Strategy::atls_reads_data)>>
 : std::bool_constant<Strategy::atls_reads_data> {};
 
+/**
+ * @brief Whether `Strategy` states `atls_reads_data` at all: atlc has since data {}; a run on a broker's account refuses
+ *   a program that does not, whatever it reads.
+ */
+template <typename Strategy, typename = void>
+struct states_data : std::false_type {};
+
+/** @brief A strategy that states `atls_reads_data`. */
+template <typename Strategy>
+struct states_data<Strategy, std::void_t<decltype(Strategy::atls_reads_data)>> : std::true_type {};
+
 /** @brief One value of a program's `data {}`, read from its `[data.NAME]` file. */
 struct DataRow {
   /** @brief When it became known. */
