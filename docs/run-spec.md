@@ -263,7 +263,7 @@ timezone = "UTC"
 | `replay.commission` | number, 0 or more | 0 | the commission, a rate of each fill's value |
 | `replay.min_commission` | number, 0 or more | 0 | the least commission of a fill |
 | `replay.sell_tax` | number, 0 or more | 0 | the tax, a rate of each sell's value |
-| `replay.slippage_ticks` | whole number, 0 to 1e9 | 0 | slippage, in ticks of the replay's grid: KRX's on `kr`, the US equity grid on `us` with `replay.price_rule`, none on `us` without it (free decimals have no tick); each step takes the tick at the price it starts from, so a sell starting at $1 steps $0.0001, and a step from a price off the grid can end off it |
+| `replay.slippage_ticks` | whole number, 0 to 1e9 | 0 | slippage, in ticks of the replay's grid: KRX's on `kr`, the US equity grid on `us` with `replay.price_rule`, none on `us` without it (free decimals have no tick); under every `replay.fill`, and never through a limit; each step takes the tick at the price it starts from, so a sell starting at $1 steps $0.0001, and a step from a price off the grid can end off it |
 | `replay.fill` | `"next-open"`, `"decision-close"` or `"next-close"` | `"next-open"` | the price of a market order (below) |
 | `replay.fill_header` | path, in the spec file only | none | a C++ header declaring a market-price rule of your own (below); with `replay.fill_function` |
 | `replay.fill_function` | a C++ name, such as `decision_close` or `rules::decision_close`, in the spec file only | none | the rule the header declares; with `replay.fill_header` |
