@@ -81,11 +81,8 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
       {{"unsupported", "session"}}
     );
   }
-  // Nothing feeds a data {} value on a broker's account (`cmdatl run` refused it first, from atlc's facts); a program
-  // that does not say whether it reads data is refused too, so an unseen one fails closed.
-  if constexpr (!replay::states_data<Program>::value) {
-    return run_error(base, Exit::FAILED, "atlc.unsupported", DATA_UNSTATED, "install a newer atlc");
-  } else if constexpr (replay::reads_data<Program>::value) {
+  // Nothing feeds a data {} value on a broker's account (`cmdatl run` refused it first, from atlc's facts).
+  if constexpr (replay::reads_data<Program>::value) {
     return run_error(
       base, Exit::PROGRAM, "program.live_unsupported", DATA_UNSUPPORTED, DATA_UNSUPPORTED_NEXT,
       {{"unsupported", "data"}}

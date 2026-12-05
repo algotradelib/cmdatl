@@ -228,17 +228,7 @@ TEST_CASE("a run on a broker's account refuses a program with data {} before any
   const ScratchDir cache;
   const ScopedVariable own_cache("XDG_CACHE_HOME", cache.path().string());
   auto info = INFO_OK;
-  info.replace(info.find("\"data\":[]"), 9, "\"data\":[{\"name\":\"level\",\"type\":\"real\"}]");
-  {
-    // An atlc that does not say whether the program has data {} (older than data {}): refused, failing closed.
-    auto unstated = INFO_OK;
-    unstated.replace(unstated.find(",\"data\":[]"), 10, "");
-    const FakeAtlc old_atlc("check out " + unstated + "\n");
-    const auto old = fixture.json({"run", "s.toml"});
-    INFO(old.out_ << old.err_);
-    CHECK(old.exit_ == 1);
-    CHECK(code_of(old.out_) == "atlc.unsupported");
-  }
+  info.replace(info.find("\"params\""), 0, "\"data\":[{\"name\":\"level\",\"type\":\"real\"}],");
   const FakeAtlc fake("check out " + info + "\n");
   const auto ran = fixture.json({"run", "s.toml"});
   INFO(ran.out_ << ran.err_);

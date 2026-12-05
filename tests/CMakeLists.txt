@@ -108,8 +108,6 @@ add_executable(driver-no-data-facts ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-no-data-facts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts)
 target_compile_definitions(driver-no-data-facts PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
-# The account drivers below take the program from account-program, which states atls_reads_data: an account driver
-# refuses a program that does not.
 # A KIS, Kiwoom or Toss account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes
 # (checked by a test); never run here (it would call the broker). KIS's and Kiwoom's as a run spec with
 # build.order_stream builds them, so their streams compile; Toss's without it, the path every run without the key takes.
@@ -126,7 +124,7 @@ endforeach()
 foreach(broker IN ITEMS kis kiwoom tossinvest)
   add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
   target_include_directories(driver-${broker} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/account-program ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
+    ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
   )
   target_compile_definitions(driver-${broker} PRIVATE
     TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}"
@@ -144,7 +142,7 @@ endforeach()
 # broker called.
 add_executable(driver-alpaca ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-alpaca PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/account-program ${CMAKE_CURRENT_SOURCE_DIR}/builtin/alpaca
+  ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/alpaca
 )
 target_compile_definitions(driver-alpaca PRIVATE
   TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="alpaca" CMDATL_ORDER_STREAM=1
@@ -168,7 +166,7 @@ foreach(adapter IN ITEMS mockbroker limited)
   file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/${adapter}/adapter" folder)
   add_executable(driver-adapter-${adapter} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
   target_include_directories(driver-adapter-${adapter} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/account-program ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/${adapter}
+    ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/${adapter}
   )
   target_compile_definitions(driver-adapter-${adapter} PRIVATE
     TOML_HEADER_ONLY=1 CMDATL_DRIVER_USER=1 CMDATL_ADAPTER_NAME="${adapter}" CMDATL_ADAPTER_FOLDER="${folder}"

@@ -1365,8 +1365,6 @@ struct Program {
   std::vector<std::pair<std::string, ParamType>> params_;
   /** @brief The names in `data {}`, in order; empty without it (or from an atlc that reports none). */
   std::vector<std::string> data_;
-  /** @brief Whether atlc reported `data` at all (every atlc since data {}). */
-  bool data_stated_{false};
   /** @brief The names in `measures {}`, in order; empty without it (or from an atlc that reports none). */
   std::vector<std::string> measures_;
   /** @brief Whether it reads `buy_volume` or `sell_volume` (false from an atlc that reports none). */
@@ -3043,7 +3041,6 @@ inline std::optional<Info> read_info(const std::string& text, const std::string&
     if (!data->is_array() || data->as_array().size() > MAX_ARGS) {
       return std::nullopt;
     }
-    p.data_stated_ = true;
     for (const auto& value : data->as_array()) {
       const auto* entry = value.if_object();
       const auto* value_name = entry == nullptr ? nullptr : entry->if_contains("name");
