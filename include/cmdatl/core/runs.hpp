@@ -97,8 +97,8 @@ inline std::optional<std::string> atlc_value(const std::vector<std::string>& arg
 
 /** @brief Why a run refuses a program with session handlers: one wording for `run` and the driver. */
 inline constexpr const char* SESSION_UNSUPPORTED =
-  "the program has on_open/on_close, and a run feeds daily bars as they close, so no bar opens a session before it "
-  "closes";
+  "the program has on_open/on_close, and a run does not dispatch them: a daily bar covers the whole session, and an "
+  "intraday bar can arrive after the phase in which it began has ended";
 
 /** @brief What to do with a program with session handlers. */
 inline constexpr const char* SESSION_UNSUPPORTED_NEXT =

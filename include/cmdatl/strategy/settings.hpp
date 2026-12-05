@@ -322,7 +322,7 @@ inline std::optional<Reply> check_given(
   if (interrupted()) {
     return interrupted_reply();
   }
-  // No bar of a run opens a session before it closes: the driver's own refusal, before the settings' rules.
+  // A run dispatches no session handler: the driver's own refusal, before the settings' rules.
   if (purpose == spec::Purpose::RUN && checked.info_.program_.session_) {
     auto reply = error_reply(Exit::PROGRAM, "program.live_unsupported", SESSION_UNSUPPORTED, SESSION_UNSUPPORTED_NEXT);
     reply.body_["unsupported"] = "session";

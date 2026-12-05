@@ -393,7 +393,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
       "leave out --resume and --wait-open-orders"
     );
   }
-  // Row 2: no bar of a run opens a session before it closes.
+  // Row 2: a run dispatches no session handler.
   if (Program::atls_session) {
     return run_error(
       base, Exit::PROGRAM, "program.live_unsupported", SESSION_UNSUPPORTED, SESSION_UNSUPPORTED_NEXT,
