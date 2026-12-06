@@ -402,6 +402,8 @@ TEST_CASE(
     ++compared;
   }
   CHECK(compared == 5);
+  // The naive indicators build roll_ols on Eigen, which the driver links.
+  CHECK(report_of({(examples / "pairs.toml").string(), "build.indicators=naive"}).is_object());
 }
 
 TEST_CASE(
