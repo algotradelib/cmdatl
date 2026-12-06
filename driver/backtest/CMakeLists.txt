@@ -12,8 +12,8 @@ if(NOT CMDATL_ALGOTRADELIB_DIR)
   message(FATAL_ERROR "CMDATL_ALGOTRADELIB_DIR must name the algotradelib package cmdatl was built against")
 endif()
 set(algotradelib_DIR "${CMDATL_ALGOTRADELIB_DIR}" CACHE PATH "The algotradelib package cmdatl was built against" FORCE)
-# The package's dependencies are found first in the package's own prefix (<prefix>/lib*/cmake/algotradelib), as the run
-# driver finds them.
+# The package's dependencies and Eigen are found first in the package's own prefix (<prefix>/lib*/cmake/algotradelib),
+# as the run driver finds them.
 # Read without trailing slashes, which would hide the layout; the package path itself is used as given.
 string(REGEX REPLACE "/+$" "" cmdatl_package_dir "${CMDATL_ALGOTRADELIB_DIR}")
 get_filename_component(cmdatl_package_name "${cmdatl_package_dir}" NAME)
@@ -31,6 +31,11 @@ get_filename_component(cmdatl_expected_package "${CMDATL_ALGOTRADELIB_DIR}" REAL
 if(NOT cmdatl_found_package STREQUAL cmdatl_expected_package)
   message(FATAL_ERROR "algotradelib was found in ${algotradelib_DIR}, not in ${CMDATL_ALGOTRADELIB_DIR}")
 endif()
+# Eigen, for atlc's naive roll_ols and a spec's header that includes it; optional, as a program may need neither.
+# A package that still links Eigen has made its target already.
+if(NOT TARGET Eigen3::Eigen)
+  find_package(Eigen3 CONFIG QUIET)
+endif()
 
 # Threads for an evaluation's `evaluate.jobs`: some toolchains need a flag, others none.
 find_package(Threads REQUIRED)
@@ -38,6 +43,9 @@ find_package(Threads REQUIRED)
 add_executable(driver main.cpp)
 target_include_directories(driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(driver PRIVATE algotradelib::algotradelib Threads::Threads)
+if(TARGET Eigen3::Eigen)
+  target_link_libraries(driver PRIVATE Eigen3::Eigen)
+endif()
 # Floating-point contraction off: Clang by the runtime's pragmas, GCC by a flag, as atlc compiles its strategies.
 target_compile_options(driver PRIVATE $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>)
 

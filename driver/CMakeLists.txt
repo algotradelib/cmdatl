@@ -9,9 +9,9 @@ if(NOT CMDATL_ALGOTRADELIB_DIR)
   message(FATAL_ERROR "CMDATL_ALGOTRADELIB_DIR must name the algotradelib package cmdatl was built against")
 endif()
 set(algotradelib_DIR "${CMDATL_ALGOTRADELIB_DIR}" CACHE PATH "The algotradelib package cmdatl was built against" FORCE)
-# The package's dependencies (Boost, Eigen) are found first in the package's own prefix (<prefix>/lib/cmake/algotradelib),
-# where an installed package carries them; cmdatl's build strips CMAKE_PREFIX_PATH from this build's environment, so
-# without this a prefix holding them all would not be searched at all.
+# Boost, which the package finds, and Eigen, which the driver finds itself, are found first in the package's own prefix
+# (<prefix>/lib/cmake/algotradelib), where an installed package carries them; cmdatl's build strips CMAKE_PREFIX_PATH
+# from this build's environment, so without this a prefix holding them all would not be searched at all.
 # Only an installed layout, <prefix>/lib*/cmake/algotradelib: a build tree's directory has no prefix above it to search.
 # Read without trailing slashes, which would hide the layout; the package path itself is used as given.
 string(REGEX REPLACE "/+$" "" cmdatl_package_dir "${CMDATL_ALGOTRADELIB_DIR}")
@@ -29,6 +29,11 @@ get_filename_component(cmdatl_found_package "${algotradelib_DIR}" REALPATH)
 get_filename_component(cmdatl_expected_package "${CMDATL_ALGOTRADELIB_DIR}" REALPATH)
 if(NOT cmdatl_found_package STREQUAL cmdatl_expected_package)
   message(FATAL_ERROR "algotradelib was found in ${algotradelib_DIR}, not in ${CMDATL_ALGOTRADELIB_DIR}")
+endif()
+# Eigen, for atlc's naive roll_ols and a spec's header that includes it; optional, as a program may need neither.
+# A package that still links Eigen has made its target already.
+if(NOT TARGET Eigen3::Eigen)
+  find_package(Eigen3 CONFIG QUIET)
 endif()
 # The package reports one version before and after the runner learned to drop a decision at a phase change and to name
 # the session a pass was decided in, which every run's driver calls: an older package is named here, before anything
@@ -54,6 +59,9 @@ target_include_directories(driver SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thi
 # toml++ is used header-only, as cmdatl itself uses it.
 target_compile_definitions(driver PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver PRIVATE algotradelib::algotradelib)
+if(TARGET Eigen3::Eigen)
+  target_link_libraries(driver PRIVATE Eigen3::Eigen)
+endif()
 # A run on a built-in broker's account: the driver compiles the one client cmdatl wrote into broker.hpp, named by
 # CMDATL_DRIVER_BROKER (the library's name for it), which the driver asserts at compile time; never named by a run's
 # arguments.
