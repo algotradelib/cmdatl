@@ -13,7 +13,7 @@ if(NOT CMDATL_ALGOTRADELIB_DIR)
 endif()
 set(algotradelib_DIR "${CMDATL_ALGOTRADELIB_DIR}" CACHE PATH "The algotradelib package cmdatl was built against" FORCE)
 # The package's dependencies and Eigen are found first in the package's own prefix (<prefix>/lib*/cmake/algotradelib),
-# as the run driver finds them.
+# unless a <Package>_ROOT such as Eigen3_ROOT names another, as the run driver finds them.
 # Read without trailing slashes, which would hide the layout; the package path itself is used as given.
 string(REGEX REPLACE "/+$" "" cmdatl_package_dir "${CMDATL_ALGOTRADELIB_DIR}")
 get_filename_component(cmdatl_package_name "${cmdatl_package_dir}" NAME)

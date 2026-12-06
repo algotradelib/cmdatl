@@ -10,8 +10,9 @@ if(NOT CMDATL_ALGOTRADELIB_DIR)
 endif()
 set(algotradelib_DIR "${CMDATL_ALGOTRADELIB_DIR}" CACHE PATH "The algotradelib package cmdatl was built against" FORCE)
 # Boost, which the package finds, and Eigen, which the driver finds itself, are found first in the package's own prefix
-# (<prefix>/lib/cmake/algotradelib), where an installed package carries them; cmdatl's build strips CMAKE_PREFIX_PATH
-# from this build's environment, so without this a prefix holding them all would not be searched at all.
+# (<prefix>/lib/cmake/algotradelib), where an installed package carries them, unless Boost_ROOT, BOOST_ROOT or
+# Eigen3_ROOT names another, which CMake searches before it; cmdatl's build strips CMAKE_PREFIX_PATH from this build's
+# environment, so without this a prefix holding them all would not be searched at all.
 # Only an installed layout, <prefix>/lib*/cmake/algotradelib: a build tree's directory has no prefix above it to search.
 # Read without trailing slashes, which would hide the layout; the package path itself is used as given.
 string(REGEX REPLACE "/+$" "" cmdatl_package_dir "${CMDATL_ALGOTRADELIB_DIR}")
