@@ -10,7 +10,7 @@ if(NOT CMDATL_ALGOTRADELIB_DIR)
 endif()
 set(algotradelib_DIR "${CMDATL_ALGOTRADELIB_DIR}" CACHE PATH "The algotradelib package cmdatl was built against" FORCE)
 # Boost, which the package finds, and Eigen, which the driver finds itself, are found first in the package's own prefix
-# (<prefix>/lib/cmake/algotradelib), where an installed package carries them, unless Boost_ROOT, BOOST_ROOT or
+# (<prefix>/lib/cmake/algotradelib), where a prefix such as Homebrew's holds them, unless Boost_ROOT, BOOST_ROOT or
 # Eigen3_ROOT names another, which CMake searches before it; cmdatl's build strips CMAKE_PREFIX_PATH from this build's
 # environment, so without this a prefix holding them all would not be searched at all.
 # Only an installed layout, <prefix>/lib*/cmake/algotradelib: a build tree's directory has no prefix above it to search.
@@ -32,10 +32,7 @@ if(NOT cmdatl_found_package STREQUAL cmdatl_expected_package)
   message(FATAL_ERROR "algotradelib was found in ${algotradelib_DIR}, not in ${CMDATL_ALGOTRADELIB_DIR}")
 endif()
 # Eigen, for atlc's naive roll_ols and a spec's header that includes it; optional, as a program may need neither.
-# A package that still links Eigen has made its target already.
-if(NOT TARGET Eigen3::Eigen)
-  find_package(Eigen3 CONFIG QUIET)
-endif()
+find_package(Eigen3 CONFIG QUIET)
 # The package reports one version before and after the runner learned to drop a decision at a phase change and to name
 # the session a pass was decided in, which every run's driver calls: an older package is named here, before anything
 # is compiled, rather than by a compiler error.
