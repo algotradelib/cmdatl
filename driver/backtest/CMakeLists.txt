@@ -32,7 +32,11 @@ if(NOT cmdatl_found_package STREQUAL cmdatl_expected_package)
   message(FATAL_ERROR "algotradelib was found in ${algotradelib_DIR}, not in ${CMDATL_ALGOTRADELIB_DIR}")
 endif()
 # Eigen, for atlc's naive roll_ols and a spec's header that includes it; optional, as a program may need neither.
-find_package(Eigen3 CONFIG QUIET)
+# A forwarded CMAKE_TOOLCHAIN_FILE may define the target already, and a config lookup would then fail under
+# CMAKE_FIND_REQUIRED.
+if(NOT TARGET Eigen3::Eigen)
+  find_package(Eigen3 CONFIG QUIET)
+endif()
 
 # Threads for an evaluation's `evaluate.jobs`: some toolchains need a flag, others none.
 find_package(Threads REQUIRED)
