@@ -56,6 +56,18 @@ jobs:
         if: runner.os == 'macOS'
         run: echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
 
+      # Eigen, which the generated drivers find themselves (naive roll_ols, headers that include it): on Linux on the
+      # system's paths; on macOS in Eigen3_ROOT, since the drivers do not see CMAKE_PREFIX_PATH.
+      - name: Eigen (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
+
+      - name: Eigen (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install eigen
+          echo "Eigen3_ROOT=$(brew --prefix eigen)" >> "$GITHUB_ENV"
+
       # DuckDB's prebuilt C library, for the replay's store loader (test-replay-store) and the store backtests.
       - name: DuckDB
         shell: bash
