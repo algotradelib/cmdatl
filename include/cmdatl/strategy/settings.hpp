@@ -340,6 +340,13 @@ inline std::optional<Reply> check_given(
       "set replay.undefined_flow = true to replay it with both undefined"
     );
   }
+  if (purpose != spec::Purpose::RUN && checked.info_.program_.book_ && !checked.resolved_.undefined_book_) {
+    return error_reply(
+      Exit::PROGRAM, "program.book_unavailable",
+      "the program reads bid_price, bid_quantity, ask_price or ask_quantity, and bars from history carry no book",
+      "set replay.undefined_book = true to replay it with the four undefined"
+    );
+  }
   return std::nullopt;
 }
 

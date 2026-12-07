@@ -429,6 +429,7 @@ inline std::vector<Command> command_list() {
     .error("atlc.failed")
     .error("program.invalid")
     .error("program.flow_unavailable")
+    .error("program.book_unavailable")
     .error("spec.invalid")
     .error("build.failed")
     .error("replay.failed")
@@ -532,6 +533,7 @@ inline std::vector<Command> command_list() {
     .error("atlc.failed")
     .error("program.invalid")
     .error("program.flow_unavailable")
+    .error("program.book_unavailable")
     .error("spec.invalid")
     .error("build.failed")
     .error("replay.failed")
@@ -600,8 +602,8 @@ inline std::vector<Command> command_list() {
     .returns("outcome", "clean, refused_orders, or how the run ended otherwise")
     .returns(
       "stopped",
-      "why the run stopped placing: end, signal, not_armed, lock_lost, event_log, trade_stream_not_ready or "
-      "trade_stream_gave_up"
+      "why the run stopped placing: end, signal, not_armed, lock_lost, event_log, trade_stream_not_ready, "
+      "trade_stream_gave_up or depth_stream_gave_up"
     )
     .returns(
       "refused",

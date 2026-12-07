@@ -34,7 +34,8 @@ static_assert(
  * @brief Replays the program; see `cmdatl::replay::main` (and `cmdatl::replay::fetch_main` with an adapter).
  * @param argc The count.
  * @param argv The settings, each `key=value`.
- * @return 0 after printing the report, 1 with an `error:` line, 3 when a fetch failed.
+ * @return 0 after printing the report, 1 with an `error:` line, 3 when a fetch failed, 5 for a program that reads the
+ *   book without `replay.undefined_book = true` (`cmdatl::replay::book_refusal`), having read and fetched nothing.
  */
 int main(int argc, char** argv) {
 #if defined(CMDATL_FETCH_ADAPTER) || defined(CMDATL_FETCH_BUILTIN)
@@ -42,6 +43,10 @@ int main(int argc, char** argv) {
   const auto payload = cmdatl::sys::read_staged_credentials();
   const auto documents = payload ? cmdatl::sys::unframe_credentials(*payload, 1) : std::nullopt;
   const auto login = documents ? std::optional<std::string>(documents->front()) : std::nullopt;
+  // Before any connection or store write.
+  if (const int refused = cmdatl::replay::book_refusal<Program>(argc, argv)) {
+    return refused;
+  }
   return cmdatl::replay::fetch_main<Program>(
     argc, argv, program_fills, program_measures,
     [](const std::string& document, const std::string& options) {
@@ -54,6 +59,9 @@ int main(int argc, char** argv) {
     login
   );
 #else
+  if (const int refused = cmdatl::replay::book_refusal<Program>(argc, argv)) {
+    return refused;
+  }
   return cmdatl::replay::main<Program>(argc, argv, program_fills, program_measures);
 #endif
 }

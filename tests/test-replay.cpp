@@ -1117,6 +1117,52 @@ TEST_CASE("replay main: with a bad data file and a refused bound the data file's
   CHECK(ran.err_ == "error: cannot open " + dir.at("missing.csv") + "\n");
 }
 
+/** @brief The script's program stating that it reads the book fields, which it does not. */
+struct BookProgram : runtest::Program {
+  using Program::Program;
+  static constexpr bool reads_top_of_book = true;
+};
+
+/** @brief The script's program stating that it reads none. */
+struct NoBookProgram : runtest::Program {
+  using Program::Program;
+  static constexpr bool reads_top_of_book = false;
+};
+
+static_assert(cmdatl::replay::reads_books<BookProgram>::value, "a stated book read");
+static_assert(!cmdatl::replay::reads_books<NoBookProgram>::value, "a stated none");
+static_assert(!cmdatl::replay::reads_books<runtest::Program>::value, "a program from an atlc before the fields");
+
+TEST_CASE("replay: a compiled book-reading program is refused without replay.undefined_book, and replays with it") {
+  const auto refusal = [](const std::vector<std::string>& args) {
+    std::vector<std::string> owned{"driver"};
+    owned.insert(owned.end(), args.begin(), args.end());
+    std::vector<char*> argv;
+    for (auto& arg : owned) {
+      argv.push_back(arg.data());
+    }
+    return cmdatl::replay::book_refusal<BookProgram>(static_cast<int>(argv.size()), argv.data());
+  };
+  CHECK(refusal({}) == cmdatl::replay::BOOK_REFUSED);
+  CHECK(refusal({"replay.undefined_book=false"}) == cmdatl::replay::BOOK_REFUSED);
+  CHECK(refusal({"replay.undefined_book=true"}) == 0);
+  // Unreadable settings are main's to report.
+  CHECK(refusal({"no-equals"}) == 0);
+  char name[] = "driver";
+  char* bare[] = {name};
+  CHECK(cmdatl::replay::book_refusal<NoBookProgram>(1, bare) == 0);
+  CHECK(cmdatl::replay::book_refusal<runtest::Program>(1, bare) == 0);
+  // With the setting the library lets the replay start without books (a library before the fields has nothing to
+  // refuse).
+  const FreshScript fresh;
+  Scratch dir;
+  const auto file = dir.write("bars.csv", flat_bars({100, 101, 102}));
+  const auto ran = replay_main<BookProgram>(
+    {"bars.source=csv", "bars.file=" + file, "bars.symbol=AAA", "instrument.x=AAA", "replay.undefined_book=true"}
+  );
+  CHECK(ran.exit_ == 0);
+}
+
 TEST_CASE("replay main: the pricing refusals by reason and the refusals before any replay") {
   const FreshScript fresh;
   Scratch dir;

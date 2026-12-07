@@ -95,6 +95,14 @@ std::vector<Case> cases() {
       "check out " + info_with("\"session\":false", "\"session\":false,\"flow\":true") + "\ndriver out " + REPORT +
         "\n",
       0, "", true, {"replay.undefined_flow=true"}},
+    {"a book program", "check out " + info_with("\"session\":false", "\"session\":false,\"book\":true") + "\n", 5,
+      "program.book_unavailable"},
+    {"a book program, its book undefined",
+      "check out " + info_with("\"session\":false", "\"session\":false,\"book\":true") + "\ndriver out " + REPORT +
+        "\n",
+      0, "", true, {"replay.undefined_book=true"}},
+    {"a book read only the compiled program has",
+      info_ok + "driver err error: bars from history carry no book\ndriver exit 5\n", 5, "program.book_unavailable"},
     {"program errors", "check out " + failed_info(PROGRAM_ERROR) + "\ncheck exit 1\n", 5, "program.invalid"},
     {"a program atlc cannot read", "check out " + failed_info(UNREADABLE) + "\ncheck exit 2\n", 5, "program.invalid"},
     {"atlc refuses cmdatl's arguments", "check out " + failed_info(USAGE_ERROR) + "\ncheck exit 2\n", 1, "atlc.failed"},
@@ -305,7 +313,7 @@ TEST_CASE("the backtest takes the program's measures from atlc and refuses a spe
   CHECK(fake.args("driver").empty());
 }
 
-TEST_CASE("a backtest on toss asks for the stored real login toss/real before anything is built") {
+TEST_CASE("a backtest on toss asks for the stored real login toss/real before the driver runs") {
   const FakeAtlc fake("check out " + INFO_OK + "\ndriver args\ndriver out " + REPORT + "\n");
   spit("toss.toml", "strategy = 'dip.atls'\n[bars]\nsource = 'toss'\ncount = 5\nstore_root = 'store'\n");
   const ScopedVariable login("CMDATL_TEST_FETCH_LOGIN", (fake.dir() / "no-login.json").string());
@@ -315,6 +323,22 @@ TEST_CASE("a backtest on toss asks for the stored real login toss/real before an
   CHECK(error.at("message").as_string() == "no login toss/real in the credential store: the backtest fetches with it");
   CHECK(error.at("next").as_string() == "the operator runs cmdatl auth login --broker toss");
   CHECK(fake.args("driver").empty());
+}
+
+TEST_CASE("a fetching backtest or evaluation whose compiled program reads the book is program.book_unavailable") {
+  // The driver refuses before it connects or writes the store (exit 5); the check saw no book read.
+  const FakeAtlc fake("check out " + INFO_OK + "\ndriver err error: bars from history carry no book\ndriver exit 5\n");
+  spit("toss.toml", "strategy = 'dip.atls'\n[bars]\nsource = 'toss'\ncount = 5\nstore_root = 'store'\n");
+  spit("login.json", "{}");
+  const ScopedVariable login("CMDATL_TEST_FETCH_LOGIN", std::filesystem::absolute("login.json").string());
+  for (const auto* command : {"backtest", "evaluate"}) {
+    INFO(command);
+    const auto ran = run({"--json", "strategy", command, "toss.toml"});
+    CHECK(ran.exit_ == 5);
+    CHECK(code_of(ran.out_) == "program.book_unavailable");
+    CHECK(ran.out_.find("\"fetched\"") == std::string::npos);
+    CHECK(!std::filesystem::exists("store"));
+  }
 }
 
 TEST_CASE("the backtest refuses --fills and --equity naming one file before anything runs") {
