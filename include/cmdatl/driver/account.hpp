@@ -154,7 +154,10 @@ struct ReduceEvidence {
   std::optional<std::chrono::steady_clock::time_point> orders_at_;
   /** @brief The quantity ordered of the account's working orders, by symbol: buys, then sells. */
   std::map<std::string, std::pair<atl::Decimal64, atl::Decimal64>> working_;
-  /** @brief The symbols with a working row of no positive quantity in that read: no evidence for them. */
+  /**
+   * @brief The symbols with a working row in that read of no positive quantity, or whose filled or amendable quantity
+   *   contradicts it: no evidence for them.
+   */
   std::set<std::string> unusable_;
   /** @brief Set for good when a sent order could not be recorded: nothing reduces for the rest of the run. */
   bool lost_{false};
@@ -518,8 +521,16 @@ public:
       bool whole = true;
       for (const auto& row : answer.value().orders_) {
         const auto& symbol = row.order_.instrument_.symbol_;
-        // A row of no positive quantity is no commitment to sum: no evidence for its symbol.
-        if (!atl::decimal_less(atl::Decimal64(), row.order_.quantity_)) {
+        // A row of no positive quantity, a fill outside [0, ordered], or an amendable quantity below 0 or above what is
+        // left is no commitment to sum: no evidence for its symbol. A valid row commits its full ordered quantity.
+        const atl::Decimal64 zero;
+        const auto& ordered = row.order_.quantity_;
+        const auto& filled = row.order_.execution_.filled_quantity_;
+        const auto left = atl::decimal_subtract(ordered, filled);
+        const bool contradictory = atl::decimal_less(filled, zero) || atl::decimal_less(ordered, filled) || !left ||
+          (row.amendable_quantity_ &&
+            (atl::decimal_less(*row.amendable_quantity_, zero) || atl::decimal_less(*left, *row.amendable_quantity_)));
+        if (!atl::decimal_less(zero, ordered) || contradictory) {
           evidence.unusable_.insert(symbol);
           continue;
         }

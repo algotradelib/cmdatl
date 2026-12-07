@@ -1672,7 +1672,14 @@ TEST_CASE("a reducing order is judged on fresh standing reads, less what is alre
   (void)session.working_orders();
   (void)session.holdings();
   CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+  // Nor is one whose amendable quantity is more than is left of it (ordered 1, filled 0, amendable 2).
   working.order_.quantity_ = atl::Decimal64(1, 0);
+  working.amendable_quantity_ = atl::Decimal64(2, 0);
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
+  (void)session.working_orders();
+  (void)session.holdings();
+  CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+  working.amendable_quantity_ = atl::Decimal64(1, 0);
   inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
   // A failed read leaves no evidence, not the last good one.
   inner.held_.reset();
