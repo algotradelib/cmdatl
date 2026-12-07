@@ -137,6 +137,89 @@ inline bool reduces_position(const atl::OrderRequest& order, const std::optional
   return atl::decimal_less(*held, zero) && short_held && !atl::decimal_less(*short_held, order.quantity_);
 }
 
+/**
+ * @brief What a reducing order is judged on while the books are not ready, typed and per symbol: the run symbols' net
+ *   positions and the account's working quantities as last read, each stamped when its read began; a failed read, or a
+ *   symbol whose net cannot be represented, leaves no evidence for it.
+ */
+struct ReduceEvidence {
+  /** @brief When the holdings read that gave `held_` began; none after a failed read. */
+  std::optional<std::chrono::system_clock::time_point> held_at_;
+  /** @brief The net position of each run symbol that read gave and could represent. */
+  std::map<std::string, atl::Decimal64> held_;
+  /** @brief When the working-orders read that gave `working_` began; none after a failed or unrepresentable read. */
+  std::optional<std::chrono::system_clock::time_point> orders_at_;
+  /** @brief The quantity ordered of the account's working orders, by symbol: buys, then sells. */
+  std::map<std::string, std::pair<atl::Decimal64, atl::Decimal64>> working_;
+  /**
+   * @brief The run's placements the broker accepted, with when: one placed since either read began counts as committed
+   *   (the working orders may not list it, or the holdings may not show its fill; one counted twice only refuses more).
+   */
+  std::vector<std::pair<std::chrono::system_clock::time_point, atl::OrderRequest>> placed_;
+  /** @brief The instant from which a placement counts: the earlier read's start, if both reads stand. */
+  std::optional<std::chrono::system_clock::time_point> counted_from() const {
+    if (!held_at_ || !orders_at_) {
+      return std::nullopt;
+    }
+    return std::min(*held_at_, *orders_at_);
+  }
+  /** @brief Forgets the placements both standing reads already show. */
+  void prune() {
+    if (const auto from = counted_from()) {
+      placed_.erase(
+        std::remove_if(
+          placed_.begin(), placed_.end(),
+          [&](const auto& entry) {
+            return entry.first < *from;
+          }
+        ),
+        placed_.end()
+      );
+    }
+  }
+};
+
+/**
+ * @brief Whether an order only reduces the position, on evidence no older than `max_age` at `now`: the net position
+ *   less what is already committed on the order's side (the account's working orders as last read, and the run's
+ *   placements since that read began) must still cover it. No evidence, or old evidence, reduces nothing.
+ * @param order The order.
+ * @param evidence The evidence.
+ * @param now The instant of the check.
+ * @param max_age How old each read may be.
+ * @return Whether it does.
+ */
+inline bool reduces_on_evidence(
+  const atl::OrderRequest& order, const ReduceEvidence& evidence, std::chrono::system_clock::time_point now,
+  std::chrono::nanoseconds max_age
+) {
+  const auto fresh = [&](const std::optional<std::chrono::system_clock::time_point>& at) {
+    return at && !(now < *at) && now - *at < max_age;
+  };
+  const auto& symbol = order.instrument_.symbol_;
+  const auto held = evidence.held_.find(symbol);
+  if (!fresh(evidence.held_at_) || !fresh(evidence.orders_at_) || held == evidence.held_.end()) {
+    return false;
+  }
+  const bool sell = order.side_ == atl::OrderSide::SELL;
+  std::optional<atl::Decimal64> committed = atl::Decimal64();
+  if (const auto working = evidence.working_.find(symbol); working != evidence.working_.end()) {
+    committed = sell ? working->second.second : working->second.first;
+  }
+  const auto from = *evidence.counted_from();
+  for (const auto& [at, placed] : evidence.placed_) {
+    if (committed && !(at < from) && placed.instrument_.symbol_ == symbol && placed.side_ == order.side_) {
+      committed = atl::decimal_add(*committed, placed.quantity_);
+    }
+  }
+  if (!committed) {
+    return false;
+  }
+  // A long less the sells committed; a short (negative) plus the buys committed.
+  const auto left = sell ? atl::decimal_subtract(held->second, *committed) : atl::decimal_add(held->second, *committed);
+  return left && reduces_position(order, *left);
+}
+
 /** @brief The account's holdings at a run's end, as its reply shows them. */
 struct EndHoldings {
   /** @brief The shares held of each run symbol, as a decimal string; null for each when the read failed. */
@@ -233,6 +316,12 @@ json::object working_row(const atl::WorkingOrder<Tag>& row) {
 /** @brief How often the run writes a heartbeat with what it last read. */
 inline constexpr std::chrono::seconds ACCOUNT_HEARTBEAT{60};
 
+/**
+ * @brief The oldest a holdings or working-orders read may be when a reducing order passes the books' gate: a heartbeat
+ *   and one more of the loop's 10-second reads of the account.
+ */
+inline constexpr std::chrono::seconds REDUCE_EVIDENCE_WITHIN{ACCOUNT_HEARTBEAT + std::chrono::seconds(10)};
+
 /** @brief How long after its start a run with trades waits for every lane's acknowledgement before it withdraws. */
 inline constexpr std::chrono::seconds TRADES_ACKNOWLEDGED_WITHIN{60};
 
@@ -285,6 +374,8 @@ struct LastReads {
   std::optional<std::pair<std::string, std::chrono::system_clock::time_point>> cash_;
   /** @brief The account's currency, the one recorded. */
   atl::Currency currency_{atl::Currency::krw()};
+  /** @brief The books' gate's evidence for a reducing order. */
+  ReduceEvidence evidence_;
 };
 
 /**
@@ -360,13 +451,26 @@ public:
   }
   /** @brief Forwarded, the run's symbols recorded. @return The answer. */
   auto holdings() {
+    const auto began = now_();
     auto answer = noted([&]() {
       return inner_->holdings();
     });
+    auto& evidence = reads_->evidence_;
+    evidence.held_at_.reset();
+    evidence.held_.clear();
     if (answer) {
       if (auto held = net_holdings<BrokerTag>(answer.value().positions_, ids_)) {
         reads_->holdings_ = std::make_pair(std::move(*held), now_());
       }
+      atl::strategy::Portfolio<BrokerTag> portfolio;
+      portfolio.positions_ = answer.value().positions_;
+      for (const auto& id : ids_) {
+        if (const auto net = portfolio.net_quantity_of(id)) {
+          evidence.held_[id.symbol_] = *net;
+        }
+      }
+      evidence.held_at_ = began;
+      evidence.prune();
     }
     return answer;
   }
@@ -382,10 +486,28 @@ public:
   }
   /** @brief Forwarded, recorded. @return The answer. */
   auto working_orders() {
+    const auto began = now_();
     auto answer = noted([&]() {
       return inner_->working_orders();
     });
+    auto& evidence = reads_->evidence_;
+    evidence.orders_at_.reset();
+    evidence.working_.clear();
     if (answer) {
+      bool whole = true;
+      for (const auto& row : answer.value().orders_) {
+        auto& sides = evidence.working_[row.order_.instrument_.symbol_];
+        auto& side = row.order_.side_ == atl::OrderSide::SELL ? sides.second : sides.first;
+        const auto sum = atl::decimal_add(side, row.order_.quantity_);
+        whole = whole && sum.has_value();
+        side = sum.value_or(side);
+      }
+      if (whole) {
+        evidence.orders_at_ = began;
+        evidence.prune();
+      } else {
+        evidence.working_.clear();
+      }
       json::array rows;
       for (const auto& row : answer.value().orders_) {
         rows.push_back(working_row(row));
@@ -714,9 +836,12 @@ int run_account(
     std::size_t session_refused = 0;
     std::size_t signal_refused = 0;
     std::size_t placed = 0;
+    // What the loop last read through the boundary: the heartbeat's figures, and the books' gate's evidence.
+    LastReads reads;
+    reads.currency_ = trading_market.currency_;
     GuardedSession<Inner, Market> guarded(
       inner, market, placement_policy(config, lock), now,
-      [&guard, &session_refused, &signal_refused, &placed](const PlacementEvent& event) {
+      [&guard, &session_refused, &signal_refused, &placed, &reads](const PlacementEvent& event) {
         json::object line{
           {"event", event.kind_},
           {"at", at_text(event.at_)},
@@ -730,6 +855,7 @@ int run_account(
         if (event.kind_ == "placed") {
           line["order_id"] = event.order_id_;
           ++placed;
+          reads.evidence_.placed_.emplace_back(event.at_, event.order_);
         } else {
           // Refused because the run is stopping: the stop's doing, not a refused order.
           ++(event.reason_ == "signal" || event.reason_ == "stopping" ? signal_refused : session_refused);
@@ -758,24 +884,11 @@ int run_account(
 #else
       false;
 #endif
-    // What the loop last read through the boundary: the heartbeat's figures, and the books' gate's position.
-    LastReads reads;
-    reads.currency_ = trading_market.currency_;
-    // The net position of a run symbol as last read; none before a read, or for another symbol.
-    [[maybe_unused]] const auto held_of = [&reads](const std::string& symbol) -> std::optional<atl::Decimal64> {
-      if (!reads.holdings_) {
-        return std::nullopt;
-      }
-      const auto* held = reads.holdings_->first.if_contains(symbol);
-      if (held == nullptr || !held->is_string()) {
-        return std::nullopt;
-      }
-      try {
-        return atl::Decimal64::parse(std::string(held->as_string()));
-      } catch (const std::exception&) {
-        return std::nullopt;
-      }
-    };
+    // A reducing order's evidence may be no older, at the gate, than a heartbeat and one more read of the account
+    // (`REDUCE_EVIDENCE_WITHIN`), nor than the operator lets a decision's portfolio be.
+    [[maybe_unused]] const auto evidence_age = std::chrono::nanoseconds(
+      std::min<std::chrono::seconds>(REDUCE_EVIDENCE_WITHIN, std::chrono::seconds(config.limits_.portfolio_age_))
+    );
     BookCounts book_counts;
     std::function<void()> book_sync;
     bool book_missing_said = false;
@@ -826,8 +939,9 @@ int run_account(
               return std::string("stopping");
             case Readiness::WAITING:
               // No new exposure without books; an order that only reduces the position held still goes, through every
-              // other check, so a lost book never traps the shares a run holds. An unknown position reduces nothing.
-              if (!reduces_position(order, held_of(order.instrument_.symbol_))) {
+              // other check, so a lost book never traps the shares a run holds. Evidence failed, unrepresentable or
+              // older than limits.portfolio_age at this instant reduces nothing.
+              if (!reduces_on_evidence(order, reads.evidence_, now(), evidence_age)) {
                 return std::string("depth_stream_not_ready");
               }
               break;

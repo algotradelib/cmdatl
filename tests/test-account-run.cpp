@@ -1559,6 +1559,118 @@ TEST_CASE("the start's holdings sum every row of an instrument, are 0 without on
   CHECK(!cmdatl::driver::net_holdings<Tag>({row(id, huge), row(id, huge)}, {id}));
 }
 
+namespace {
+// A session whose holdings and working orders the test sets, for the books' gate's evidence.
+struct EvidenceSession {
+  using Caps = void;
+  using BrokerTag = atl::BlockingSession<atl::mock::MockClient>::BrokerTag;
+  using Traits = void;
+  using Ref = int;
+  std::optional<std::vector<atl::HoldingPosition>> held_;
+  std::optional<std::vector<atl::WorkingOrder<BrokerTag>>> working_;
+  atl::Result<atl::HoldingsSnapshot> holdings() {
+    if (!held_) {
+      return atl::BrokerError{};
+    }
+    atl::HoldingsSnapshot snapshot;
+    snapshot.positions_ = *held_;
+    return snapshot;
+  }
+  atl::Result<atl::WorkingOrders<BrokerTag>> working_orders() {
+    if (!working_) {
+      return atl::BrokerError{};
+    }
+    atl::WorkingOrders<BrokerTag> listing;
+    listing.orders_ = *working_;
+    return listing;
+  }
+};
+} // namespace
+
+TEST_CASE("a reducing order is judged on fresh standing reads, less what is already committed on its side") {
+  using Tag = EvidenceSession::BrokerTag;
+  const auto id = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, "005930"};
+  const auto row = [&](const atl::Decimal64& quantity) {
+    atl::HoldingPosition position;
+    position.instrument_ = id;
+    position.quantity_ = quantity;
+    return position;
+  };
+  const auto order = [&](atl::OrderSide side, std::int64_t quantity) {
+    atl::OrderRequest request;
+    request.instrument_ = id;
+    request.side_ = side;
+    request.quantity_ = atl::Decimal64(quantity, 0);
+    return request;
+  };
+  auto clock = std::chrono::system_clock::time_point(std::chrono::hours(1000));
+  const std::chrono::nanoseconds age = std::chrono::seconds(30);
+  EvidenceSession inner;
+  cmdatl::driver::LastReads reads;
+  cmdatl::driver::RecordingSession<EvidenceSession> session(
+    inner, {id},
+    [&clock]() {
+      return clock;
+    },
+    reads
+  );
+  const auto reduces = [&](const atl::OrderRequest& request) {
+    return cmdatl::driver::reduces_on_evidence(request, reads.evidence_, clock, age);
+  };
+  const auto sell = order(atl::OrderSide::SELL, 2);
+  // Long 2, nothing working: a sell of 2 reduces; of 3 it would open a short.
+  inner.held_ = std::vector<atl::HoldingPosition>{row(atl::Decimal64(2, 0))};
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{};
+  CHECK(!reduces(sell));
+  (void)session.holdings();
+  CHECK(!reduces(sell));
+  (void)session.working_orders();
+  CHECK(reduces(sell));
+  CHECK(!reduces(order(atl::OrderSide::SELL, 3)));
+  CHECK(!reduces(order(atl::OrderSide::BUY, 1)));
+  // Old evidence, at the instant of the check, reduces nothing.
+  clock += std::chrono::seconds(30);
+  CHECK(!reduces(sell));
+  clock -= std::chrono::seconds(30);
+  // The run's own sell, placed after the reads began, is committed: a second one is refused.
+  reads.evidence_.placed_.emplace_back(clock, order(atl::OrderSide::SELL, 1));
+  CHECK(!reduces(sell));
+  CHECK(reduces(order(atl::OrderSide::SELL, 1)));
+  // A working sell the broker lists is committed too; a later listing without it forgets the placement.
+  atl::WorkingOrder<Tag> working;
+  working.order_.instrument_ = id;
+  working.order_.side_ = atl::OrderSide::SELL;
+  working.order_.quantity_ = atl::Decimal64(1, 0);
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
+  clock += std::chrono::seconds(1);
+  (void)session.working_orders();
+  (void)session.holdings();
+  CHECK(reads.evidence_.placed_.empty());
+  CHECK(!reduces(sell));
+  CHECK(reduces(order(atl::OrderSide::SELL, 1)));
+  // A failed read leaves no evidence, not the last good one.
+  inner.held_.reset();
+  (void)session.holdings();
+  CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+  // Short 3: a buy of 3 covers it, a buy of 4 would flip it long; a working buy of 1 leaves 2 to cover.
+  inner.held_ = std::vector<atl::HoldingPosition>{row(atl::Decimal64(-3, 0))};
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{};
+  (void)session.holdings();
+  (void)session.working_orders();
+  CHECK(reduces(order(atl::OrderSide::BUY, 3)));
+  CHECK(!reduces(order(atl::OrderSide::BUY, 4)));
+  working.order_.side_ = atl::OrderSide::BUY;
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
+  (void)session.working_orders();
+  CHECK(!reduces(order(atl::OrderSide::BUY, 3)));
+  CHECK(reduces(order(atl::OrderSide::BUY, 2)));
+  // A net that cannot be represented is no evidence for its symbol.
+  const auto huge = atl::Decimal64(std::numeric_limits<std::int64_t>::max(), 0);
+  inner.held_ = std::vector<atl::HoldingPosition>{row(huge), row(huge)};
+  (void)session.holdings();
+  CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+}
+
 TEST_CASE("an account run refuses without the armed file, before reading the account") {
   PaperFixture fixture;
   fixture.write_config(kis_config());
