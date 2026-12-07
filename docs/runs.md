@@ -20,7 +20,8 @@ cmdatl run dip.toml params.lookback=30 > run.jsonl # the same, into a file
   Daily bars from date-only rows end at 09:00 KST, in `open`; bars stamped at the 15:30 close fall in `post_close`, so a run of those trades only when the operator permits `post_close`.
 - The run starts at the first bar and steps through the data 15 market minutes at a time, as fast as the machine allows; at the end it withdraws whatever rests and confirms it before it reports.
   A run's fills are those of `cmdatl strategy backtest` on the same spec when the program decides from bars alone, the bars end on that step (date-only rows do), and none of the operator's limits, the cash or the order budget refuses an order the backtest makes, since the backtest applies none of them.
-- The output is JSON lines whatever the output format: events (each with `event`: `start`, `placed`, `filled`, `canceled`, `expired`, `refused`, `stop`, `clock`, `end`; a run on a broker's account writes `ended` and `heartbeat` in place of `canceled`, `expired` and `clock`, [`order_stream`](#the-order-stream) when it asks for its broker's order stream, and [`trade_stream`](#trade-flow) when it asks for its trades), then the reply as the last line, and the command exits with the run's exit.
+- The output is JSON lines whatever the output format: events (each with `event`: `start`, `placed`, `filled`, `canceled`, `expired`, `refused`, `stop`, `clock`, `end`; a run on a broker's account writes `ended` and `heartbeat` in place of `canceled`, `expired` and `clock`, [`order_stream`](#the-order-stream) when it asks for its broker's order stream, [`trade_stream`](#trade-flow) when it asks for its trades, and [`depth_stream`, `book_missing` and `depth_record`](#depth) when it asks for its books), then the reply as the last line, and the command exits with the run's exit.
+  A `start` field that names a stream is `null` when the run did not ask for it.
   The reply's `refused` counts orders refused by the operator's limits or the market (`boundary`), by the library's guard (`guard`) and targets atlc could not price (`pricing`); a run with any that otherwise ended clean is `outcome: refused_orders`.
   A run keeps the sellable check on (it refuses `[replay] shorts`): a sale larger than what may be sold, as a target below zero asks for, is refused whole when it reaches the library's guard, and counted under `guard`, with no `refused` event.
   That check flattens nothing by itself: a target between -1 and 0 truncates to 0 and only asks for a flat position, with a sell that can expire unfilled; a negative target can stop at pricing or at the planning of its order, before the guard; a sell resting from an earlier target can still fill; a broker folder's lot can round the sale down to the holding; and a pair program's other leg is placed, refused or left unfilled on its own, so a run can hold one leg alone, or both long after the spread turns.
@@ -326,6 +327,41 @@ trade_stream = true # in the spec file only
 - The `heartbeat` and the `end` event gain `trade_stream` (`connecting`, `subscribed` or `gave_up`) and, with trades, `flow_minutes`: `attached`, the one-minute bars that got flow so far, and `missing`, those that did not (counted at each symbol's read of a closed minute).
 - A backtest or an evaluation of such a program is refused (`program.flow_unavailable`): bars from history carry no flow.
   `replay.undefined_flow = true` replays it with `buy_volume` and `sell_volume` undefined on every bar.
+
+### Depth
+
+`depth_stream = true` in the run spec's `[build]` makes a run receive the broker's order books (the best bid and offer and the levels below), for a program that reads `bid_price`, `bid_quantity`, `ask_price` and `ask_quantity`; `depth = true` in a `[record]` table also writes the books the run sees to a file.
+
+```toml
+[build]
+depth_stream = true # in the spec file only
+
+[record]
+depth = true # in the spec file only; needs depth_stream
+```
+
+- No broker's depth stream is supported yet: until one is, every run with the key or with a program that reads the book is refused before anything connects.
+- Refused before any login is read (`spec.invalid`, with `key` naming the setting): a program reading the book without the key, or the key or such a program on an account whose broker has no supported depth stream, the mock and broker folders included (both `key: "build.depth_stream"`); a program reading the book on daily bars, `bars.interval = "1d"` or none (`key: "bars.interval"`), since the fields are undefined on daily bars (a run that only records may trade them); no symbol, more symbols than the broker's stream takes on one connection, or a symbol that is not a code the stream takes (`key: "instruments"`).
+- The books are compiled into the run's driver, which needs an algotradelib with book fields and the broker's depth stream: an older one refuses the build (`brew upgrade algotradelib`).
+  Every run on a broker's account builds its driver before the credential store is asked for a login, so a refused build never asks for one.
+- A program that reads the book places nothing while any symbol lacks a usable book: the boundary refuses each placement with the reason `depth_stream_not_ready`, after its own reads and the operator's checks, and sends nothing.
+  A book is usable from the broker's acknowledgement of the symbol's subscription until the connection is lost, when it is not an auction's expected book, has at least one side and has not passed the time the broker's schedule gives it.
+  The run never withdraws for that: auctions, a book that expires and a connection being regained only refuse placements, and orders already working stay working.
+  When the books stop for good the run withdraws (`stopped: depth_stream_gave_up`), as a signal does; a run that only records goes on.
+- On a broker's account the `start` event says `depth_stream`: `"starting"`, or `null` when not asked, and `depth_record`: the record file's path, or `null` (a mock run's `start` has neither).
+- `{"event":"depth_stream","state":"subscribed"}` when the run first sees every symbol's subscription acknowledged: the symbols are registered, which does not mean a usable book has come; `{"event":"depth_stream","state":"gave_up","reason":...,"message":...}` once, when the books stop for good.
+  `reason` is one of `no_symbols`, `too_many_symbols`, `refused`, `reconnect_limit` and `failed` (anything else); the broker's or the library's own text is never shown.
+- `{"event":"book_missing","symbol":...,"bar":...}` once a run, for the first bar the program saw without a top of book: its symbol and its end.
+  It is written before any later placement leaves, so a placement made while the books are ready can still follow a bar that had none.
+- The `heartbeat` and the `end` event gain `depth_stream` (`connecting`, `subscribed` or `gave_up`) and, for a program that reads the book, `book_bars`: `attached`, the intraday bars delivered with a top of book, and `missing`, those without one.
+- What the fields hold: bars from history carry no top, so an indicator over the fields warms up on live bars only; the first live bars can lack one until a book follows the acknowledgement (on Toss, until its first frame); after a lost connection bars lack one until a book returns; an auction's expected book, or a book past the time the broker's schedule gives it, gives none; a one-sided book defines that side only.
+- `record.depth` writes `books.jsonl` in the run's directory (created readable by its owner only), one line per book: `symbol`, `venue` (the venue served), `sequence`, `received_at`, `exchange_time` (`null` when the feed gives none), `indicative`, `valid_until` (`null` when none), and `bids` and `asks` as `[price, quantity]` decimal strings, best first.
+  It samples the latest book of each symbol about once a second, between broker calls: books in between are not written, and a gap in `sequence` counts them.
+  It is a record of what the run saw, not an input a backtest can replay.
+  A file that cannot be opened or written says `{"event":"depth_record","state":"stopped","reason":"open"}` (or `"write"`) once and recording stops; the run goes on.
+- A backtest or an evaluation of a program that reads the book is refused (`program.book_unavailable`): bars from history carry no book.
+  `replay.undefined_book = true` replays it with the four fields undefined on every bar.
+  The compiled program decides: one that reads the book although `atlc check` said it did not is refused by the backtest driver before it fetches or replays anything.
 
 ### A run budget
 
