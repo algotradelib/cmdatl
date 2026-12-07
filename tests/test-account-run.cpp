@@ -1603,65 +1603,93 @@ TEST_CASE("a reducing order is judged on fresh standing reads, less what is alre
     request.quantity_ = atl::Decimal64(quantity, 0);
     return request;
   };
-  auto clock = std::chrono::system_clock::time_point(std::chrono::hours(1000));
+  // The wall clock, for what is printed, and the steady clock every age and order is taken on.
+  auto wall = std::chrono::system_clock::time_point(std::chrono::hours(1000));
+  auto mono = std::chrono::steady_clock::time_point(std::chrono::hours(1000));
   const std::chrono::nanoseconds age = std::chrono::seconds(30);
   EvidenceSession inner;
   cmdatl::driver::LastReads reads;
   cmdatl::driver::RecordingSession<EvidenceSession> session(
     inner, {id},
-    [&clock]() {
-      return clock;
+    [&wall]() {
+      return wall;
     },
     reads
   );
   const auto reduces = [&](const atl::OrderRequest& request) {
-    return cmdatl::driver::reduces_on_evidence(request, reads.evidence_, clock, age);
+    return cmdatl::driver::reduces_on_evidence(request, reads.evidence_, mono, age);
   };
   const auto sell = order(atl::OrderSide::SELL, 2);
-  // Long 2, nothing working: a sell of 2 reduces; of 3 it would open a short.
+  // Long 2, nothing working.
   inner.held_ = std::vector<atl::HoldingPosition>{row(atl::Decimal64(2, 0))};
   inner.working_ = std::vector<atl::WorkingOrder<Tag>>{};
+  // A run without the books' gate keeps no evidence.
+  (void)session.working_orders();
+  (void)session.holdings();
+  CHECK(!reads.evidence_.held_at_);
+  CHECK(!reduces(sell));
+  reads.evidence_.mono_ = [&mono]() {
+    return mono;
+  };
+  // A sell of 2 reduces; of 3 it would open a short.
+  (void)session.working_orders();
   CHECK(!reduces(sell));
   (void)session.holdings();
-  CHECK(!reduces(sell));
-  (void)session.working_orders();
   CHECK(reduces(sell));
   CHECK(!reduces(order(atl::OrderSide::SELL, 3)));
   CHECK(!reduces(order(atl::OrderSide::BUY, 1)));
-  // Old evidence, at the instant of the check, reduces nothing.
-  clock += std::chrono::seconds(30);
+  // Old evidence on the steady clock reduces nothing, whatever the wall clock says.
+  mono += std::chrono::seconds(30);
+  wall -= std::chrono::seconds(60);
   CHECK(!reduces(sell));
-  clock -= std::chrono::seconds(30);
+  mono -= std::chrono::seconds(30);
   // The run's own sell, placed after the reads began, is committed: a second one is refused.
-  reads.evidence_.placed_.emplace_back(clock, order(atl::OrderSide::SELL, 1));
+  reads.evidence_.placed_.emplace_back(mono, order(atl::OrderSide::SELL, 1));
   CHECK(!reduces(sell));
   CHECK(reduces(order(atl::OrderSide::SELL, 1)));
-  // A working sell the broker lists is committed too; a later listing without it forgets the placement.
+  // A working sell the broker lists is committed too; a later pair of reads forgets the placement.
   atl::WorkingOrder<Tag> working;
   working.order_.instrument_ = id;
   working.order_.side_ = atl::OrderSide::SELL;
   working.order_.quantity_ = atl::Decimal64(1, 0);
   inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
-  clock += std::chrono::seconds(1);
+  mono += std::chrono::seconds(1);
   (void)session.working_orders();
   (void)session.holdings();
   CHECK(reads.evidence_.placed_.empty());
   CHECK(!reduces(sell));
   CHECK(reduces(order(atl::OrderSide::SELL, 1)));
+  // A working-orders read newer than the holdings read could hide a fill between them: no evidence.
+  mono += std::chrono::seconds(1);
+  (void)session.working_orders();
+  CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+  mono += std::chrono::seconds(1);
+  (void)session.holdings();
+  CHECK(reduces(order(atl::OrderSide::SELL, 1)));
+  // A working row of no positive quantity is no evidence for its symbol.
+  working.order_.quantity_ = atl::Decimal64(-2, 0);
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
+  (void)session.working_orders();
+  (void)session.holdings();
+  CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+  working.order_.quantity_ = atl::Decimal64(1, 0);
+  inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
   // A failed read leaves no evidence, not the last good one.
   inner.held_.reset();
+  (void)session.working_orders();
   (void)session.holdings();
   CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
   // Short 3: a buy of 3 covers it, a buy of 4 would flip it long; a working buy of 1 leaves 2 to cover.
   inner.held_ = std::vector<atl::HoldingPosition>{row(atl::Decimal64(-3, 0))};
   inner.working_ = std::vector<atl::WorkingOrder<Tag>>{};
-  (void)session.holdings();
   (void)session.working_orders();
+  (void)session.holdings();
   CHECK(reduces(order(atl::OrderSide::BUY, 3)));
   CHECK(!reduces(order(atl::OrderSide::BUY, 4)));
   working.order_.side_ = atl::OrderSide::BUY;
   inner.working_ = std::vector<atl::WorkingOrder<Tag>>{working};
   (void)session.working_orders();
+  (void)session.holdings();
   CHECK(!reduces(order(atl::OrderSide::BUY, 3)));
   CHECK(reduces(order(atl::OrderSide::BUY, 2)));
   // A net that cannot be represented is no evidence for its symbol.

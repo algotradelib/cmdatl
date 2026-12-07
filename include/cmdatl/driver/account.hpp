@@ -139,30 +139,41 @@ inline bool reduces_position(const atl::OrderRequest& order, const std::optional
 
 /**
  * @brief What a reducing order is judged on while the books are not ready, typed and per symbol: the run symbols' net
- *   positions and the account's working quantities as last read, each stamped when its read began; a failed read, or a
- *   symbol whose net cannot be represented, leaves no evidence for it.
+ *   positions and the account's working quantities as last read, each stamped on the steady clock when its read began;
+ *   a failed read, or a symbol whose net or working quantities are not usable, leaves no evidence for it. Kept only by a
+ *   run with the books' gate (`mono_` set): an ordinary run records none.
  */
 struct ReduceEvidence {
+  /** @brief The steady clock every stamp and age is taken on; empty when the run keeps no evidence. */
+  std::function<std::chrono::steady_clock::time_point()> mono_;
   /** @brief When the holdings read that gave `held_` began; none after a failed read. */
-  std::optional<std::chrono::system_clock::time_point> held_at_;
+  std::optional<std::chrono::steady_clock::time_point> held_at_;
   /** @brief The net position of each run symbol that read gave and could represent. */
   std::map<std::string, atl::Decimal64> held_;
   /** @brief When the working-orders read that gave `working_` began; none after a failed or unrepresentable read. */
-  std::optional<std::chrono::system_clock::time_point> orders_at_;
+  std::optional<std::chrono::steady_clock::time_point> orders_at_;
   /** @brief The quantity ordered of the account's working orders, by symbol: buys, then sells. */
   std::map<std::string, std::pair<atl::Decimal64, atl::Decimal64>> working_;
+  /** @brief The symbols with a working row of no positive quantity in that read: no evidence for them. */
+  std::set<std::string> unusable_;
+  /** @brief Set for good when a sent order could not be recorded: nothing reduces for the rest of the run. */
+  bool lost_{false};
   /**
    * @brief The run's orders sent (accepted, or an error after the request was written), with when: one sent since either
    *   read began counts as committed (the working orders may not list it, or the holdings may not show its fill; one
    *   counted twice, or refused by the broker, only refuses more).
    */
-  std::vector<std::pair<std::chrono::system_clock::time_point, atl::OrderRequest>> placed_;
-  /** @brief The instant from which a placement counts: the earlier read's start, if both reads stand. */
-  std::optional<std::chrono::system_clock::time_point> counted_from() const {
-    if (!held_at_ || !orders_at_) {
+  std::vector<std::pair<std::chrono::steady_clock::time_point, atl::OrderRequest>> placed_;
+  /**
+   * @brief The instant from which a placement counts: the working orders' read start, if both reads stand and the
+   *   holdings read began no earlier (a fill between the two then counts twice, which refuses more; the other order would
+   *   hide it).
+   */
+  std::optional<std::chrono::steady_clock::time_point> counted_from() const {
+    if (!held_at_ || !orders_at_ || *held_at_ < *orders_at_) {
       return std::nullopt;
     }
-    return std::min(*held_at_, *orders_at_);
+    return *orders_at_;
   }
   /** @brief Forgets the placements both standing reads already show. */
   void prune() {
@@ -183,7 +194,8 @@ struct ReduceEvidence {
 /**
  * @brief Whether an order only reduces the position, on evidence no older than `max_age` at `now`: the net position
  *   less what is already committed on the order's side (the account's working orders as last read, and the run's
- *   placements since that read began) must still cover it. No evidence, or old evidence, reduces nothing.
+ *   placements since that read began) must still cover it. No evidence, old evidence, a holdings read older than the
+ *   working orders' read, or a symbol's unusable working row reduces nothing.
  * @param order The order.
  * @param evidence The evidence.
  * @param now The instant of the check.
@@ -191,15 +203,18 @@ struct ReduceEvidence {
  * @return Whether it does.
  */
 inline bool reduces_on_evidence(
-  const atl::OrderRequest& order, const ReduceEvidence& evidence, std::chrono::system_clock::time_point now,
+  const atl::OrderRequest& order, const ReduceEvidence& evidence, std::chrono::steady_clock::time_point now,
   std::chrono::nanoseconds max_age
 ) {
-  const auto fresh = [&](const std::optional<std::chrono::system_clock::time_point>& at) {
+  const auto fresh = [&](const std::optional<std::chrono::steady_clock::time_point>& at) {
     return at && !(now < *at) && now - *at < max_age;
   };
   const auto& symbol = order.instrument_.symbol_;
   const auto held = evidence.held_.find(symbol);
-  if (!fresh(evidence.held_at_) || !fresh(evidence.orders_at_) || held == evidence.held_.end()) {
+  if (
+    evidence.lost_ || !fresh(evidence.held_at_) || !fresh(evidence.orders_at_) || !evidence.counted_from() ||
+    held == evidence.held_.end() || evidence.unusable_.count(symbol) != 0
+  ) {
     return false;
   }
   const bool sell = order.side_ == atl::OrderSide::SELL;
@@ -210,7 +225,9 @@ inline bool reduces_on_evidence(
   const auto from = *evidence.counted_from();
   for (const auto& [at, placed] : evidence.placed_) {
     if (committed && !(at < from) && placed.instrument_.symbol_ == symbol && placed.side_ == order.side_) {
-      committed = atl::decimal_add(*committed, placed.quantity_);
+      committed = atl::decimal_less(atl::Decimal64(), placed.quantity_) ?
+        atl::decimal_add(*committed, placed.quantity_) :
+        std::nullopt;
     }
   }
   if (!committed) {
@@ -452,17 +469,19 @@ public:
   }
   /** @brief Forwarded, the run's symbols recorded. @return The answer. */
   auto holdings() {
-    const auto began = now_();
+    auto& evidence = reads_->evidence_;
+    const auto began = evidence.mono_ ? evidence.mono_() : std::chrono::steady_clock::time_point();
     auto answer = noted([&]() {
       return inner_->holdings();
     });
-    auto& evidence = reads_->evidence_;
     evidence.held_at_.reset();
     evidence.held_.clear();
     if (answer) {
       if (auto held = net_holdings<BrokerTag>(answer.value().positions_, ids_)) {
         reads_->holdings_ = std::make_pair(std::move(*held), now_());
       }
+    }
+    if (answer && evidence.mono_) {
       atl::strategy::Portfolio<BrokerTag> portfolio;
       portfolio.positions_ = answer.value().positions_;
       for (const auto& id : ids_) {
@@ -487,17 +506,24 @@ public:
   }
   /** @brief Forwarded, recorded. @return The answer. */
   auto working_orders() {
-    const auto began = now_();
+    auto& evidence = reads_->evidence_;
+    const auto began = evidence.mono_ ? evidence.mono_() : std::chrono::steady_clock::time_point();
     auto answer = noted([&]() {
       return inner_->working_orders();
     });
-    auto& evidence = reads_->evidence_;
     evidence.orders_at_.reset();
     evidence.working_.clear();
-    if (answer) {
+    evidence.unusable_.clear();
+    if (answer && evidence.mono_) {
       bool whole = true;
       for (const auto& row : answer.value().orders_) {
-        auto& sides = evidence.working_[row.order_.instrument_.symbol_];
+        const auto& symbol = row.order_.instrument_.symbol_;
+        // A row of no positive quantity is no commitment to sum: no evidence for its symbol.
+        if (!atl::decimal_less(atl::Decimal64(), row.order_.quantity_)) {
+          evidence.unusable_.insert(symbol);
+          continue;
+        }
+        auto& sides = evidence.working_[symbol];
         auto& side = row.order_.side_ == atl::OrderSide::SELL ? sides.second : sides.first;
         const auto sum = atl::decimal_add(side, row.order_.quantity_);
         whole = whole && sum.has_value();
@@ -509,6 +535,8 @@ public:
       } else {
         evidence.working_.clear();
       }
+    }
+    if (answer) {
       json::array rows;
       for (const auto& row : answer.value().orders_) {
         rows.push_back(working_row(row));
@@ -861,9 +889,16 @@ int run_account(
           ++(event.reason_ == "signal" || event.reason_ == "stopping" ? signal_refused : session_refused);
           line["reason"] = event.reason_;
         }
-        // Whatever was sent counts against a reducing order until the reads show it, an outcome not known included.
-        if (event.sent_) {
-          reads.evidence_.placed_.emplace_back(event.at_, event.order_);
+        // With the books' gate, whatever was sent counts against a reducing order until the reads show it, an outcome
+        // not known included; it cannot throw between the send and the order's record line: an order it cannot keep
+        // stops reductions for the rest of the run.
+        auto& evidence = reads.evidence_;
+        if (event.sent_ && evidence.mono_ && !evidence.lost_) {
+          try {
+            evidence.placed_.emplace_back(evidence.mono_(), event.order_);
+          } catch (...) {
+            evidence.lost_ = true;
+          }
         }
         guard.emit(std::move(line));
       }
@@ -873,7 +908,8 @@ int run_account(
     });
     // Trades: nothing is placed until every lane is acknowledged; a give-up for good withdraws, as a stop does.
     [[maybe_unused]] std::optional<std::chrono::steady_clock::time_point> trades_from;
-    // Books, for a program that reads them: nothing is placed while they are not ready now; a give-up withdraws. The
+    // Books, for a program that reads them: while they are not ready now only an order that reduces the position goes;
+    // a give-up withdraws every working order of the run, a resting exit included. The
     // counts are copied by value while the source lives (`Wiring::book_sync_`), and the first bar without a top is said
     // once, before any placement after it.
     [[maybe_unused]] constexpr bool gates_trades =
@@ -893,6 +929,12 @@ int run_account(
     [[maybe_unused]] const auto evidence_age = std::chrono::nanoseconds(
       std::min<std::chrono::seconds>(REDUCE_EVIDENCE_WITHIN, std::chrono::seconds(config.limits_.portfolio_age_))
     );
+    // Only a run with the books' gate keeps the evidence, on the steady clock.
+    if constexpr (gates_books) {
+      reads.evidence_.mono_ = [&clock]() {
+        return clock.monotonic_now();
+      };
+    }
     BookCounts book_counts;
     std::function<void()> book_sync;
     bool book_missing_said = false;
@@ -945,7 +987,7 @@ int run_account(
               // No new exposure without books; an order that only reduces the position held still goes, through every
               // other check, so a lost book never traps the shares a run holds. Evidence failed, unrepresentable or
               // older than limits.portfolio_age at this instant reduces nothing.
-              if (!reduces_on_evidence(order, reads.evidence_, now(), evidence_age)) {
+              if (!reduces_on_evidence(order, reads.evidence_, clock.monotonic_now(), evidence_age)) {
                 return std::string("depth_stream_not_ready");
               }
               break;
