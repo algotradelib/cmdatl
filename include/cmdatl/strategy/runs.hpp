@@ -487,17 +487,21 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     }
     // Books before any login is read: the mock and broker folders have no depth stream; each symbol is asked of the
     // broker's stream as the driver subscribes it.
-    const auto* depth_entry = broker ? brokers::find_entry(config.broker_) : nullptr;
-    const auto lane_market = account_market(config);
+    // The catalog and the market are looked up only when a lane is checked: an ordinary run builds neither.
+    std::optional<decltype(account_market(config))> lane_market;
     if (
       const auto refusal = book_refusal(
         checked.info_.program_.book_, resolved.depth_stream_, broker ? builtin::from_word(config.broker_) : nullptr,
         args, [&](const std::string& symbol) -> std::optional<bool> {
+          const auto* depth_entry = broker ? brokers::find_entry(config.broker_) : nullptr;
           // No lane check from the library refuses (fail closed); `book_refusal` names it.
           if (depth_entry == nullptr || depth_entry->accepts_ == nullptr) {
             return std::nullopt;
           }
-          return depth_entry->accepts_(instrument_of(lane_market, symbol));
+          if (!lane_market) {
+            lane_market = account_market(config);
+          }
+          return depth_entry->accepts_(instrument_of(*lane_market, symbol));
         }
       )
     ) {
@@ -586,7 +590,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       output.progress(
         "cmdatl: compiling the broker folder " + snapshot.folder_ + " (" + build::adapter_digest(snapshot) + ")"
       );
-      request.adapter_ = found.folder_->snapshot_;
+      request.adapter_ = std::move(found.folder_->snapshot_);
     }
     const auto progress = [&output](const std::string& line) {
       output.progress(line);

@@ -425,13 +425,19 @@ json::object flow_minutes(const Flow& flow) {
 class BookRecorder {
 public:
   /**
-   * @brief For the lanes' symbols, in lane order; nothing is opened.
+   * @brief For the lanes' symbols, in lane order; nothing is opened, and nothing is kept unless asked.
    * @param asked Whether the run records its books.
-   * @param path The file; empty, when asked, if the run's directory is not known (the open fails).
+   * @param run_dir The run's directory, the file `books.jsonl` in it; empty, when asked, if it is not known (the open
+   *   fails).
    * @param symbols The run's symbols, lane `i` being `symbols[i]`.
    */
-  BookRecorder(bool asked, std::string path, std::vector<std::string> symbols)
-  : asked_(asked), path_(std::move(path)), symbols_(std::move(symbols)), recorded_(symbols_.size(), 0) {}
+  BookRecorder(bool asked, const std::string& run_dir, const std::vector<std::string>& symbols) : asked_(asked) {
+    if (asked_) {
+      path_ = run_dir.empty() ? std::string() : run_dir + "/books.jsonl";
+      symbols_ = symbols;
+      recorded_.assign(symbols_.size(), 0);
+    }
+  }
 
   BookRecorder(const BookRecorder&) = delete;
   BookRecorder& operator=(const BookRecorder&) = delete;

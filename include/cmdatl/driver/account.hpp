@@ -1050,9 +1050,7 @@ int run_account(
     bool books = false;
 #if defined(CMDATL_DEPTH_STREAM)
     books = atl::is_depth_stream<Stream>;
-    BookRecorder recorder(
-      books && run.record_depth_, run.run_dir_.empty() ? std::string() : run.run_dir_ + "/books.jsonl", run.symbols_
-    );
+    BookRecorder recorder(books && run.record_depth_, run.run_dir_, run.symbols_);
 #endif
     StreamReport depth_report(books ? "starting" : "", "depth_stream", depth_stream_reason);
     const auto sample_stream = [&]() {

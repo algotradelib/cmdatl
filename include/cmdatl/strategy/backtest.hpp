@@ -213,7 +213,7 @@ struct Fetch {
   std::string broker_;
   std::string login_;
   std::vector<std::string> args_;
-  /** @brief The broker folder found, whose files the login is checked against; none for a built-in. */
+  /** @brief The broker folder found, the login checked against it (its files moved to `adapter_`); none for a built-in. */
   std::optional<auth::UserBroker> folder_;
   /** @brief The login's name in the store. */
   std::string name_;
@@ -262,7 +262,7 @@ inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const Chec
   fetch.name_ = auth::login_name(found.folder_->entry_, false);
   fetch.login_command_ += " --adapter " + found.folder_->folder_.string();
   fetch.args_ = {"fetch.source=" + fetching, "fetch.options=" + options};
-  fetch.adapter_ = found.folder_->snapshot_;
+  fetch.adapter_ = std::move(found.folder_->snapshot_);
   fetch.folder_ = std::move(found.folder_);
   return std::nullopt;
 }
@@ -315,15 +315,15 @@ inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
     output.progress("cmdatl: fetching through " + std::string(fetch.built_in_->display_) + " with the login " + name);
     return std::nullopt;
   }
-  if (!fetch.folder_) {
+  if (!fetch.folder_ || !fetch.adapter_) {
     return error_reply(Exit::FAILED, "internal.error", "the fetch names neither a built-in broker nor a broker folder");
   }
   if (auto refused = auth::folder_login(answer.value_, name, *fetch.folder_, false, fetch.login_)) {
     return refused;
   }
   output.progress(
-    "cmdatl: fetching through the broker folder " + fetch.folder_->snapshot_.folder_ + " (" +
-    build::adapter_digest(fetch.folder_->snapshot_) + ")"
+    "cmdatl: fetching through the broker folder " + fetch.adapter_->folder_ + " (" +
+    build::adapter_digest(*fetch.adapter_) + ")"
   );
   return std::nullopt;
 }
