@@ -152,8 +152,9 @@ struct ReduceEvidence {
   /** @brief The quantity ordered of the account's working orders, by symbol: buys, then sells. */
   std::map<std::string, std::pair<atl::Decimal64, atl::Decimal64>> working_;
   /**
-   * @brief The run's placements the broker accepted, with when: one placed since either read began counts as committed
-   *   (the working orders may not list it, or the holdings may not show its fill; one counted twice only refuses more).
+   * @brief The run's orders sent (accepted, or an error after the request was written), with when: one sent since either
+   *   read began counts as committed (the working orders may not list it, or the holdings may not show its fill; one
+   *   counted twice, or refused by the broker, only refuses more).
    */
   std::vector<std::pair<std::chrono::system_clock::time_point, atl::OrderRequest>> placed_;
   /** @brief The instant from which a placement counts: the earlier read's start, if both reads stand. */
@@ -855,11 +856,14 @@ int run_account(
         if (event.kind_ == "placed") {
           line["order_id"] = event.order_id_;
           ++placed;
-          reads.evidence_.placed_.emplace_back(event.at_, event.order_);
         } else {
           // Refused because the run is stopping: the stop's doing, not a refused order.
           ++(event.reason_ == "signal" || event.reason_ == "stopping" ? signal_refused : session_refused);
           line["reason"] = event.reason_;
+        }
+        // Whatever was sent counts against a reducing order until the reads show it, an outcome not known included.
+        if (event.sent_) {
+          reads.evidence_.placed_.emplace_back(event.at_, event.order_);
         }
         guard.emit(std::move(line));
       }

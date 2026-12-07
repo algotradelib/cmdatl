@@ -118,6 +118,8 @@ struct PlacementEvent {
   std::string order_id_;
   /** @brief Why it was refused: one of this boundary's reasons, or the broker's code. */
   std::string reason_;
+  /** @brief Whether the order was sent: always when placed; for a broker's error, when it says a request was written. */
+  bool sent_{false};
 };
 
 /**
@@ -374,7 +376,7 @@ public:
     sys::kill_point("send.after_result");
     if (answer && !policy_.accepted_.empty() && day_after != day_before) {
       // Taken while the market day turned: no day proves which order the number names.
-      tell("placed", order, answer.value().ref_.primary_, "");
+      tell("placed", order, answer.value().ref_.primary_, "", true);
       atl::BrokerError error;
       error.category_ = atl::ErrorCategory::TRANSPORT;
       error.reached_broker_ = true;
@@ -383,7 +385,7 @@ public:
       return Answer(std::move(error));
     }
     if (answer) {
-      tell("placed", order, answer.value().ref_.primary_, "");
+      tell("placed", order, answer.value().ref_.primary_, "", true);
       if (!policy_.accepted_.empty()) {
         AcceptedOrder<BrokerTag> line;
         line.day_ = day_before;
@@ -405,7 +407,10 @@ public:
       }
     } else {
       give_back(answer.error());
-      tell("refused", order, "", answer.error().broker_code_.empty() ? "broker" : answer.error().broker_code_);
+      tell(
+        "refused", order, "", answer.error().broker_code_.empty() ? "broker" : answer.error().broker_code_,
+        answer.error().reached_broker_
+      );
     }
     return answer;
   }
@@ -594,7 +599,9 @@ private:
     return record.ok_ && lines == 1 ? std::optional<std::int64_t>(today) : std::nullopt;
   }
 
-  void tell(const char* kind, const atl::OrderRequest& order, std::string order_id, std::string reason) {
+  void tell(
+    const char* kind, const atl::OrderRequest& order, std::string order_id, std::string reason, bool sent = false
+  ) {
     if (!observer_) {
       return;
     }
@@ -604,6 +611,7 @@ private:
     event.order_ = order;
     event.order_id_ = std::move(order_id);
     event.reason_ = std::move(reason);
+    event.sent_ = sent;
     observer_(event);
   }
 

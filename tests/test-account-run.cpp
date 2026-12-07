@@ -1668,7 +1668,15 @@ TEST_CASE("a reducing order is judged on fresh standing reads, less what is alre
   const auto huge = atl::Decimal64(std::numeric_limits<std::int64_t>::max(), 0);
   inner.held_ = std::vector<atl::HoldingPosition>{row(huge), row(huge)};
   (void)session.holdings();
-  CHECK(!reduces(order(atl::OrderSide::SELL, 1)));
+  CHECK(reads.evidence_.held_.count("005930") == 0);
+  CHECK(!reduces(order(atl::OrderSide::BUY, 2)));
+  // A failed working-orders read leaves none either.
+  inner.held_ = std::vector<atl::HoldingPosition>{row(atl::Decimal64(-3, 0))};
+  (void)session.holdings();
+  CHECK(reduces(order(atl::OrderSide::BUY, 2)));
+  inner.working_.reset();
+  (void)session.working_orders();
+  CHECK(!reduces(order(atl::OrderSide::BUY, 2)));
 }
 
 TEST_CASE("an account run refuses without the armed file, before reading the account") {
