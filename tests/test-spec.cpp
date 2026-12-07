@@ -241,12 +241,12 @@ TEST_CASE("values are checked key by key, each error at its file and line") {
     {"[data]\nopen_point = true", "`data.open_point` moved to `bars.open_point`"},
     {"[data.columns]\nopen = \"Open\"", "`data.columns.open` moved to `bars.columns.open`"},
     {"[build]\ncache = \"x\"",
-      "unknown setting `build.cache` ([build] takes duckdb, indicators, order_stream and trade_stream)"},
+      "unknown setting `build.cache` ([build] takes duckdb, indicators, order_stream, trade_stream and depth_stream)"},
     {"[orders]\nprice = \"last\"", "unknown setting `orders.price` ([orders] takes type and offset)"},
     {"[build]\nindicators = \"pairwise\"", "`build.indicators` is one of \"incremental\", \"naive\", \"exact\""},
     {"[build]\nalgotradelib = \"/opt/atl\"", "cmdatl builds against the algotradelib it was built with"},
     {"[output]\nfills = \"f.csv\"",
-      "tables: [bars], [data.NAME], [instruments], [replay], [params], [orders], [build]"},
+      "tables: [bars], [data.NAME], [instruments], [replay], [params], [orders], [build], [record]"},
     {"[run]\nid = \"r0123456789ab\"", "unknown setting `run.id`"},
     {"[params.x]\ny = 1", "unknown setting `params.x.y`"},
     {"[params]\nlookback = \"20\"", "is a number or a boolean"},
@@ -958,6 +958,28 @@ TEST_CASE("a market-price rule comes from the spec file, not the command line") 
   CHECK(traded.resolved_.trade_stream_);
   CHECK(traded.resolved_.undefined_flow_);
   CHECK(traded.resolved_.args_ == plain.resolved_.args_);
+  // The depth stream and its record: the spec file's, the record only with the stream; undefined books reach the
+  // driver, which decides for the compiled program.
+  const auto depth_line =
+    resolve({file.entries_, cli({"build.depth_stream=true", "record.depth=true"}, errors)}, single());
+  REQUIRE(depth_line.errors_.size() == 2);
+  CHECK(has(depth_line.errors_.front(), "`build.depth_stream`"));
+  CHECK(has(depth_line.errors_.back(), "`record.depth`"));
+  CHECK(has(depth_line.errors_.back(), "not on the command line"));
+  const auto alone = resolve({spec(WIDE_SPEC + "[record]\ndepth = true\n").entries_}, single());
+  REQUIRE(alone.errors_.size() == 1);
+  CHECK(has(alone.errors_.front(), "set build.depth_stream = true too"));
+  const auto keys =
+    WIDE_SPEC + "[build]\ndepth_stream = true\n[record]\ndepth = true\n[replay]\nundefined_book = true\n";
+  const auto depth = resolve({spec(keys).entries_}, single());
+  REQUIRE(depth.errors_.empty());
+  CHECK(depth.resolved_.depth_stream_);
+  CHECK(depth.resolved_.record_depth_);
+  CHECK(depth.resolved_.undefined_book_);
+  CHECK(!depth.resolved_.order_stream_);
+  CHECK(depth.arg("replay.undefined_book") == std::optional<std::string>("true"));
+  CHECK(!depth.arg("record.depth"));
+  CHECK(!plain.arg("replay.undefined_book"));
 }
 
 TEST_CASE("the program's header: read against the spec, a regular file the include can name, never a driver argument") {

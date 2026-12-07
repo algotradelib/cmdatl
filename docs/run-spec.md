@@ -269,6 +269,7 @@ timezone = "UTC"
 | `replay.fill_function` | a C++ name, such as `decision_close` or `rules::decision_close`, in the spec file only | none | the rule the header declares; with `replay.fill_header` |
 | `replay.shorts` | boolean | `false` | whether a position may go below zero; no borrow is modelled |
 | `replay.undefined_flow` | boolean | `false` | replay a program that reads `buy_volume` or `sell_volume` with both undefined on every bar; without it such a backtest or evaluation is refused (`program.flow_unavailable`), since bars from history carry no flow |
+| `replay.undefined_book` | boolean | `false` | replay a program that reads `bid_price`, `bid_quantity`, `ask_price` or `ask_quantity` with the four undefined on every bar; without it such a backtest or evaluation is refused (`program.book_unavailable`), since bars from history carry no book |
 | `replay.periods_per_year` | number above 0 | counted from each replay (below) | periods a year, for the annualized Sharpe ratio |
 
 Without `replay.periods_per_year`, each replay counts its own periods a year from its equity curve, whose period returns the Sharpe ratio is computed on: the curve's points less one, over the years between its first and last point (a year being 365.25 days).
@@ -365,9 +366,16 @@ Changing `[orders]` does not rebuild: the pricing is an argument, like the param
 | `build.indicators` | `"incremental"`, `"naive"` or `"exact"` | `"incremental"` | how windows are summed (the language reference's types chapter, "Arithmetic") |
 | `build.order_stream` | boolean | `false` | a run on a broker's account listens to the broker's order notices ([The order stream](runs.md#the-order-stream)); spec file only, and it needs an algotradelib with order streams |
 | `build.trade_stream` | boolean | `false` | a run also receives the broker's signed trades, the flow `buy_volume` and `sell_volume` read ([Trade flow](runs.md#trade-flow)); implies `build.order_stream`; spec file only |
+| `build.depth_stream` | boolean | `false` | a run receives the broker's order books, which the book fields read ([Depth](runs.md#depth)); spec file only |
 
 `build.duckdb` holding `"`, `;` or `$` cannot be passed to CMake and is refused at its setting for a store backtest, before anything is built.
 `build.algotradelib` is refused: cmdatl builds against the algotradelib it was built with, which `cmdatl env` shows.
+
+### `[record]`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `record.depth` | boolean | `false` | a run with `build.depth_stream` writes the books it samples to `books.jsonl` in its directory ([Depth](runs.md#depth)); spec file only |
 
 ## The build
 

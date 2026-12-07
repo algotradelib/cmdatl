@@ -50,6 +50,8 @@ struct LoginField {
  * `stream_exclusive_`: the start line's warning of the limit the broker states on its order stream, or empty.
  * `trade_stream_`: cmdatl supports the broker's signed trade feed (`build.trade_stream`); `trade_symbols_` the most
  * symbols that feed takes on one connection, 0 when not known.
+ * `depth_stream_`: cmdatl supports the broker's depth stream (`build.depth_stream`); `depth_symbols_` the most symbols
+ * it takes on one connection, the library's `max_symbols`, 0 while not supported.
  */
 struct Facts {
   std::string_view name_;
@@ -74,6 +76,8 @@ struct Facts {
   std::string_view stream_exclusive_;
   bool trade_stream_{false};
   std::size_t trade_symbols_{0};
+  bool depth_stream_{false};
+  std::size_t depth_symbols_{0};
 };
 
 /**
@@ -105,23 +109,23 @@ inline constexpr std::array<Facts, 4> FACTS{{
     "KRX", false, "",
     "KIS keeps one order-notice connection per app key: another program streaming on the same key is refused, or "
     "refuses this run's stream",
-    false, 0},
+    false, 0, false, 0},
   {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
     "", {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
     {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY"}}, 2, "kiwoom-krx", "", "kr", "KRX", false, "KRX",
     "Kiwoom keeps one stream session per token: another program streaming on the same keys can displace this run's "
     "stream, or be displaced",
-    false, 200},
+    false, 200, false, 0},
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false, false,
     "",
     {{{"client_id", "Client id: ", false, "", "", false}, {"client_secret", "Client secret: ", true, "", "", false}}},
     2, {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false, "",
     "Toss keeps three stream connections per key and drops the oldest: other programs streaming on the same key can "
     "drop this run's stream",
-    false, 0},
+    false, 0, false, 0},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, false, "",
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
-    {{"ALPACA_KEY", "ALPACA_SECRET"}}, 2, "alpaca-iex", "", "us", "IEX", true, "", "", false, 0},
+    {{"ALPACA_KEY", "ALPACA_SECRET"}}, 2, "alpaca-iex", "", "us", "IEX", true, "", "", false, 0, false, 0},
 }};
 
 /**

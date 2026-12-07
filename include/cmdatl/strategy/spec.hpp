@@ -177,6 +177,7 @@ inline const std::vector<Key>& keys() {
     {"replay.fill_function", Kind::TEXT, {}, {}},
     {"replay.shorts", Kind::BOOL, {}, {}},
     {"replay.undefined_flow", Kind::BOOL, {}, {}},
+    {"replay.undefined_book", Kind::BOOL, {}, {}},
     {"replay.periods_per_year", Kind::NUMBER, {}, {}, 0, true},
     {"orders.type", Kind::CHOICE, {}, {"market", "limit"}},
     {"orders.offset", Kind::FRACTION, {}, {}},
@@ -184,6 +185,8 @@ inline const std::vector<Key>& keys() {
     {"build.indicators", Kind::CHOICE, {}, {"incremental", "naive", "exact"}},
     {"build.order_stream", Kind::BOOL, {}, {}},
     {"build.trade_stream", Kind::BOOL, {}, {}},
+    {"build.depth_stream", Kind::BOOL, {}, {}},
+    {"record.depth", Kind::BOOL, {}, {}},
     {"evaluate.method", Kind::CHOICE, {}, {"grid", "windows", "walk-forward", "bootstrap"}, 0, false},
     {"evaluate.jobs", Kind::COUNT, {}, {}},
     {"evaluate.objective", Kind::TEXT, {}, {}},
@@ -1064,11 +1067,13 @@ inline std::optional<Error> check(Entry& e) {
     } else if (table == "data") {
       hint = " ([data.NAME] takes file, layout, column, symbol_column, time, time_format and timezone)";
     } else if (table == "build") {
-      hint = " ([build] takes duckdb, indicators, order_stream and trade_stream)";
+      hint = " ([build] takes duckdb, indicators, order_stream, trade_stream and depth_stream)";
+    } else if (table == "record") {
+      hint = " ([record] takes depth)";
     } else if (table == "orders") {
       hint = " ([orders] takes type and offset)";
     } else {
-      hint = " (tables: [bars], [data.NAME], [instruments], [replay], [params], [orders], [build])";
+      hint = " (tables: [bars], [data.NAME], [instruments], [replay], [params], [orders], [build], [record])";
     }
     return Error::at(at, "unknown setting `" + e.key_ + "`" + hint);
   }
@@ -1369,6 +1374,9 @@ struct Program {
   std::vector<std::string> measures_;
   /** @brief Whether it reads `buy_volume` or `sell_volume` (false from an atlc that reports none). */
   bool flow_{false};
+  /** @brief Whether it reads `bid_price`, `bid_quantity`, `ask_price` or `ask_quantity` (false from an atlc that
+   * reports none). */
+  bool book_{false};
 };
 
 /** @brief The settings checked against their program: the build's settings and the driver's arguments. */
@@ -1396,6 +1404,12 @@ struct Resolved {
   bool trade_stream_{false};
   /** @brief `replay.undefined_flow`: a backtest of a flow program reads its flow undefined. */
   bool undefined_flow_{false};
+  /** @brief `build.depth_stream`: a run on a broker's account streams the broker's books. */
+  bool depth_stream_{false};
+  /** @brief `record.depth`: such a run writes the books it samples to its directory. */
+  bool record_depth_{false};
+  /** @brief `replay.undefined_book`: a backtest of a book-reading program reads its book fields undefined. */
+  bool undefined_book_{false};
   /** @brief `market` or `limit`. */
   std::string order_type_{"market"};
   /** @brief The limit's offset as written, or empty when no setting gives one. */
@@ -1929,7 +1943,7 @@ inline std::vector<Error> resolve(
     }
   }
   // It can take another program's stream on the same login: the spec file's only.
-  for (const auto* k : {"build.order_stream", "build.trade_stream"}) {
+  for (const auto* k : {"build.order_stream", "build.trade_stream", "build.depth_stream"}) {
     if (const auto* e = get(k); e != nullptr && e->origin_.file_.empty()) {
       errors.push_back(
         Error::at(
@@ -1938,6 +1952,21 @@ inline std::vector<Error> resolve(
             "` can take the order stream another program holds on the same login: give it in the spec file, not on "
             "the command line"
         )
+      );
+    }
+  }
+  // A file in the run's directory, of the books only `build.depth_stream` streams: the spec file's only.
+  if (const auto* e = get("record.depth")) {
+    if (e->origin_.file_.empty()) {
+      errors.push_back(
+        Error::at(
+          e->origin_,
+          "`record.depth` writes a file in the run's directory: give it in the spec file, not on the command line"
+        )
+      );
+    } else if (e->value_.text() == "true" && text("build.depth_stream").value_or("false") != "true") {
+      errors.push_back(
+        Error::at(e->origin_, "`record.depth` records the books a run streams: set build.depth_stream = true too")
       );
     }
   }
@@ -2344,7 +2373,7 @@ inline std::vector<Error> resolve(
       e.key_ == "strategy" || e.key_ == "bars.source" || e.key_.rfind("build.", 0) == 0 ||
       e.key_.rfind("params.", 0) == 0 || e.key_ == "replay.fill_header" || e.key_ == "replay.fill_function" ||
       e.key_ == "replay.undefined_flow" || e.key_ == "bars.adapter" || e.key_.rfind("bars.options", 0) == 0 ||
-      e.key_.rfind("grid.", 0) == 0
+      e.key_.rfind("grid.", 0) == 0 || e.key_.rfind("record.", 0) == 0
     ) {
       if (folder && e.key_.rfind("bars.options.", 0) == 0) {
         out.fetch_options_.push_back(e);
@@ -2386,6 +2415,9 @@ inline std::vector<Error> resolve(
   out.trade_stream_ = text("build.trade_stream").value_or("false") == "true";
   out.order_stream_ = out.trade_stream_ || text("build.order_stream").value_or("false") == "true";
   out.undefined_flow_ = text("replay.undefined_flow").value_or("false") == "true";
+  out.depth_stream_ = text("build.depth_stream").value_or("false") == "true";
+  out.record_depth_ = text("record.depth").value_or("false") == "true";
+  out.undefined_book_ = text("replay.undefined_book").value_or("false") == "true";
   out.fill_header_ = text("replay.fill_header").value_or("");
   out.fill_function_ = text("replay.fill_function").value_or("");
   out.header_ = text("header").value_or("");
@@ -3059,6 +3091,12 @@ inline std::optional<Info> read_info(const std::string& text, const std::string&
       return std::nullopt;
     }
     p.flow_ = flow->as_bool();
+  }
+  if (const auto* book = facts.if_contains("book")) {
+    if (!book->is_bool()) {
+      return std::nullopt;
+    }
+    p.book_ = book->as_bool();
   }
   if (const auto* measures = facts.if_contains("measures")) {
     if (!measures->is_array() || measures->as_array().size() > MAX_ARGS) {

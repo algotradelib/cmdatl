@@ -105,6 +105,22 @@ struct HasTokenIdentity : std::false_type {};
 template <typename Config>
 struct HasTokenIdentity<Config, std::void_t<decltype(std::declval<const Config&>().token_identity())>>
 : std::true_type {};
+/**
+ * @brief The lane rule of a client's depth stream (`BrokerTraits<Client>::DepthStream::accepts`, the rule its
+ *   `set_books` applies), or null for a client whose traits declare no depth stream or one without the rule.
+ */
+template <typename Traits, typename = void>
+struct DepthLanes {
+  /** @brief None. */
+  static constexpr bool (*accepts)(const algotradelib::InstrumentId&) = nullptr;
+};
+template <typename Traits>
+struct DepthLanes<
+  Traits, std::void_t<decltype(Traits::DepthStream::accepts(std::declval<const algotradelib::InstrumentId&>()))>
+> {
+  /** @brief The stream's own. */
+  static constexpr bool (*accepts)(const algotradelib::InstrumentId&) = &Traits::DepthStream::accepts;
+};
 
 /** @brief C++17 detection of a config's holdings settings (`holdings_venue_` and both scopes: Kiwoom). */
 template <typename Config, typename = void>
@@ -199,8 +215,8 @@ inline constexpr std::string_view ACCOUNT_NUMBER_KEY = "account_number";
 /**
  * @brief A built-in broker: cmdatl's facts, whether its config has a demo, its login's loader (`read_login`), of
  *   cmdatl's interval words those its traits serve (`supports_interval`), whether it states buying power, and whether
- *   it saves an access token, and whether it lists its accounts and is traded as one (its login then stores the number
- *   `auth login` learns).
+ *   it saves an access token, whether it lists its accounts and is traded as one (its login then stores the number
+ *   `auth login` learns), and its depth stream's lane rule (`DepthLanes`), or null.
  */
 struct Entry {
   const builtin::Facts* facts_{nullptr};
@@ -210,6 +226,7 @@ struct Entry {
   bool buying_power_{false};
   bool saves_token_{false};
   bool discovers_{false};
+  bool (*accepts_)(const algotradelib::InstrumentId&){nullptr};
 };
 
 /**
@@ -245,6 +262,7 @@ Entry entry() {
   // Only an account cmdatl trades needs its number: a bar source's login (Kiwoom, Toss) is stored as typed.
   out.discovers_ = algotradelib::BrokerCaps<Client>::has_account_discovery && facts_of<Client>().account_;
   out.intervals_ = served_intervals<algotradelib::BrokerCaps<Client>>();
+  out.accepts_ = DepthLanes<algotradelib::BrokerTraits<Client>>::accepts;
   return out;
 }
 

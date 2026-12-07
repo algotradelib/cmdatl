@@ -283,4 +283,70 @@ inline std::optional<std::pair<std::string, std::string>> flow_refusal(
   return std::nullopt;
 }
 
+/**
+ * @brief Why a run refuses a book-reading program or `build.depth_stream`, or nothing: the program's book fields need
+ *   the key; the key needs a broker whose depth stream cmdatl supports (`builtin::Facts::depth_stream_`), symbols, no
+ *   more than the stream takes, each one the stream accepts; a book-reading program needs intraday bars (the fields
+ *   are undefined on daily ones). A run that only records may trade daily bars.
+ * @param book Whether the program reads `bid_price`, `bid_quantity`, `ask_price` or `ask_quantity`.
+ * @param asked `build.depth_stream`.
+ * @param facts The account's built-in broker, or null (the mock, a broker folder).
+ * @param args atlc's arguments.
+ * @param accepts Whether the broker's depth stream takes a symbol, as the run subscribes it.
+ * @return The key and why, or nothing.
+ */
+template <typename Accepts>
+std::optional<std::pair<std::string, std::string>> book_refusal(
+  bool book, bool asked, const builtin::Facts* facts, const std::vector<std::string>& args, Accepts&& accepts
+) {
+  if (!book && !asked) {
+    return std::nullopt;
+  }
+  if (!asked) {
+    return std::make_pair(
+      std::string("build.depth_stream"),
+      std::string(
+        "the program reads bid_price, bid_quantity, ask_price or ask_quantity, which only a run with "
+        "build.depth_stream = true gets"
+      )
+    );
+  }
+  if (facts == nullptr || !facts->depth_stream_) {
+    return std::make_pair(
+      std::string("build.depth_stream"),
+      std::string("this account's broker has no depth stream cmdatl supports yet, so a run gets no book")
+    );
+  }
+  if (book && atlc_value(args, "bars.interval").value_or("1d") == "1d") {
+    return std::make_pair(
+      std::string("bars.interval"),
+      std::string("the book fields are undefined on daily bars: set bars.interval to minutes or an hour")
+    );
+  }
+  std::vector<std::string> symbols;
+  for (const auto& arg : args) {
+    if (arg.rfind("instrument.", 0) == 0) {
+      symbols.push_back(arg.substr(arg.find('=') + 1));
+    }
+  }
+  if (symbols.empty()) {
+    return std::make_pair(
+      std::string("instruments"), std::string("build.depth_stream streams the books of the run's symbols: name them")
+    );
+  }
+  if (symbols.size() > facts->depth_symbols_) {
+    return std::make_pair(
+      std::string("instruments"),
+      std::to_string(symbols.size()) + " symbols: the broker's depth stream takes at most " +
+        std::to_string(facts->depth_symbols_) + " on one connection"
+    );
+  }
+  for (const auto& symbol : symbols) {
+    if (!accepts(symbol)) {
+      return std::make_pair(std::string("instruments"), symbol + " is not a code the broker's depth stream takes");
+    }
+  }
+  return std::nullopt;
+}
+
 } // namespace cmdatl
