@@ -113,6 +113,39 @@ TEST_CASE("the market settings a run refuses before anything is built") {
   CHECK(key(true, true, &feed, {"bars.interval=1m", "instrument.x=005930", "instrument.y=000660"}) == "instruments");
   CHECK(key(true, true, &feed, one).empty());
   CHECK(key(false, true, &feed, one).empty());
+  // Books: the key, a broker with a depth stream (none yet), intraday bars for a program reading them, the symbols,
+  // each one the stream takes as the run subscribes it.
+  auto depth = *cmdatl::builtin::from_word("kiwoom");
+  depth.depth_stream_ = true;
+  depth.depth_symbols_ = 1;
+  const auto any = [](const std::string&) {
+    return true;
+  };
+  const auto book = [&](bool reads, bool asked, const cmdatl::builtin::Facts* facts, std::vector<std::string> args) {
+    const auto refused = cmdatl::book_refusal(reads, asked, facts, args, any);
+    return refused ? refused->first : std::string();
+  };
+  CHECK(book(false, false, nullptr, one).empty());
+  CHECK(book(true, false, &depth, one) == "build.depth_stream");
+  CHECK(book(false, true, nullptr, one) == "build.depth_stream");
+  for (const auto& facts : cmdatl::builtin::FACTS) {
+    CHECK(book(true, true, &facts, one) == "build.depth_stream");
+    CHECK(book(false, true, &facts, one) == "build.depth_stream");
+  }
+  CHECK(book(true, true, &depth, {"instrument.x=005930"}) == "bars.interval");
+  CHECK(book(true, true, &depth, {"bars.interval=1d", "instrument.x=005930"}) == "bars.interval");
+  // Recording alone takes daily bars.
+  CHECK(book(false, true, &depth, {"instrument.x=005930"}).empty());
+  CHECK(book(true, true, &depth, {"bars.interval=5m"}) == "instruments");
+  CHECK(book(true, true, &depth, {"bars.interval=1m", "instrument.x=005930", "instrument.y=000660"}) == "instruments");
+  CHECK(book(true, true, &depth, one).empty());
+  const auto lane =
+    cmdatl::book_refusal(true, true, &depth, {"bars.interval=1m", "instrument.x=00593A"}, [](const std::string& s) {
+      return s == "005930";
+    });
+  REQUIRE(lane);
+  CHECK(lane->first == "instruments");
+  CHECK(lane->second.find("00593A") != std::string::npos);
 }
 
 namespace {
@@ -217,6 +250,29 @@ TEST_CASE("an account's market follows its broker's row and a run on Alpaca is r
   lifted = fixture.json({"run", "--resume", (fixture.dir() / "absent.toml").string()});
   CHECK(code_of(lifted.out_) == "usage.bad_value");
   CHECK(!std::filesystem::exists(fixture.dir() / "state"));
+}
+
+TEST_CASE("a run on a broker's account builds its driver before any login is read") {
+  const PaperFixture fixture;
+  fixture.write_config(
+    "[account]\nbroker = \"kiwoom\"\nenv = \"demo\"\nnumber = \"1234567890\"\n\n[limits]\nsymbols = [\"005930\"]\n"
+    "position = { \"005930\" = 1 }\norder_value = 1000000\ndaily_orders = 3\n"
+  );
+  fixture.arm();
+  const FakeAtlc fake(
+    "check out " + INFO_OK + "\nbuild args\nbuild err error: the library refuses the program\nbuild exit 1\n"
+  );
+  spit(
+    fake.dir() / "k.toml",
+    "strategy = 'dip.atls'\n[instruments]\nx = '005930'\n[replay]\nmarket = 'kr'\n[orders]\ntype = 'limit'\noffset = 0.01\n"
+  );
+  // The store stands in for the system's here, and answers that it was reached.
+  const ScopedVariable no_store("CMDATL_TEST_NO_STORE", "1");
+  const auto ran = fixture.json({"run", (fake.dir() / "k.toml").string()});
+  INFO(ran.out_);
+  // The build's refusal, not the store's answer.
+  CHECK(code_of(ran.out_) == "program.invalid");
+  CHECK(!fake.args("build").empty());
 }
 
 TEST_CASE("the driver's broker.hpp the build writes for each built-in is the fixture its compile target reads") {
@@ -538,6 +594,11 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
   // So are the trades, which come with the order stream.
   request.trade_stream_ = true;
   CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "order_stream", "trade_stream"});
+  // And the books, which bring their own stream.
+  request.order_stream_ = false;
+  request.trade_stream_ = false;
+  request.depth_stream_ = true;
+  CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "depth_stream"});
   request.broker_.clear();
   CHECK(build::shape_extras(request).empty());
 }
@@ -638,7 +699,7 @@ TEST_CASE("the table's run command: arguments, codes and the schema version") {
     CHECK(std::find(run->errors_.begin(), run->errors_.end(), code) != run->errors_.end());
   }
   CHECK(cmdatl::check_table(table).empty());
-  CHECK(cmdatl::SCHEMA_VERSION == 28);
+  CHECK(cmdatl::SCHEMA_VERSION == 29);
 }
 
 // --- Processes, against the real atlc and algotradelib ---

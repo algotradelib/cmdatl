@@ -195,13 +195,17 @@ inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
   }
   const auto& fetching = checked.resolved_.fetch_source_;
   Fetch fetch;
-  if (auto refused = prepare_fetch(given, checked, output, fetch)) {
+  if (auto refused = prepare_fetch(given, checked, fetch)) {
     return std::move(*refused);
   }
   std::vector<std::string> argv;
   std::optional<ScratchCopy> scratch;
   if (auto failed = driver_argv(given, checked, atlc, fetch, output, scratch, argv)) {
     return std::move(*failed);
+  }
+  // The login after the build, so a driver the library cannot compile never asks the credential store.
+  if (auto refused = fetch_login(output, fetch)) {
+    return std::move(*refused);
   }
   const auto outcome = (scratch ? scratch->path() : std::filesystem::temp_directory_path()) / "fetch.json";
   StagedLogin staged;
@@ -227,6 +231,10 @@ inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
     },
     from_stdin ? ChildInput::INHERITED : ChildInput::NUL
   );
+  // The driver refused a compiled book-reading program before any fetch or replay.
+  if (auto refused = book_unavailable(ran)) {
+    return std::move(*refused);
+  }
   if (fetching.empty()) {
     return lines.reply(ran, given, atlc);
   }

@@ -124,24 +124,13 @@ private:
 #endif
 
 /**
- * @brief Reads the logins a run on a broker's account needs, in this process (the store's access list names `cmdatl`):
- *   the account's (`<broker>/<env>`), then for a built-in whose market data comes from the real login on demo (KIS's,
- *   whose demo host refuses reference data and the calendar) that login, read only for market data, or an empty
- *   document on real. A broker folder's run reads its own
- *   login only, bound to the folder found, and is refused for a data vendor's folder. A demo account its broker does not
- *   have (Toss, a folder whose broker.toml says so) is refused before any login is read.
- * Logins from the environment get a listing broker's number here, from the broker, where a stored login keeps it.
+ * @brief Why a run on a broker's account is refused before any login is read: no such broker, a data vendor's folder,
+ *   or a demo account its broker does not have.
  * @param config The operator's file, for a broker's account.
- * @param found The broker, found once from the operator's file (`lookup_broker`); a folder's files are compiled from it.
- * @param store The credential store, or null where the system has none.
- * @param documents Set to the documents, in that order.
- * @param unreadable The code of an unanswered account listing: `account.unreadable`, or a run's `run.account_unreadable`.
+ * @param found The broker, found once from the operator's file.
  * @return The refusal, or nothing.
  */
-inline std::optional<Reply> read_run_logins(
-  const OperatorConfig& config, const auth::BrokerLookup& found, auth::CredentialStore* store,
-  std::vector<std::string>& documents, const std::string& unreadable = "account.unreadable"
-) {
+inline std::optional<Reply> run_login_refusal(const OperatorConfig& config, const auth::BrokerLookup& found) {
   const auto* broker = found.broker();
   if (broker == nullptr) {
     return auth::broker_refusal(found);
@@ -162,6 +151,33 @@ inline std::optional<Reply> read_run_logins(
       "the operator writes env = \"real\" in [account], or trades another account"
     );
   }
+  return std::nullopt;
+}
+
+/**
+ * @brief Reads the logins a run on a broker's account needs, in this process (the store's access list names `cmdatl`):
+ *   the account's (`<broker>/<env>`), then for a built-in whose market data comes from the real login on demo (KIS's,
+ *   whose demo host refuses reference data and the calendar) that login, read only for market data, or an empty
+ *   document on real. A broker folder's run reads its own
+ *   login only, bound to the folder found, and is refused for a data vendor's folder. A demo account its broker does not
+ *   have (Toss, a folder whose broker.toml says so) is refused before any login is read.
+ * Logins from the environment get a listing broker's number here, from the broker, where a stored login keeps it.
+ * @param config The operator's file, for a broker's account.
+ * @param found The broker, found once from the operator's file (`lookup_broker`); a folder's files are compiled from it.
+ * @param store The credential store, or null where the system has none.
+ * @param documents Set to the documents, in that order.
+ * @param unreadable The code of an unanswered account listing: `account.unreadable`, or a run's `run.account_unreadable`.
+ * @return The refusal, or nothing.
+ */
+inline std::optional<Reply> read_run_logins(
+  const OperatorConfig& config, const auth::BrokerLookup& found, auth::CredentialStore* store,
+  std::vector<std::string>& documents, const std::string& unreadable = "account.unreadable"
+) {
+  if (auto refused = run_login_refusal(config, found)) {
+    return refused;
+  }
+  const auto* broker = found.broker();
+  const bool demo = config.env_ == "demo";
   if (store == nullptr) {
     return auth::no_store_reply();
   }
@@ -314,7 +330,7 @@ inline std::optional<Reply> account_options(
  */
 inline std::vector<std::string> driver_args(
   const std::string& driver, const std::string& id, bool broker, const std::string& options,
-  const std::vector<std::string>& args, const std::string& opening = "new"
+  const std::vector<std::string>& args, const std::string& opening = "new", bool record_depth = false
 ) {
   std::vector<std::string> out{driver, "run.id=" + id};
   if (broker) {
@@ -322,6 +338,9 @@ inline std::vector<std::string> driver_args(
   }
   if (opening != "new") {
     out.push_back("run.opening=" + opening);
+  }
+  if (record_depth) {
+    out.push_back("run.record_depth=true");
   }
   out.insert(out.end(), args.begin(), args.end());
   return out;
@@ -466,6 +485,23 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = refusal->first;
       return reply;
     }
+    // Books before any login is read: the mock and broker folders have no depth stream; each symbol is asked of the
+    // broker's stream as the driver subscribes it.
+    const auto* depth_entry = broker ? brokers::find_entry(config.broker_) : nullptr;
+    const auto lane_market = account_market(config);
+    if (
+      const auto refusal = book_refusal(
+        checked.info_.program_.book_, resolved.depth_stream_, broker ? builtin::from_word(config.broker_) : nullptr,
+        args, [&](const std::string& symbol) {
+          return depth_entry == nullptr || depth_entry->accepts_ == nullptr ||
+            depth_entry->accepts_(instrument_of(lane_market, symbol));
+        }
+      )
+    ) {
+      auto reply = error_reply(Exit::USAGE, "spec.invalid", refusal->second, "fix the run spec");
+      reply.body_["key"] = refusal->first;
+      return reply;
+    }
     for (const auto& arg : args) {
       if (arg.rfind("instrument.", 0) == 0) {
         const auto symbol = arg.substr(arg.find('=') + 1);
@@ -509,8 +545,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       if (auto refused = account_options(config, found, options_text)) {
         return std::move(*refused);
       }
-      const auto store = auth::open_store(auth::interaction_allowed(0));
-      if (auto refused = read_run_logins(config, found, store.get(), logins, "run.account_unreadable")) {
+      if (auto refused = run_login_refusal(config, found)) {
         return std::move(*refused);
       }
     }
@@ -538,25 +573,40 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     // Read on a broker's account only; a mock run polls its own market.
     request.order_stream_ = broker && resolved.order_stream_;
     request.trade_stream_ = broker && resolved.trade_stream_;
+    request.depth_stream_ = broker && resolved.depth_stream_;
     if (const auto* built_in = broker ? builtin::from_word(config.broker_) : nullptr) {
       // The driver compiles the broker named by its traits name (`tossinvest`, never the user's `toss`).
       request.broker_ = std::string(built_in->name_);
     } else if (broker) {
-      // A broker folder: compiled as it was read when its login was checked.
+      // A broker folder: compiled as it was read, and its login checked against those files below.
       const auto& snapshot = found.folder_->snapshot_;
       output.progress(
         "cmdatl: compiling the broker folder " + snapshot.folder_ + " (" + build::adapter_digest(snapshot) + ")"
       );
-      request.adapter_ = std::move(found.folder_->snapshot_);
+      request.adapter_ = found.folder_->snapshot_;
     }
     const auto progress = [&output](const std::string& line) {
       output.progress(line);
     };
+    // The build before any login is read: a driver the installed library cannot compile, or a program it refuses at
+    // compile time, never asks the credential store.
     if (auto failed = build::build_driver(request, dir, progress)) {
       return std::move(*failed);
     }
+    if (broker) {
+#if defined(CMDATL_RUN_TEST_HOOKS)
+      // Test builds only: a run that reaches the store says so, and no system store is opened.
+      if (variable("CMDATL_TEST_NO_STORE")) {
+        return error_reply(Exit::FAILED, "test.store_opened", "the run reached the credential store");
+      }
+#endif
+      const auto store = auth::open_store(auth::interaction_allowed(0));
+      if (auto refused = read_run_logins(config, found, store.get(), logins, "run.account_unreadable")) {
+        return std::move(*refused);
+      }
+    }
     const auto driver = (dir / "driver").string();
-    auto argv_owned = driver_args(driver, *id, broker, options_text, args, opening);
+    auto argv_owned = driver_args(driver, *id, broker, options_text, args, opening, broker && resolved.record_depth_);
     std::vector<std::string> envp_owned;
     for (auto& entry : build::own_environment()) {
       if (entry.rfind("CMDATL_CONFIG=", 0) != 0) {

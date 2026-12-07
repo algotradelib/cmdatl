@@ -213,47 +213,72 @@ struct Fetch {
   std::string broker_;
   std::string login_;
   std::vector<std::string> args_;
+  /** @brief The broker folder found, whose files the login is checked against; none for a built-in. */
+  std::optional<auth::UserBroker> folder_;
+  /** @brief The login's name in the store. */
+  std::string name_;
+  /** @brief The command that stores it, for a hint. */
+  std::string login_command_;
+  /** @brief The built-in broker, or null. */
+  const builtin::Facts* built_in_{nullptr};
 };
 
 /**
- * @brief For a backtest or an evaluation that fetches its bars: the broker folder found and its files read once, its
- *   options checked, its login read and checked against that folder; or a built-in broker's real login.
+ * @brief For a backtest or an evaluation that fetches its bars: the broker folder found and its files read once, and
+ *   its options checked; or a built-in broker. No login is read: the build comes first (`fetch_login`).
  * @param given The settings.
  * @param checked The checked settings.
- * @param output Where progress goes.
- * @param fetch Set to what the fetch needs; left empty for a run that does not fetch.
+ * @param fetch Set to what the build and the login read need; left empty for a run that does not fetch.
  * @return The refusal, or nothing.
  */
-inline std::optional<Reply> prepare_fetch(
-  const GivenSettings& given, const CheckedSettings& checked, Output& output, Fetch& fetch
-) {
+inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const CheckedSettings& checked, Fetch& fetch) {
   const auto& fetching = checked.resolved_.fetch_source_;
   const auto* built_in = checked.resolved_.fetch_builtin_;
   if (fetching.empty()) {
     return std::nullopt;
   }
-  std::optional<auth::BrokerLookup> found;
   std::string options = "{}";
-  std::string name;
-  std::string login_command = "cmdatl auth login --broker " + fetching;
+  fetch.login_command_ = "cmdatl auth login --broker " + fetching;
   if (built_in != nullptr) {
     // The real login, or the demo one where the row says its paper keys read the same bars (Alpaca), so a backtest never
     // needs keys that can spend real money.
     const auto* broker = auth::find_broker(fetching);
-    name = auth::login_name(*broker, built_in->demo_bars_);
-    login_command += broker->has_demo_ ? (built_in->demo_bars_ ? " --env demo" : " --env real") : "";
-  } else {
-    found = auth::lookup_broker(fetching, checked.resolved_.fetch_adapter_);
-    if (found->found_ != auth::BrokerFound::FOLDER) {
-      return auth::broker_refusal(*found);
-    }
-    const auto errors = spec::fetch_options(checked.resolved_, found->folder_->options_, options);
-    if (!errors.empty()) {
-      return settings_refusal(errors, given.spec_);
-    }
-    name = auth::login_name(found->folder_->entry_, false);
-    login_command += " --adapter " + found->folder_->folder_.string();
+    fetch.name_ = auth::login_name(*broker, built_in->demo_bars_);
+    fetch.login_command_ += broker->has_demo_ ? (built_in->demo_bars_ ? " --env demo" : " --env real") : "";
+    fetch.built_in_ = built_in;
+    fetch.broker_ = std::string(built_in->name_);
+    fetch.args_ = {"fetch.source=" + fetching, "fetch.options=" + options};
+    fetch.args_.push_back("fetch.store_source=" + std::string(built_in->store_source_));
+    return std::nullopt;
   }
+  auto found = auth::lookup_broker(fetching, checked.resolved_.fetch_adapter_);
+  if (found.found_ != auth::BrokerFound::FOLDER) {
+    return auth::broker_refusal(found);
+  }
+  const auto errors = spec::fetch_options(checked.resolved_, found.folder_->options_, options);
+  if (!errors.empty()) {
+    return settings_refusal(errors, given.spec_);
+  }
+  fetch.name_ = auth::login_name(found.folder_->entry_, false);
+  fetch.login_command_ += " --adapter " + found.folder_->folder_.string();
+  fetch.args_ = {"fetch.source=" + fetching, "fetch.options=" + options};
+  fetch.adapter_ = found.folder_->snapshot_;
+  fetch.folder_ = std::move(found.folder_);
+  return std::nullopt;
+}
+
+/**
+ * @brief The fetch's login, read after the driver is built: a built-in broker's, or a broker folder's checked against
+ *   the files that were compiled.
+ * @param output Where progress goes.
+ * @param fetch What `prepare_fetch` set; its login is set here.
+ * @return The refusal, or nothing.
+ */
+inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
+  if (fetch.args_.empty()) {
+    return std::nullopt;
+  }
+  const auto& name = fetch.name_;
   auth::StoreAnswer answer;
   std::string kind = "store";
   std::string hint;
@@ -279,30 +304,46 @@ inline std::optional<Reply> prepare_fetch(
   if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
     return error_reply(
       Exit::FAILED, "auth.not_found", "no login " + name + " in the credential store: the backtest fetches with it",
-      hint.empty() ? "the operator runs " + login_command : hint
+      hint.empty() ? "the operator runs " + fetch.login_command_ : hint
     );
   }
   if (answer.status_ != auth::StoreStatus::OK) {
     return auth::store_failure(kind, answer.status_, answer.detail_);
   }
-  fetch.args_ = {"fetch.source=" + fetching, "fetch.options=" + options};
-  if (built_in != nullptr) {
+  if (fetch.built_in_ != nullptr) {
     fetch.login_ = std::move(answer.value_);
-    fetch.broker_ = std::string(built_in->name_);
-    fetch.args_.push_back("fetch.store_source=" + std::string(built_in->store_source_));
-    output.progress("cmdatl: fetching through " + std::string(built_in->display_) + " with the login " + name);
+    output.progress("cmdatl: fetching through " + std::string(fetch.built_in_->display_) + " with the login " + name);
     return std::nullopt;
   }
-  const auto& folder = *found->folder_;
-  if (auto refused = auth::folder_login(answer.value_, name, folder, false, fetch.login_)) {
+  if (auto refused = auth::folder_login(answer.value_, name, *fetch.folder_, false, fetch.login_)) {
     return refused;
   }
   output.progress(
-    "cmdatl: fetching through the broker folder " + folder.snapshot_.folder_ + " (" +
-    build::adapter_digest(folder.snapshot_) + ")"
+    "cmdatl: fetching through the broker folder " + fetch.folder_->snapshot_.folder_ + " (" +
+    build::adapter_digest(fetch.folder_->snapshot_) + ")"
   );
-  fetch.adapter_ = std::move(found->folder_->snapshot_);
   return std::nullopt;
+}
+
+/** @brief The backtest driver's exit for a compiled program that reads the book without `replay.undefined_book`. */
+inline constexpr int BOOK_REFUSED_EXIT = 5;
+
+/**
+ * @brief The reply to a driver that refused a compiled book-reading program (exit `BOOK_REFUSED_EXIT`): it connected to
+ *   nothing and replayed nothing; nothing for any other end.
+ * @param ran The driver's end.
+ * @return The reply, or nothing.
+ */
+inline std::optional<Reply> book_unavailable(const ChildResult& ran) {
+  if (ran.kind_ != ChildResult::Kind::FINISHED || ran.signaled_ || ran.code_ != BOOK_REFUSED_EXIT) {
+    return std::nullopt;
+  }
+  return error_reply(
+    Exit::PROGRAM, "program.book_unavailable",
+    "the compiled program reads bid_price, bid_quantity, ask_price or ask_quantity, and bars from history carry no "
+    "book",
+    "set replay.undefined_book = true to replay it with the four undefined"
+  );
 }
 
 /**
@@ -484,13 +525,17 @@ inline Reply backtest_reply(const Invocation& invocation, Output& output) {
   }
   const auto& fetching = checked.resolved_.fetch_source_;
   Fetch fetch;
-  if (auto refused = prepare_fetch(given, checked, output, fetch)) {
+  if (auto refused = prepare_fetch(given, checked, fetch)) {
     return std::move(*refused);
   }
   std::vector<std::string> argv;
   std::optional<ScratchCopy> scratch;
   if (auto failed = driver_argv(given, checked, atlc, fetch, output, scratch, argv)) {
     return std::move(*failed);
+  }
+  // The login after the build, so a driver the library cannot compile never asks the credential store.
+  if (auto refused = fetch_login(output, fetch)) {
+    return std::move(*refused);
   }
   const auto outcome = (scratch ? scratch->path() : std::filesystem::temp_directory_path()) / "fetch.json";
   if (!fetching.empty()) {
@@ -525,6 +570,9 @@ inline Reply backtest_reply(const Invocation& invocation, Output& output) {
     },
     nullptr, staged.fd()
   );
+  if (auto refused = book_unavailable(ran)) {
+    return std::move(*refused);
+  }
   std::optional<json::object> fetched;
   if (!fetching.empty()) {
     fetched = read_fetch_outcome(outcome);
