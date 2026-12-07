@@ -233,9 +233,9 @@ public:
 
   /**
    * @brief Names a check asked before each placement, after the boundary's reads: a reason refuses it here.
-   * @param gate The reason, or nothing.
+   * @param gate Given the order, the reason, or nothing.
    */
-  void set_gate(std::function<std::optional<std::string>()> gate) {
+  void set_gate(std::function<std::optional<std::string>(const atl::OrderRequest&)> gate) {
     gate_ = std::move(gate);
   }
 
@@ -348,7 +348,7 @@ public:
       std::optional<std::string>("stopping") :
       placement_refusal(policy_, closed_, order, mark, phase);
     // The operator's reasons first; then the run's own gate.
-    const bool gated = !reason && gate_ && (reason = gate_()).has_value();
+    const bool gated = !reason && gate_ && (reason = gate_(order)).has_value();
     // A decision of one session is not sent in the next.
     if (!reason && decided_in) {
       const auto now_in = session_now_ ? session_now_() : std::nullopt;
@@ -621,7 +621,7 @@ private:
   bool accepted_write_failed_{false};
   std::size_t not_owned_{0};
   std::function<bool()> stopping_;
-  std::function<std::optional<std::string>()> gate_;
+  std::function<std::optional<std::string>(const atl::OrderRequest&)> gate_;
   std::function<std::optional<atl::strategy::MarketSession>()> decided_in_;
   std::function<std::optional<atl::strategy::MarketSession>()> session_now_;
   std::uint64_t sends_{0};

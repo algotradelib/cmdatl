@@ -118,6 +118,25 @@ std::optional<json::object> net_holdings(
   return held;
 }
 
+/**
+ * @brief Whether an order only reduces the position held: a sell of at most a long holding, or a buy of at most a short
+ *   one.
+ * @param order The order.
+ * @param held The net position of its instrument; none when it is not known, which reduces nothing.
+ * @return Whether it does.
+ */
+inline bool reduces_position(const atl::OrderRequest& order, const std::optional<atl::Decimal64>& held) {
+  const atl::Decimal64 zero;
+  if (!held || !atl::decimal_less(zero, order.quantity_)) {
+    return false;
+  }
+  if (order.side_ == atl::OrderSide::SELL) {
+    return atl::decimal_less(zero, *held) && !atl::decimal_less(*held, order.quantity_);
+  }
+  const auto short_held = atl::decimal_subtract(zero, *held);
+  return atl::decimal_less(*held, zero) && short_held && !atl::decimal_less(*short_held, order.quantity_);
+}
+
 /** @brief The account's holdings at a run's end, as its reply shows them. */
 struct EndHoldings {
   /** @brief The shares held of each run symbol, as a decimal string; null for each when the read failed. */
@@ -739,6 +758,24 @@ int run_account(
 #else
       false;
 #endif
+    // What the loop last read through the boundary: the heartbeat's figures, and the books' gate's position.
+    LastReads reads;
+    reads.currency_ = trading_market.currency_;
+    // The net position of a run symbol as last read; none before a read, or for another symbol.
+    [[maybe_unused]] const auto held_of = [&reads](const std::string& symbol) -> std::optional<atl::Decimal64> {
+      if (!reads.holdings_) {
+        return std::nullopt;
+      }
+      const auto* held = reads.holdings_->first.if_contains(symbol);
+      if (held == nullptr || !held->is_string()) {
+        return std::nullopt;
+      }
+      try {
+        return atl::Decimal64::parse(std::string(held->as_string()));
+      } catch (const std::exception&) {
+        return std::nullopt;
+      }
+    };
     BookCounts book_counts;
     std::function<void()> book_sync;
     bool book_missing_said = false;
@@ -762,7 +799,7 @@ int run_account(
       );
     };
     if constexpr (gates_trades || gates_books) {
-      guarded.set_gate([&, stream]() -> std::optional<std::string> {
+      guarded.set_gate([&, stream](const atl::OrderRequest& order) -> std::optional<std::string> {
 #if defined(CMDATL_TRADE_STREAM)
         if constexpr (atl::is_trade_stream<Stream>) {
           if (stream->flow().given_up()) {
@@ -788,13 +825,19 @@ int run_account(
               guard.latch("depth_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
               return std::string("stopping");
             case Readiness::WAITING:
-              return std::string("depth_stream_not_ready");
+              // No new exposure without books; an order that only reduces the position held still goes, through every
+              // other check, so a lost book never traps the shares a run holds. An unknown position reduces nothing.
+              if (!reduces_position(order, held_of(order.instrument_.symbol_))) {
+                return std::string("depth_stream_not_ready");
+              }
+              break;
             case Readiness::READY:
               break;
           }
         }
 #endif
         static_cast<void>(stream);
+        static_cast<void>(order);
         return std::nullopt;
       });
     }
@@ -817,8 +860,6 @@ int run_account(
         guard.latch("signal", atl::runner::StopIntent::WITHDRAW, now());
       }
     };
-    LastReads reads;
-    reads.currency_ = trading_market.currency_;
     RecordingSession<GuardedSession<Inner, Market>> session(guarded, run.ids_, now, reads, take_signal);
     // The market-data reads (bars, quotes) go through their own session, which is asked for no account read.
     LastReads market_reads;

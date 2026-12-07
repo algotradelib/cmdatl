@@ -348,7 +348,7 @@ static_assert(!atl::is_trade_stream<cmdatl::driver::MaskedStream<WorkerStream>>,
 /**
  * @brief How `run_account_child`'s stream carries books: 0 not at all; 1 acknowledged with an indicative book only;
  *   2 acknowledged, a usable book put before the placement's quote; 3 usable, then given up before the placement's quote;
- *   4 a program that does not read books, recording; 5 as 4, its directory missing.
+ *   4 a program that does not read books, recording; 5 as 4, its directory missing; 6 as 1, holding two shares.
  */
 int& books_mode() {
   static int mode = 0;
@@ -385,7 +385,7 @@ public:
   void start() {
     inbox_.ready(true);
     books_.acknowledged(0);
-    books_.put(0, book_of(books_mode() == 1));
+    books_.put(0, book_of(books_mode() == 1 || books_mode() == 6));
   }
 
   void prepare() {}
@@ -545,7 +545,7 @@ Ran run_account_child(
 #if defined(CMDATL_DEPTH_STREAM)
       run.order_stream_ = "starting";
       cmdatl::driver::MaskedStream<BookStream> books;
-      if (books_mode() >= 4) {
+      if (books_mode() == 4 || books_mode() == 5) {
         run.record_depth_ = true;
         run.run_dir_ = books_mode() == 4 ? fixture.dir().string() : (fixture.dir() / "missing").string();
         code = cmdatl::driver::run_account(
@@ -1048,26 +1048,37 @@ TEST_CASE("an account run with trades places nothing until every lane is acknowl
 
 #if defined(CMDATL_DEPTH_STREAM)
 TEST_CASE("an account run with books places only on ready books, says a bar without a top, and records") {
-  for (const int mode : {1, 2, 3, 4, 5}) {
+  for (const int mode : {1, 2, 3, 4, 5, 6}) {
     INFO("mode " << mode);
     PaperFixture fixture;
     fixture.write_config(kis_config());
     fixture.arm();
     runtest::script() = runtest::Script{};
     runtest::script().warmup_ = 10;
-    runtest::script().decisions_ = {{10, runtest::Decision{1, "0.98"}}};
+    // A buy of one from flat; with two held (6), a sell of one, resting above the price.
+    runtest::script().decisions_ = {{10, mode == 6 ? runtest::Decision{1, "1.03"} : runtest::Decision{1, "0.98"}}};
     books_mode() = mode;
     // Before the placement's quote: a usable book (2, 5), or the give-up (3; also 4, which places regardless).
     static atl::mock::Market* market_seen = nullptr;
     const auto before = [mode](atl::mock::Market& market, atl::mock::MockClient&, auto& session) {
       market_seen = &market;
+      if (mode == 6) {
+        atl::OrderRequest order;
+        order.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, "005930"};
+        order.side_ = atl::OrderSide::BUY;
+        order.type_ = atl::OrderType::MARKET;
+        order.quantity_ = atl::Decimal64(2, 0);
+        REQUIRE(session.place(order));
+        // Filled against the next minute, once it ends.
+        market.advance_to(market.now() + std::chrono::seconds(90));
+      }
       static_cast<ReadHooked&>(session).before_quote_ = [mode]() {
         if (live_books() == nullptr) {
           return;
         }
         if (mode == 3 || mode == 4) {
           live_books()->give_up("the test's give-up");
-        } else if (mode != 1) {
+        } else if (mode == 2 || mode == 5) {
           live_books()->put(0, book_of());
         }
       };
@@ -1079,8 +1090,8 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
         slices_slept().load() - started > 1500;
     });
     books_mode() = 0;
+    INFO("exit " << ran.exit_ << ", reply: " << json::serialize(ran.reply_));
     REQUIRE(!ran.events_.empty());
-    INFO("reply: " << json::serialize(ran.reply_));
     const auto& start = ran.events_.front();
     CHECK(start.at("depth_stream").as_string() == "starting");
     const auto said = events_of(ran, "depth_stream");
@@ -1090,7 +1101,7 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
     REQUIRE(ends.size() == 1);
     const auto placed = events_of(ran, "placed");
     const auto refused = events_of(ran, "refused");
-    if (mode <= 3) {
+    if (mode <= 3 || mode == 6) {
       CHECK(start.at("depth_record").is_null());
       // Bars from 2024 end before any book of the test's clock: each live bar is without a top, the first said once.
       const auto missing = events_of(ran, "book_missing");
@@ -1106,6 +1117,13 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
       CHECK(refused.front().at("reason").as_string() == "depth_stream_not_ready");
       CHECK(ran.reply_.at("stopped").as_string() == "signal");
       CHECK(ends.front().at("depth_stream").as_string() == "subscribed");
+    } else if (mode == 6) {
+      // Not ready, holding two: the sell of one only reduces the position, so it goes; nothing refused.
+      CHECK(held_at_start(ran, "005930") == "2");
+      REQUIRE(placed.size() == 1);
+      CHECK(placed.front().at("side").as_string() == "sell");
+      CHECK(refused.empty());
+      CHECK(ran.reply_.at("stopped").as_string() == "signal");
     } else if (mode == 2) {
       // Ready at the placement: the bar without a top is said before it.
       REQUIRE(placed.size() == 1);
@@ -1165,6 +1183,17 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
     std::string(cmdatl::driver::depth_stream_reason("the Kiwoom depth stream has no symbols").code_) == "no_symbols"
   );
   CHECK(std::string(cmdatl::driver::depth_stream_reason("the test's give-up").code_) == "failed");
+  // Only a sell of at most a long holding, or a buy of at most a short one, reduces; an unknown position never does.
+  atl::OrderRequest sell;
+  sell.side_ = atl::OrderSide::SELL;
+  sell.quantity_ = atl::Decimal64(2, 0);
+  CHECK(cmdatl::driver::reduces_position(sell, atl::Decimal64(2, 0)));
+  CHECK(!cmdatl::driver::reduces_position(sell, atl::Decimal64(1, 0)));
+  CHECK(!cmdatl::driver::reduces_position(sell, std::nullopt));
+  auto buy = sell;
+  buy.side_ = atl::OrderSide::BUY;
+  CHECK(!cmdatl::driver::reduces_position(buy, atl::Decimal64(2, 0)));
+  CHECK(cmdatl::driver::reduces_position(buy, atl::Decimal64(-3, 0)));
 }
 #endif
 
