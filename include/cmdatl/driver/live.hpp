@@ -630,7 +630,11 @@ Traded trade_on_rails(
     std::function<void()>* sync_;
     ~BookSync() {
       if (sync_ != nullptr && *sync_) {
-        (*sync_)();
+        // The last copy is best effort: an allocation failing here leaves the counts of the slice before.
+        try {
+          (*sync_)();
+        } catch (...) {
+        }
         *sync_ = {};
       }
     }

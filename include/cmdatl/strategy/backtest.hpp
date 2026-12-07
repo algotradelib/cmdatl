@@ -315,6 +315,9 @@ inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
     output.progress("cmdatl: fetching through " + std::string(fetch.built_in_->display_) + " with the login " + name);
     return std::nullopt;
   }
+  if (!fetch.folder_) {
+    return error_reply(Exit::FAILED, "internal.error", "the fetch names neither a built-in broker nor a broker folder");
+  }
   if (auto refused = auth::folder_login(answer.value_, name, *fetch.folder_, false, fetch.login_)) {
     return refused;
   }
