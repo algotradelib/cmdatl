@@ -150,12 +150,14 @@ struct RunArgs {
    *   orders cancelled first), `wait` (a new run after the old run's open orders end) or `resume`.
    */
   std::string opening_{"new"};
+  /** @brief Whether a run with books writes them to its directory (`run.record_depth=true`, `record.depth`). */
+  bool record_depth_{false};
 };
 
 /**
- * @brief Reads the command line: `run.id=ID` exactly once, `run.options=JSON` and `run.opening=new|wait|resume` at
- *   most once each, then the replay's arguments; a `paper.*` key, another `run.*` key, a missing id, or an argument
- *   without `=` is refused.
+ * @brief Reads the command line: `run.id=ID` exactly once, `run.options=JSON`, `run.opening=new|wait|resume` and
+ *   `run.record_depth=true` at most once each, then the replay's arguments; a `paper.*` key, another `run.*` key, a
+ *   missing id, or an argument without `=` is refused.
  * @param argc The count.
  * @param argv The arguments.
  * @param args Set to what was read.
@@ -186,8 +188,13 @@ inline std::optional<std::string> read_args(int argc, char** argv, RunArgs& args
     } else if (key == "run.opening" && !opening_seen && (value == "new" || value == "wait" || value == "resume")) {
       opening_seen = true;
       args.opening_ = value;
+    } else if (key == "run.record_depth" && !args.record_depth_ && value == "true") {
+      args.record_depth_ = true;
     } else if (key.rfind("run.", 0) == 0) {
-      return "the run.* keys are run.id, run.options and run.opening (new, wait or resume), each once (" + key + ")";
+      const std::string keys =
+        "the run.* keys are run.id, run.options, run.opening (new, wait or resume) and run.record_depth (true), each "
+        "once (";
+      return keys + key + ")";
     } else {
       args.atlc_.push_back(arg);
     }

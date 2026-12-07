@@ -120,6 +120,24 @@ if(CMDATL_TRADE_STREAM)
   endif()
   target_compile_definitions(driver PRIVATE CMDATL_TRADE_STREAM=1)
 endif()
+# A run spec's build.depth_stream, on a built-in broker's account: the driver picks the broker's stream that carries
+# books (depth_stream_t) and reads the book fields, which an algotradelib from before them lacks.
+if(CMDATL_DEPTH_STREAM)
+  if(NOT CMDATL_DRIVER_BROKER)
+    message(FATAL_ERROR "CMDATL_DEPTH_STREAM needs a built-in broker's CMDATL_DRIVER_BROKER")
+  endif()
+  set(cmdatl_books_feature "")
+  foreach(cmdatl_include IN LISTS cmdatl_package_includes)
+    if(EXISTS "${cmdatl_include}/algotradelib/src/strategy/event.hpp")
+      file(STRINGS "${cmdatl_include}/algotradelib/src/strategy/event.hpp" cmdatl_books_feature REGEX "top_of_book_")
+    endif()
+  endforeach()
+  if(NOT cmdatl_books_feature)
+    message(FATAL_ERROR "the depth stream needs a newer algotradelib than the one in ${CMDATL_ALGOTRADELIB_DIR}: "
+      "brew upgrade algotradelib, or remove build.depth_stream from the run spec")
+  endif()
+  target_compile_definitions(driver PRIVATE CMDATL_DEPTH_STREAM=1)
+endif()
 # As atlc compiles its exported strategies: no floating-point contraction on GCC.
 target_compile_options(driver PRIVATE $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>)
 target_link_options(driver PRIVATE

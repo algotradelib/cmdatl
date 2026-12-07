@@ -199,6 +199,15 @@ foreach(cmdatl_include IN LISTS cmdatl_test_includes)
     target_compile_definitions(test-runs PRIVATE CMDATL_TRADE_STREAM=1)
   endif()
 endforeach()
+# The book gate's case, against an algotradelib with the book fields, as the driver's CMake checks for them.
+foreach(cmdatl_include IN LISTS cmdatl_test_includes)
+  if(EXISTS "${cmdatl_include}/algotradelib/src/strategy/event.hpp")
+    file(STRINGS "${cmdatl_include}/algotradelib/src/strategy/event.hpp" cmdatl_test_books REGEX "top_of_book_")
+    if(cmdatl_test_books)
+      target_compile_definitions(test-runs PRIVATE CMDATL_DEPTH_STREAM=1)
+    endif()
+  endif()
+endforeach()
 if(NOT WIN32)
   # The whole command line on KIS's shipped setup, its clients pointed at loopback servers: never installed, and the
   # one test program that compiles the KIS client's transport replacement.

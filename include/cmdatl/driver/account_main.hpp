@@ -22,6 +22,7 @@
 #include "../account/operator.hpp"
 #include "../brokers/derive.hpp"
 #include "../core/runs.hpp"
+#include "../replay/settings.hpp"
 #include "../system/credential_pipe.hpp"
 #include "../system/process.hpp"
 #include "./account.hpp"
@@ -94,6 +95,14 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
     if (atl::bar_interval_name(one) == interval_word) {
       interval = one;
     }
+  }
+  // The compiled program decides: on daily bars its book fields are always undefined, while the books can be ready.
+  if (replay::reads_books<Program>::value && interval == atl::BarInterval::ONE_DAY) {
+    return run_error(
+      base, Exit::USAGE, "spec.invalid",
+      "the book fields are undefined on daily bars: set bars.interval to minutes or an hour", "",
+      {{"key", "bars.interval"}}
+    );
   }
   const auto snapshot = load_operator_config();
   if (snapshot.state_ != ConfigSnapshot::State::OK) {
@@ -222,6 +231,11 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   run.market_data_ = market_data;
   run.account_dir_ = *dir;
   run.opening_ = args.opening_;
+  run.record_depth_ = args.record_depth_;
+  if (args.record_depth_) {
+    // The directory `cmdatl run` made for the run, by the operator file's account.
+    run.run_dir_ = run_dir(config, args.id_).value_or("");
+  }
   try {
     return broker.start(run, effective, std::move(*strategy));
   } catch (const std::exception& error) {

@@ -344,6 +344,81 @@ static_assert(atl::is_trade_stream<cmdatl::driver::MaskedStream<TradeStream>>, "
 static_assert(!atl::is_trade_stream<cmdatl::driver::MaskedStream<WorkerStream>>, "MaskedStream invents trades");
 #endif
 
+#if defined(CMDATL_DEPTH_STREAM)
+/**
+ * @brief How `run_account_child`'s stream carries books: 0 not at all; 1 acknowledged with an indicative book only;
+ *   2 acknowledged, a usable book put before the placement's quote; 3 usable, then given up before the placement's quote;
+ *   4 a program that does not read books, recording; 5 as 4, its directory missing.
+ */
+int& books_mode() {
+  static int mode = 0;
+  return mode;
+}
+
+/** @brief The fake depth stream's books, for the test's hooks. */
+atl::BookSlots*& live_books() {
+  static atl::BookSlots* books = nullptr;
+  return books;
+}
+
+/** @brief A book of 005930 at 70000/70100, or an auction's expected book. */
+atl::DepthSnapshot book_of(bool indicative = false) {
+  atl::DepthSnapshot book;
+  book.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::KRX, "005930"};
+  book.bids_ = {{atl::Decimal64::parse("70000"), atl::Decimal64::parse("10")}};
+  book.asks_ = {{atl::Decimal64::parse("70100"), atl::Decimal64::parse("5")}};
+  book.received_at_ = std::chrono::system_clock::now();
+  book.indicative_ = indicative;
+  return book;
+}
+
+/** @brief A depth stream without a worker: its notices ready at once, its lanes acknowledged at the start. */
+class BookStream {
+public:
+  static constexpr std::chrono::seconds settle{1};
+
+  void set_books(const std::vector<atl::InstrumentId>& universe) {
+    books_.set_lanes(universe.size());
+    live_books() = &books_;
+  }
+
+  void start() {
+    inbox_.ready(true);
+    books_.acknowledged(0);
+    books_.put(0, book_of(books_mode() == 1));
+  }
+
+  void prepare() {}
+
+  void stop() {}
+
+  atl::OrderNoticeInbox& inbox() noexcept {
+    return inbox_;
+  }
+
+  atl::BookSlots& books() noexcept {
+    return books_;
+  }
+
+private:
+  atl::OrderNoticeInbox inbox_;
+  atl::BookSlots books_;
+};
+
+/** @brief The script's program, reading the book fields. */
+struct BookProgram : runtest::Program {
+  using runtest::Program::Program;
+  static constexpr bool reads_top_of_book = true;
+};
+
+// The mask keeps the books visible to the library's source; any stream but none carries notices.
+static_assert(atl::is_depth_stream<cmdatl::driver::MaskedStream<BookStream>>, "MaskedStream hides the books");
+static_assert(cmdatl::driver::has_order_notices<cmdatl::driver::MaskedStream<BookStream>>, "a stream without notices");
+static_assert(!cmdatl::driver::has_order_notices<cmdatl::driver::NoOrderStream>, "notices without a stream");
+static_assert(cmdatl::replay::reads_books<BookProgram>::value, "the book program reads no book");
+static_assert(!cmdatl::replay::reads_books<runtest::Program>::value, "the script's program reads the book");
+#endif
+
 /** @brief Whether `run_account_child` gives 005930 reference data in dollars, as a US share on a Toss account. */
 bool& dollar_reference() {
   static bool on = false;
@@ -462,7 +537,27 @@ Ran run_account_child(
 #if defined(CMDATL_TRADE_STREAM)
     traded = stream && trades_mode() != 0;
 #endif
-    if (traded) {
+    bool booked = false;
+#if defined(CMDATL_DEPTH_STREAM)
+    booked = books_mode() != 0;
+#endif
+    if (booked) {
+#if defined(CMDATL_DEPTH_STREAM)
+      run.order_stream_ = "starting";
+      cmdatl::driver::MaskedStream<BookStream> books;
+      if (books_mode() >= 4) {
+        run.record_depth_ = true;
+        run.run_dir_ = books_mode() == 4 ? fixture.dir().string() : (fixture.dir() / "missing").string();
+        code = cmdatl::driver::run_account(
+          run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock, &books
+        );
+      } else {
+        code = cmdatl::driver::run_account(
+          run, *snapshot.config_, BookProgram(run.ids_), session, session, make_clock, &books
+        );
+      }
+#endif
+    } else if (traded) {
 #if defined(CMDATL_TRADE_STREAM)
       run.order_stream_ = "starting";
       cmdatl::driver::MaskedStream<TradeStream> trades;
@@ -948,6 +1043,128 @@ TEST_CASE("an account run with trades places nothing until every lane is acknowl
     "refused"
   );
   CHECK(std::string(cmdatl::driver::trade_stream_reason("the test's give-up").code_) == "failed");
+}
+#endif
+
+#if defined(CMDATL_DEPTH_STREAM)
+TEST_CASE("an account run with books places only on ready books, says a bar without a top, and records") {
+  for (const int mode : {1, 2, 3, 4, 5}) {
+    INFO("mode " << mode);
+    PaperFixture fixture;
+    fixture.write_config(kis_config());
+    fixture.arm();
+    runtest::script() = runtest::Script{};
+    runtest::script().warmup_ = 10;
+    runtest::script().decisions_ = {{10, runtest::Decision{1, "0.98"}}};
+    books_mode() = mode;
+    // Before the placement's quote: a usable book (2, 5), or the give-up (3; also 4, which places regardless).
+    static atl::mock::Market* market_seen = nullptr;
+    const auto before = [mode](atl::mock::Market& market, atl::mock::MockClient&, auto& session) {
+      market_seen = &market;
+      static_cast<ReadHooked&>(session).before_quote_ = [mode]() {
+        if (live_books() == nullptr) {
+          return;
+        }
+        if (mode == 3 || mode == 4) {
+          live_books()->give_up("the test's give-up");
+        } else if (mode != 1) {
+          live_books()->put(0, book_of());
+        }
+      };
+    };
+    // A run that places stops on the resting order; one that cannot, after 1500 slices.
+    const int started = slices_slept().load();
+    const auto ran = run_account_child(fixture, before, false, {}, false, true, 0, [started]() {
+      return (market_seen != nullptr && !market_seen->working_orders().orders_.empty()) ||
+        slices_slept().load() - started > 1500;
+    });
+    books_mode() = 0;
+    REQUIRE(!ran.events_.empty());
+    INFO("reply: " << json::serialize(ran.reply_));
+    const auto& start = ran.events_.front();
+    CHECK(start.at("depth_stream").as_string() == "starting");
+    const auto said = events_of(ran, "depth_stream");
+    REQUIRE(!said.empty());
+    CHECK(said.front().at("state").as_string() == "subscribed");
+    const auto ends = events_of(ran, "end");
+    REQUIRE(ends.size() == 1);
+    const auto placed = events_of(ran, "placed");
+    const auto refused = events_of(ran, "refused");
+    if (mode <= 3) {
+      CHECK(start.at("depth_record").is_null());
+      // Bars from 2024 end before any book of the test's clock: each live bar is without a top, the first said once.
+      const auto missing = events_of(ran, "book_missing");
+      REQUIRE(missing.size() == 1);
+      CHECK(missing.front().at("symbol").as_string() == "005930");
+      CHECK(ends.front().at("book_bars").at("attached").as_int64() == 0);
+      CHECK(ends.front().at("book_bars").at("missing").as_int64() >= 1);
+    }
+    if (mode == 1) {
+      // Never ready: refused at the boundary, nothing sent, no withdrawal of its own.
+      CHECK(placed.empty());
+      REQUIRE(!refused.empty());
+      CHECK(refused.front().at("reason").as_string() == "depth_stream_not_ready");
+      CHECK(ran.reply_.at("stopped").as_string() == "signal");
+      CHECK(ends.front().at("depth_stream").as_string() == "subscribed");
+    } else if (mode == 2) {
+      // Ready at the placement: the bar without a top is said before it.
+      REQUIRE(placed.size() == 1);
+      std::size_t missing_at = 0;
+      std::size_t placed_at = 0;
+      for (std::size_t i = 0; i < ran.events_.size(); ++i) {
+        const auto& kind = ran.events_[i].at("event").as_string();
+        missing_at = kind == "book_missing" ? i : missing_at;
+        placed_at = kind == "placed" ? i : placed_at;
+      }
+      CHECK(missing_at < placed_at);
+      CHECK(ran.reply_.at("stopped").as_string() == "signal");
+      CHECK(ran.reply_.at("outcome").as_string() == "clean");
+    } else if (mode == 3) {
+      // Given up at the placement: refused, then withdrawn, the give-up said once under a fixed code.
+      CHECK(placed.empty());
+      REQUIRE(!refused.empty());
+      CHECK(refused.front().at("reason").as_string() == "stopping");
+      CHECK(ran.reply_.at("stopped").as_string() == "depth_stream_gave_up");
+      const auto stops = events_of(ran, "stop");
+      REQUIRE(!stops.empty());
+      CHECK(stops.front().at("intent").as_string() == "withdraw");
+      REQUIRE(said.size() == 2);
+      CHECK(said[1].at("state").as_string() == "gave_up");
+      CHECK(said[1].at("reason").as_string() == "failed");
+      CHECK(ends.front().at("depth_stream").as_string() == "gave_up");
+    } else {
+      // Only recording: no gate, the give-up said and the run going on; no book counts for a program without books.
+      CHECK(placed.size() == 1);
+      CHECK(ran.reply_.at("stopped").as_string() == "signal");
+      CHECK(!ends.front().contains("book_bars"));
+      CHECK(events_of(ran, "book_missing").empty());
+      const auto record = fixture.dir() / "books.jsonl";
+      if (mode == 4) {
+        CHECK(start.at("depth_record").as_string() == record.string());
+        CHECK(events_of(ran, "depth_record").empty());
+        REQUIRE(std::filesystem::exists(record));
+        CHECK(
+          (std::filesystem::status(record).permissions() & std::filesystem::perms::all) ==
+          (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write)
+        );
+        const auto line = json::parse(slurp(record).substr(0, slurp(record).find('\n'))).as_object();
+        CHECK(line.at("symbol").as_string() == "005930");
+        CHECK(line.at("sequence").as_int64() == 1);
+        CHECK(line.at("bids").as_array().at(0).as_array().at(0).as_string() == "70000");
+        CHECK(line.at("valid_until").is_null());
+      } else {
+        // A failed open is said once, and the run goes on.
+        const auto stopped = events_of(ran, "depth_record");
+        REQUIRE(stopped.size() == 1);
+        CHECK(stopped.front().at("reason").as_string() == "open");
+        CHECK(!std::filesystem::exists(record));
+      }
+    }
+  }
+  CHECK(
+    std::string(cmdatl::driver::depth_stream_reason("the Kiwoom depth stream has no symbols").code_) == "no_symbols"
+  );
+  CHECK(std::string(cmdatl::driver::depth_stream_reason("the test's give-up").code_) == "failed");
 }
 #endif
 

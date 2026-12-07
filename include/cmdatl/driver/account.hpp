@@ -29,6 +29,7 @@
 #include "../core/time.hpp"
 #include "../orders/rails.hpp"
 #include "../replay/adapter_text.hpp"
+#include "../replay/settings.hpp"
 #include "../system/files.hpp"
 #include "../system/lock.hpp"
 #include "../system/process.hpp"
@@ -245,6 +246,10 @@ struct AccountRun {
   std::string order_stream_;
   /** @brief The start line's warning (`starting`) or reason (`none`). */
   std::string order_stream_text_;
+  /** @brief The run's directory, which `cmdatl run` made (`run_dir`), for the books' record. */
+  std::string run_dir_;
+  /** @brief Whether a run with books writes them to `books.jsonl` in its directory (`record.depth`). */
+  bool record_depth_{false};
 };
 
 /** @brief What a reply says of an exception whose text is not shown. */
@@ -719,22 +724,87 @@ int run_account(
     });
     // Trades: nothing is placed until every lane is acknowledged; a give-up for good withdraws, as a stop does.
     [[maybe_unused]] std::optional<std::chrono::steady_clock::time_point> trades_from;
+    // Books, for a program that reads them: nothing is placed while they are not ready now; a give-up withdraws. The
+    // counts are copied by value while the source lives (`Wiring::book_sync_`), and the first bar without a top is said
+    // once, before any placement after it.
+    [[maybe_unused]] constexpr bool gates_trades =
 #if defined(CMDATL_TRADE_STREAM)
-    if constexpr (atl::is_trade_stream<Stream>) {
-      guarded.set_gate([&guard, &now, stream]() -> std::optional<std::string> {
-        if (stream->flow().given_up()) {
-          guard.latch("trade_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
-          return std::string("stopping");
+      atl::is_trade_stream<Stream>;
+#else
+      false;
+#endif
+    [[maybe_unused]] constexpr bool gates_books =
+#if defined(CMDATL_DEPTH_STREAM)
+      atl::is_depth_stream<Stream> && cmdatl::replay::reads_books<Program>::value;
+#else
+      false;
+#endif
+    BookCounts book_counts;
+    std::function<void()> book_sync;
+    bool book_missing_said = false;
+    const auto sync_books = [&book_sync]() {
+      if (book_sync) {
+        book_sync();
+      }
+    };
+    const auto say_book_missing = [&]() {
+      if (!gates_books || book_missing_said || !book_counts.first_missing_) {
+        return;
+      }
+      book_missing_said = true;
+      guard.emit(
+        json::object{
+          {"event", "book_missing"},
+          {"at", at_text(now())},
+          {"symbol", book_counts.first_missing_->first},
+          {"bar", at_text(book_counts.first_missing_->second)},
         }
-        if (!stream->flow().all_acknowledged()) {
-          return std::string("trade_stream_not_ready");
+      );
+    };
+    if constexpr (gates_trades || gates_books) {
+      guarded.set_gate([&, stream]() -> std::optional<std::string> {
+#if defined(CMDATL_TRADE_STREAM)
+        if constexpr (atl::is_trade_stream<Stream>) {
+          if (stream->flow().given_up()) {
+            guard.latch("trade_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
+            return std::string("stopping");
+          }
+          if (!stream->flow().all_acknowledged()) {
+            return std::string("trade_stream_not_ready");
+          }
         }
+#endif
+#if defined(CMDATL_DEPTH_STREAM)
+        if constexpr (gates_books) {
+          // The bar without a top is said before the placement; a failed write has latched the stop.
+          sync_books();
+          say_book_missing();
+          if (stop.intent()) {
+            return std::string("stopping");
+          }
+          using Readiness = typename std::decay_t<decltype(stream->books())>::Readiness;
+          switch (stream->books().readiness()) {
+            case Readiness::GIVEN_UP:
+              guard.latch("depth_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
+              return std::string("stopping");
+            case Readiness::WAITING:
+              return std::string("depth_stream_not_ready");
+            case Readiness::READY:
+              break;
+          }
+        }
+#endif
+        static_cast<void>(stream);
         return std::nullopt;
       });
     }
-#elif __has_include(<algotradelib/src/core/trade_flow.hpp>)
+#if !defined(CMDATL_TRADE_STREAM) && !defined(CMDATL_DEPTH_STREAM) && __has_include(<algotradelib/src/core/trade_flow.hpp>)
     // Fail closed: a stream carrying trades never runs without the gate above.
-    static_assert(!atl::is_trade_stream<Stream>, "a trade stream needs CMDATL_TRADE_STREAM");
+    static_assert(!atl::is_trade_stream<Stream>, "a trade stream needs CMDATL_TRADE_STREAM or CMDATL_DEPTH_STREAM");
+#endif
+#if !defined(CMDATL_DEPTH_STREAM) && __has_include(<algotradelib/src/core/book_slots.hpp>)
+    // Fail closed: a stream carrying books never runs without the gate above.
+    static_assert(!atl::is_depth_stream<Stream>, "a depth stream needs CMDATL_DEPTH_STREAM");
 #endif
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
@@ -764,6 +834,15 @@ int run_account(
     trades = atl::is_trade_stream<Stream>;
 #endif
     StreamReport trade_report(trades ? "starting" : "", "trade_stream", trade_stream_reason);
+    // The books' acknowledgements and give-up, and their record.
+    bool books = false;
+#if defined(CMDATL_DEPTH_STREAM)
+    books = atl::is_depth_stream<Stream>;
+    BookRecorder recorder(
+      books && run.record_depth_, run.run_dir_.empty() ? std::string() : run.run_dir_ + "/books.jsonl", run.symbols_
+    );
+#endif
+    StreamReport depth_report(books ? "starting" : "", "depth_stream", depth_stream_reason);
     const auto sample_stream = [&]() {
       if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
         stream_report.sample(stream->inbox(), now(), [&guard](json::object line) {
@@ -786,6 +865,22 @@ int run_account(
         );
       }
 #endif
+#if defined(CMDATL_DEPTH_STREAM)
+      if constexpr (atl::is_depth_stream<Stream>) {
+        auto& slots = stream->books();
+        depth_report.observe(
+          slots.given_up(),
+          [&slots]() {
+            const char* reason = slots.reason();
+            return std::string(reason != nullptr ? reason : "");
+          },
+          slots.all_acknowledged(), now(),
+          [&guard](json::object line) {
+            guard.emit(std::move(line));
+          }
+        );
+      }
+#endif
     };
     // The heartbeat's and the end's trade fields: the state, and with a trade stream its minutes so far.
     const auto trade_fields = [&](json::object& line) {
@@ -799,8 +894,31 @@ int run_account(
       }
 #endif
     };
+    // The heartbeat's and the end's book fields: the state, and for a program that reads books its bars so far.
+    const auto depth_fields = [&](json::object& line) {
+      if (depth_report.state().empty()) {
+        return;
+      }
+      line["depth_stream"] = depth_report.state();
+      if (gates_books) {
+        line["book_bars"] = book_counts.fields();
+      }
+    };
     on_slice = [&]() {
       sample_stream();
+      sync_books();
+      say_book_missing();
+#if defined(CMDATL_DEPTH_STREAM)
+      if constexpr (atl::is_depth_stream<Stream>) {
+        // A program that reads books withdraws on a give-up; a run that only records goes on.
+        if (gates_books && stream->books().given_up()) {
+          guard.latch("depth_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
+        }
+        recorder.sample(stream->books(), now(), [&guard](json::object line) {
+          guard.emit(std::move(line));
+        });
+      }
+#endif
       const auto wall = clock.monotonic_now();
 #if defined(CMDATL_TRADE_STREAM)
       if constexpr (atl::is_trade_stream<Stream>) {
@@ -821,6 +939,7 @@ int run_account(
           beat["order_stream"] = stream_report.state();
         }
         trade_fields(beat);
+        depth_fields(beat);
         guard.emit(std::move(beat));
       }
       ends.drain([&guard](json::object event) {
@@ -877,6 +996,8 @@ int run_account(
     wiring.withheld_ = [&guarded](const std::string& order_id, const std::string& secondary) {
       return guarded.withheld(order_id, secondary);
     };
+    wiring.book_sync_ = &book_sync;
+    wiring.book_counts_ = &book_counts;
     const auto on_ready = [&]() {
       guard.check(now());
       json::object start{
@@ -904,6 +1025,15 @@ int run_account(
       run_fields(run_view, run.symbols_, run.ids_, start);
       stream_start_fields(run.order_stream_, run.order_stream_text_, start);
       trade_start_fields(trades, start);
+      std::string record;
+#if defined(CMDATL_DEPTH_STREAM)
+      // Opened before the start line: a failed open is said right after it.
+      recorder.open(now(), [&guard](json::object line) {
+        guard.emit(std::move(line));
+      });
+      record = recorder.path();
+#endif
+      depth_start_fields(books, record, start);
       if (!events.write(start)) {
         return false;
       }
@@ -1095,13 +1225,15 @@ int run_account(
       body["error"] = json::object{{"code", code}, {"message", message}, {"next", ACCOUNT_UNKNOWN_NEXT}};
     }
     body["result"] = exit == Exit::OK ? "ended" : "unknown";
-    // A give-up after the last slice is still said.
+    // A give-up after the last slice is still said, and the first bar without a top.
     sample_stream();
+    say_book_missing();
     json::object end{
       {"event", "end"}, {"at", at_text(now())}, {"exit", static_cast<int>(exit)}, {"result", body["result"]},
       {"left_resting", left_resting}
     };
     trade_fields(end);
+    depth_fields(end);
     (void)events.write(end);
     return write_run_reply(body, exit);
   } catch (const std::exception& error) {

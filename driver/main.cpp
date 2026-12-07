@@ -20,8 +20,9 @@ static_assert(
   "the driver's broker.hpp names another broker than CMDATL_DRIVER_BROKER, or one cmdatl does not permit as an account"
 );
 
-#if defined(CMDATL_ORDER_STREAM)
-// `build.order_stream`: the library's stream, masked, where the broker has one; else none (Toss).
+#if defined(CMDATL_ORDER_STREAM) || defined(CMDATL_DEPTH_STREAM)
+// `build.order_stream` or `build.depth_stream`: the library's stream, masked, where the broker has one; else none
+// (Toss).
 #include <cmdatl/driver/stream.hpp>
 
 namespace {
@@ -40,7 +41,33 @@ struct BuiltinStreamOf<Stream, true> {
 
 } // namespace
 
+#if defined(CMDATL_DEPTH_STREAM)
+// `build.depth_stream`: the broker's stream that also carries books. `depth_stream_t` is named only here, where the
+// driver's CMake checked for the book fields; `cmdatl run` refuses the key for a broker without a supported feed before
+// building.
+using BuiltinBooks = algotradelib::depth_stream_t<algotradelib::BlockingSession<BuiltinClient>>;
+static_assert(
+  algotradelib::is_depth_stream<BuiltinBooks>,
+  "build.depth_stream on a broker whose session has no depth stream in this algotradelib: brew upgrade algotradelib, or "
+  "remove build.depth_stream from the run spec"
+);
+static_assert(
+  cmdatl::brokers::facts_of<BuiltinClient>().depth_stream_,
+  "build.depth_stream on a broker cmdatl does not stream books for"
+);
+static_assert(
+  cmdatl::brokers::facts_of<BuiltinClient>().depth_symbols_ == BuiltinBooks::max_symbols,
+  "cmdatl's depth symbol limit differs from the broker stream's"
+);
 #if defined(CMDATL_TRADE_STREAM)
+static_assert(
+  algotradelib::is_trade_stream<BuiltinBooks>,
+  "build.trade_stream with build.depth_stream on a broker whose depth "
+  "stream carries no trades"
+);
+#endif
+using BuiltinStream = cmdatl::driver::MaskedStream<BuiltinBooks>;
+#elif defined(CMDATL_TRADE_STREAM)
 // `build.trade_stream`: the broker's stream that also carries trades. `trade_stream_t` is named only here, where the
 // driver's CMake checked for it; `cmdatl run` refuses the key for a broker without a supported feed before building.
 using BuiltinTrades = algotradelib::trade_stream_t<algotradelib::BlockingSession<BuiltinClient>>;

@@ -368,6 +368,13 @@ struct Wiring {
     session_to_boundary_;
   /** @brief Whether the boundary refused to cancel an order (number, rest of reference) as another's; may be empty. */
   std::function<bool(const std::string&, const std::string&)> withheld_;
+  /**
+   * @brief With a depth stream, set to copy the source's book counts into `*book_counts_` while the source lives, called
+   *   once more and emptied before `trade_on_rails` returns; may be null.
+   */
+  std::function<void()>* book_sync_{nullptr};
+  /** @brief Where `book_sync_` copies the counts; may be null. */
+  BookCounts* book_counts_{nullptr};
 };
 
 /** @brief The library's source with `Stream`, named through a pack so a driver without one builds on old libraries. */
@@ -617,6 +624,31 @@ Traded trade_on_rails(
   source.set_bar_query(wiring.interval_, wiring.bar_count_);
   source.set_calendar_country(wiring.country_);
   source.set_buying_power_currencies({wiring.currency_});
+#if defined(CMDATL_DEPTH_STREAM)
+  // The book counts by value, so the end and a pending `book_missing` outlive the source.
+  struct BookSync {
+    std::function<void()>* sync_;
+    ~BookSync() {
+      if (sync_ != nullptr && *sync_) {
+        (*sync_)();
+        *sync_ = {};
+      }
+    }
+  } book_sync{nullptr};
+  if constexpr (atl::is_depth_stream<Stream>) {
+    if (wiring.book_sync_ != nullptr && wiring.book_counts_ != nullptr) {
+      *wiring.book_sync_ = [&source, counts = wiring.book_counts_]() {
+        counts->attached_ = source.tops_attached();
+        counts->missing_ = source.tops_missing();
+        if (!counts->first_missing_ && source.first_missing()) {
+          const auto& first = *source.first_missing();
+          counts->first_missing_ = std::make_pair(first.instrument_.symbol_, first.period_end_);
+        }
+      };
+      book_sync.sync_ = wiring.book_sync_;
+    }
+  }
+#endif
   atl::runner::PollingLoop<decltype(bound), decltype(source), atl::runner::ClockReference<Clock>> loop(
     bound, source, wiring.schedule_, shared_clock
   );
