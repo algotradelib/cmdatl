@@ -492,9 +492,12 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     if (
       const auto refusal = book_refusal(
         checked.info_.program_.book_, resolved.depth_stream_, broker ? builtin::from_word(config.broker_) : nullptr,
-        args, [&](const std::string& symbol) {
-          return depth_entry == nullptr || depth_entry->accepts_ == nullptr ||
-            depth_entry->accepts_(instrument_of(lane_market, symbol));
+        args, [&](const std::string& symbol) -> std::optional<bool> {
+          // No lane check from the library refuses (fail closed); `book_refusal` names it.
+          if (depth_entry == nullptr || depth_entry->accepts_ == nullptr) {
+            return std::nullopt;
+          }
+          return depth_entry->accepts_(instrument_of(lane_market, symbol));
         }
       )
     ) {

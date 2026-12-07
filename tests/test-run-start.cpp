@@ -146,6 +146,13 @@ TEST_CASE("the market settings a run refuses before anything is built") {
   REQUIRE(lane);
   CHECK(lane->first == "instruments");
   CHECK(lane->second.find("00593A") != std::string::npos);
+  // A library that gives the stream no lane check refuses every lane.
+  const auto unchecked = cmdatl::book_refusal(true, true, &depth, one, [](const std::string&) -> std::optional<bool> {
+    return std::nullopt;
+  });
+  REQUIRE(unchecked);
+  CHECK(unchecked->first == "build.depth_stream");
+  CHECK(unchecked->second.find("DepthStream::accepts") != std::string::npos);
 }
 
 namespace {

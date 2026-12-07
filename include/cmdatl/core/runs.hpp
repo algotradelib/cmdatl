@@ -292,7 +292,8 @@ inline std::optional<std::pair<std::string, std::string>> flow_refusal(
  * @param asked `build.depth_stream`.
  * @param facts The account's built-in broker, or null (the mock, a broker folder).
  * @param args atlc's arguments.
- * @param accepts Whether the broker's depth stream takes a symbol, as the run subscribes it.
+ * @param accepts Whether the broker's depth stream takes a symbol, as the run subscribes it: a `bool`, or an
+ *   `std::optional<bool>` that is empty when the installed library gives the stream no lane check, which refuses.
  * @return The key and why, or nothing.
  */
 template <typename Accepts>
@@ -342,7 +343,17 @@ std::optional<std::pair<std::string, std::string>> book_refusal(
     );
   }
   for (const auto& symbol : symbols) {
-    if (!accepts(symbol)) {
+    const std::optional<bool> taken = accepts(symbol);
+    if (!taken) {
+      return std::make_pair(
+        std::string("build.depth_stream"),
+        std::string(
+          "the installed algotradelib gives this broker's depth stream no check of its symbols (DepthStream::accepts), "
+          "so the run cannot know the stream takes them: brew upgrade algotradelib"
+        )
+      );
+    }
+    if (!*taken) {
       return std::make_pair(std::string("instruments"), symbol + " is not a code the broker's depth stream takes");
     }
   }
