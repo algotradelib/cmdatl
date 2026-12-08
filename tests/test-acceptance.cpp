@@ -934,12 +934,13 @@ TEST_CASE(
   CHECK(ran.err_.find("SECRET-987") == std::string::npos);
 
   // A login bound to another folder (the same files in a project cloned elsewhere), and one stored before logins were
-  // bound: refused before anything is built or handed on.
+  // bound: refused before the login is handed on. The login is read after the build, so it is checked against the
+  // files that were compiled.
   const auto copy = project.folder("copy", slurp(fixture / "broker.toml"), slurp(fixture / "adapter.hpp"));
   spit(at("login.json"), login_for(copy, "OTHER-SECRET-1"));
   ran = backtest({at("vendor.toml")});
   CHECK(code_of(ran.out_) == "auth.adapter_mismatch");
-  CHECK(ran.err_.find("building") == std::string::npos);
+  CHECK(ran.err_.find("fetching through") == std::string::npos);
   CHECK((ran.out_ + ran.err_).find("OTHER-SECRET-1") == std::string::npos);
   spit(at("login.json"), "{\"api_token\":\"OLD-SECRET-1\"}");
   ran = backtest({at("vendor.toml")});
