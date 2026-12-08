@@ -934,8 +934,8 @@ TEST_CASE(
   CHECK(ran.err_.find("SECRET-987") == std::string::npos);
 
   // A login bound to another folder (the same files in a project cloned elsewhere), and one stored before logins were
-  // bound: refused before the login is handed on. The login is read after the build, so it is checked against the
-  // files that were compiled.
+  // bound: refused before the login is handed on. The login is read after the build, and its folder is checked against
+  // the one the driver was built from.
   const auto copy = project.folder("copy", slurp(fixture / "broker.toml"), slurp(fixture / "adapter.hpp"));
   spit(at("login.json"), login_for(copy, "OTHER-SECRET-1"));
   ran = backtest({at("vendor.toml")});
