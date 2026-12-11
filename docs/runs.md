@@ -277,7 +277,7 @@ cmdatl auth login --broker binance --env demo --account-name main # the API key 
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on the testnet.
 - Targets are whole units, as on the other accounts (`BTCUSDT` moves in whole bitcoins).
   `order plan` and `order place` refuse a symbol the account holds a fraction of (`refused.fractional_holding`, exit 3), which a partial fill of a whole-unit order resting good till cancelled can leave even with no commission.
-- The testnet account's commissions must stay off, the testnet's default: a commission Binance takes from the asset bought leaves a fraction.
+- The testnet account's commissions must stay off, the testnet's default.
 
 ### A Kiwoom account
 
