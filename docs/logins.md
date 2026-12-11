@@ -26,7 +26,7 @@ cmdatl auth logout --broker kis --env demo
 - A run saves each key's access token in `$XDG_CACHE_HOME/cmdatl/tokens/`, else `~/.cache/cmdatl/tokens/`: one file per broker, environment and key, and every run on that key uses it until the token expires.
 - An Alpaca, Kiwoom or Toss login also stores the number of the account its keys trade, which `auth login` asks the broker for (one read); a login the broker refuses, or one for the other environment, is not stored (`auth.account_unread`).
   A Kiwoom login stored before this, which has no number, is refused when its account is used, with the `auth login` to run again.
-- A broker that names no account number (Upbit) takes the account's name instead: `--account-name NAME`, asked on a terminal when not given, 1 to 64 letters, digits, `_` or `-`.
+- A broker that names no account number (Upbit) takes the account's name instead: `--account-name NAME`, asked on a terminal when not given, 1 to 64 lowercase letters, digits, `_` or `-` (so no two names share a folder on a case-insensitive disk).
   The name is the account's number everywhere cmdatl uses one: its folder (`upbit-real-main`), its journal, the operator file's `account.number` and `auth status` (shown whole).
   Without a terminal, or with `--with-secret`, the flag is needed (exit 2); a login stored without a name is refused when its account is used, with the `auth login` to run again.
 - Toss keys that list several accounts are refused, and nothing is stored.

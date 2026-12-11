@@ -39,6 +39,18 @@ inline bool account_number_text(const std::string& text) {
 }
 
 /**
+ * @brief Whether a text can be an account name the operator chooses: 1 to 64 lowercase letters, digits, `_` or `-`, so
+ *   two accepted names never share a directory on a case-insensitive disk.
+ * @param text The text.
+ * @return Whether it can.
+ */
+inline bool account_name_text(const std::string& text) {
+  return !text.empty() && text.size() <= 64 && std::all_of(text.begin(), text.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+  });
+}
+
+/**
  * @brief Whether a text has a broker folder's name's form: a lowercase letter, then at most 31 lowercase letters, digits
  *   or `-`.
  * @param name The name.

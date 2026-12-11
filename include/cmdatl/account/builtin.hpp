@@ -101,14 +101,16 @@ std::optional<std::string> read_builtin_logins(
     const auto parsed = boost::json::parse(documents[0], ec);
     const auto* number =
       !ec && parsed.is_object() ? parsed.as_object().if_contains(brokers::ACCOUNT_NUMBER_KEY) : nullptr;
-    if (number == nullptr || !number->is_string() || !account_number_text(std::string(number->get_string()))) {
+    const std::string text = number != nullptr && number->is_string() ? std::string(number->get_string()) : "";
+    const bool valid = brokers::names_account<Client>() ? account_name_text(text) : account_number_text(text);
+    if (!valid) {
       const std::string login = "cmdatl auth login --broker " + std::string(facts.word_) + " --env " + config.env_;
       if constexpr (discovers) {
         return "the stored login has no account number (it was stored before cmdatl learned it): run " + login +
           " again";
       } else {
         return std::string(facts.short_) + " names no account number, and the login names no account: run " + login +
-          " --account-name NAME again, NAME the account's name (letters, digits, _ or -); a cmdatl built with "
+          " --account-name NAME again, NAME the account's name (lowercase letters, digits, _ or -); a cmdatl built with "
           "CMDATL_AUTH_ENV reads it from " +
           brokers::account_name_variable(facts.word_);
       }

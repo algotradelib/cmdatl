@@ -179,7 +179,7 @@ inline std::vector<Command> command_list() {
     .flag("with-secret", "read the broker's credential document as JSON from standard input")
     .option(
       "account-name", "NAME",
-      "for a broker that names no account number (Upbit): the account's name, 1 to 64 letters, digits, _ or -, its "
+      "for a broker that names no account number (Upbit): the account's name, 1 to 64 lowercase letters, digits, _ or -, its "
       "folder's last part; asked on a terminal when not given"
     )
     .flag("force", "replace a stored login for the same broker and environment without asking")

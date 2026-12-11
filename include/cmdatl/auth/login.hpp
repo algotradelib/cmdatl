@@ -441,9 +441,10 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
   if (request.env_ && *request.env_ != "demo" && *request.env_ != "real") {
     return error_reply(Exit::USAGE, "usage.bad_value", "--env is demo or real");
   }
-  if (request.account_name_ && !account_number_text(*request.account_name_)) {
+  if (request.account_name_ && !account_name_text(*request.account_name_)) {
     return error_reply(
-      Exit::USAGE, "usage.bad_value", "--account-name is 1 to 64 letters, digits, _ or -: it names the account's folder"
+      Exit::USAGE, "usage.bad_value",
+      "--account-name is 1 to 64 lowercase letters, digits, _ or -: it names the account's folder"
     );
   }
   if (named && request.env_ && *request.env_ == "demo" && !named->broker()->has_demo_) {
@@ -529,7 +530,8 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     return error_reply(
       Exit::USAGE, "usage.missing_argument",
       broker->display_ + " names no account number: --account-name names the account, and its folder",
-      "cmdatl auth login --broker " + broker->name_ + " --account-name NAME, NAME 1 to 64 letters, digits, _ or -"
+      "cmdatl auth login --broker " + broker->name_ +
+        " --account-name NAME, NAME 1 to 64 lowercase letters, digits, _ or -"
     );
   }
   const auto name = login_name(*broker, demo);
@@ -587,13 +589,14 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     if (broker->names_account_ && account_name.empty()) {
       const auto answer = sys::ask(
         in, prompts,
-        "Account name, for its folder (letters, digits, _ or -; " + broker->display_ + " names no number): ", false
+        "Account name, for its folder (lowercase letters, digits, _ or -; " + broker->display_ + " names no number): ",
+        false
       );
       if (answer.status_ != sys::ReadStatus::OK) {
         return no_answer(answer.status_);
       }
-      if (!account_number_text(answer.text_)) {
-        return bad_document("the account name is not 1 to 64 letters, digits, _ or -");
+      if (!account_name_text(answer.text_)) {
+        return bad_document("the account name is not 1 to 64 lowercase letters, digits, _ or -");
       }
       account_name = answer.text_;
     }

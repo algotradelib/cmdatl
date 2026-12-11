@@ -333,6 +333,7 @@ TEST_CASE("auth login stores each broker's canonical document, masked in the rep
   const std::string upbit = R"({"access_key":")" + KEY + R"(","secret_key":")" + SECRET + R"("})";
   CHECK(code(login_with(store, "upbit", "", upbit)) == "usage.missing_argument");
   CHECK(code(login_with(store, "upbit", "", upbit, false, std::string("a/b"))) == "usage.bad_value");
+  CHECK(code(login_with(store, "upbit", "", upbit, false, std::string("Main"))) == "usage.bad_value");
   CHECK(code(login_with(store, "toss", "", upbit, true, std::string("main"))) == "usage.bad_value");
   CHECK(store.items_.count("upbit/real") == 0);
   reply = login_with(store, "upbit", "", upbit, false, std::string("main"));
