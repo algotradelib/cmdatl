@@ -103,7 +103,7 @@ inline constexpr std::array<Market, 4> MARKETS{{
 }};
 
 /** @brief The built-ins cmdatl offers, in the order `auth login` lists them; each names a client of the library's list. */
-inline constexpr std::array<Facts, 5> FACTS{{
+inline constexpr std::array<Facts, 6> FACTS{{
   {"kis", "kis", "Korea Investment & Securities (KIS)", "KIS", "algotradelib::kis::KisBlockingClient", true, true, true,
     "EGW00133",
     {{{"app_key", "App key: ", false, "", "", false}, {"app_secret", "App secret: ", true, "", "", false},
@@ -134,6 +134,11 @@ inline constexpr std::array<Facts, 5> FACTS{{
   {"upbit", "upbit", "Upbit", "Upbit", "algotradelib::upbit::UpbitBlockingClient", true, false, false, "",
     {{{"access_key", "Access key: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
     {{"UPBIT_ACCESS_KEY", "UPBIT_SECRET_KEY"}}, 2, "upbit", "", "crypto", "", false, "", "", false, 0, false, 0},
+  {"binance", "binance", "Binance Spot testnet", "Binance", "algotradelib::binance::Client<>", true, false, false, "",
+    {{{"api_key", "API key: ", false, "", "", false},
+      {"private_key_path", "Ed25519 private key file (absolute path): ", false, "", "", false}}},
+    2, {{"BINANCE_API_KEY", "BINANCE_PRIVATE_KEY_PATH"}}, 2, "binance-testnet", "", "crypto-usdt", "", true, "", "",
+    false, 0, false, 0},
 }};
 
 /**

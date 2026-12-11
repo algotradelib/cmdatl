@@ -26,6 +26,7 @@
 #include <cmdatl/system/process.hpp>
 
 #include <algotradelib/alpaca>
+#include <algotradelib/binance>
 #include <algotradelib/kis>
 #include <algotradelib/kiwoom>
 #include <algotradelib/mock>
@@ -1918,6 +1919,34 @@ TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") 
   // The built driver takes the row's market, as every built-in's: another is refused before the operator file is read.
   PaperFixture fixture;
   const auto [exit, reply] = driver_child(fixture, CMDATL_DRIVER_UPBIT, login, {"run.options={}", "replay.market=kr"});
+  CHECK(exit == 2);
+  CHECK(reply.at("error").at("code") == "spec.invalid");
+  CHECK(reply.at("key") == "replay.market");
+  CHECK(!std::filesystem::exists(fixture.dir() / "state"));
+}
+
+TEST_CASE("a Binance testnet account is its key and its name, and its run trades the USDT market") {
+  // Fake values: nothing here connects, and the key file is never opened (the config checks only that its path is
+  // absolute).
+  const std::string login =
+    R"({"api_key":"fake-key","private_key_path":"/nonexistent/fake.pem","demo":true,"account_number":"main"})";
+  using Client = atl::binance::Client<>;
+  CHECK(cmdatl::brokers::read_login<Client>(login, "a test").empty());
+  cmdatl::OperatorConfig config;
+  config.broker_ = "binance";
+  config.env_ = "demo";
+  atl::binance::Config trading;
+  atl::binance::Account account;
+  std::optional<atl::binance::Config> market;
+  auto effective = config;
+  REQUIRE(!cmdatl::read_builtin_logins<Client>(config, {login}, trading, account, market, effective));
+  CHECK(effective.number_ == "main");
+  CHECK(cmdatl::account_market(config).word_ == "crypto-usdt");
+  CHECK(cmdatl::account_market(config).currency_ == atl::Currency{"USDT"});
+  // The built driver takes the row's market: crypto in won is refused before the operator file is read.
+  PaperFixture fixture;
+  const auto [exit, reply] =
+    driver_child(fixture, CMDATL_DRIVER_BINANCE, login, {"run.options={}", "replay.market=crypto"});
   CHECK(exit == 2);
   CHECK(reply.at("error").at("code") == "spec.invalid");
   CHECK(reply.at("key") == "replay.market");

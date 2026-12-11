@@ -96,6 +96,13 @@ TEST_CASE("logins from the environment take the environment the operator file na
   auth::EnvStore upbit_store(upbit_keys);
   CHECK(auth::status({}, &upbit_store).body_.at("environment_variables").at("upbit").as_array().size() == 3);
 
+  // Binance's two variables hold testnet values: the library's loader refuses a real login, so only demo resolves.
+  const auth::EnvLogins binance_keys({{"BINANCE_API_KEY", key}, {"BINANCE_PRIVATE_KEY_PATH", "/nonexistent/fake.pem"}});
+  CHECK(auth::EnvStore(binance_keys).list().names_ == std::vector<std::string>{"binance/demo"});
+  atl::binance::Config binance;
+  CHECK_NOTHROW(binance.from_json_text(document_of(binance_keys, "binance/demo"), "test"));
+  CHECK(document_of(binance_keys, "binance/real").empty());
+
   // auth status shows no character of a value.
   auth::EnvStore shown(values);
   const auto status = auth::status({}, &shown);

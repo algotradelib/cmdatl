@@ -159,6 +159,7 @@ inline std::vector<Command> command_list() {
       "broker's fields (KIS: app key, app secret, account number, product code, and an HTS ID for the order\n"
       "stream, which Enter leaves out; Kiwoom: app key, secret key;\n"
       "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key, and the\n"
+      "account's name; Binance (testnet only): API key, the absolute path of its Ed25519 private key file, and the\n"
       "account's name), secrets without echo. --with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
@@ -172,15 +173,16 @@ inline std::vector<Command> command_list() {
       "by the folder's adapter at a run or a backtest that names the same folder."
     )
     .option(
-      "broker", "NAME", "kis, kiwoom, toss, alpaca, upbit or a broker folder's name; asked on a terminal when not given"
+      "broker", "NAME",
+      "kis, kiwoom, toss, alpaca, upbit, binance or a broker folder's name; asked on a terminal when not given"
     )
     .option("adapter", "PATH", "the broker folder of a broker that is not built in, against the working directory")
     .option("env", "ENV", "demo or real, for a broker with a demo; asked on a terminal when not given")
     .flag("with-secret", "read the broker's credential document as JSON from standard input")
     .option(
       "account-name", "NAME",
-      "for a broker that names no account number (Upbit): the account's name, 1 to 64 lowercase letters, digits, _ or -, its "
-      "folder's last part; asked on a terminal when not given"
+      "for a broker that names no account number (Upbit, Binance): the account's name, 1 to 64 lowercase letters, "
+      "digits, _ or -, its folder's last part; asked on a terminal when not given"
     )
     .flag("force", "replace a stored login for the same broker and environment without asking")
     .returns("broker", "the broker")
@@ -221,8 +223,8 @@ inline std::vector<Command> command_list() {
     )
     .returns(
       "logins",
-      "one per stored login: broker, environment, key (masked), account (masked, where the login has one; an Upbit login's name, whole), "
-      "hts_id "
+      "one per stored login: broker, environment, key (masked), account (masked, where the login has one; an Upbit or "
+      "Binance login's name, whole), hts_id "
       "(KIS: masked, or null), store, checked, and "
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"
