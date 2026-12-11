@@ -85,10 +85,16 @@ TEST_CASE("logins from the environment take the environment the operator file na
   CHECK(alpaca.key() == key);
   CHECK(alpaca.is_demo_);
 
-  const auth::EnvLogins upbit_keys({{"UPBIT_ACCESS_KEY", key}, {"UPBIT_SECRET_KEY", secret}});
+  const auth::EnvLogins upbit_keys(
+    {{"UPBIT_ACCESS_KEY", key}, {"UPBIT_SECRET_KEY", secret}, {"UPBIT_ACCOUNT_NAME", "main"}}
+  );
   CHECK(auth::EnvStore(upbit_keys).list().names_ == std::vector<std::string>{"upbit/real"});
   atl::upbit::UpbitConfig upbit;
-  CHECK_NOTHROW(upbit.from_json_text(document_of(upbit_keys, "upbit/real"), "test"));
+  const auto upbit_login = document_of(upbit_keys, "upbit/real");
+  CHECK_NOTHROW(upbit.from_json_text(upbit_login, "test"));
+  CHECK(upbit_login.find(R"("account_number":"main")") != std::string::npos);
+  auth::EnvStore upbit_store(upbit_keys);
+  CHECK(auth::status({}, &upbit_store).body_.at("environment_variables").at("upbit").as_array().size() == 3);
 
   // auth status shows no character of a value.
   auth::EnvStore shown(values);
@@ -123,6 +129,9 @@ TEST_CASE("the variables are gone from the environment, and from every child, on
   for (const auto& broker : auth::brokers()) {
     for (const auto& name : broker.env_vars_) {
       values[name] = "fake-value";
+    }
+    if (!broker.name_variable_.empty()) {
+      values[broker.name_variable_] = "fake-value";
     }
   }
   set_variables(values);

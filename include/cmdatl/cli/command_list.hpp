@@ -158,8 +158,8 @@ inline std::vector<Command> command_list() {
       "Asks on a terminal for what is not given: the broker, demo or real (for a broker with a demo), and the\n"
       "broker's fields (KIS: app key, app secret, account number, product code, and an HTS ID for the order\n"
       "stream, which Enter leaves out; Kiwoom: app key, secret key;\n"
-      "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key), secrets\n"
-      "without echo. --with-secret reads\n"
+      "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key, and the\n"
+      "account's name), secrets without echo. --with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
       "macOS keychain (no other store in this version), one login per broker and environment. Nothing is sent to\n"
@@ -177,11 +177,18 @@ inline std::vector<Command> command_list() {
     .option("adapter", "PATH", "the broker folder of a broker that is not built in, against the working directory")
     .option("env", "ENV", "demo or real, for a broker with a demo; asked on a terminal when not given")
     .flag("with-secret", "read the broker's credential document as JSON from standard input")
+    .option(
+      "account-name", "NAME",
+      "for a broker that names no account number (Upbit): the account's name, 1 to 64 letters, digits, _ or -, its "
+      "folder's last part; asked on a terminal when not given"
+    )
     .flag("force", "replace a stored login for the same broker and environment without asking")
     .returns("broker", "the broker")
     .returns("environment", "demo or real")
     .returns("key", "the key, masked")
-    .returns("account", "the account number, masked, for a broker whose login has one")
+    .returns(
+      "account", "the account number, masked, for a broker whose login has one; the account's name, for one that has none"
+    )
     .returns("hts_id", "KIS's HTS ID, masked, or null when the login has none")
     .returns("adapter", "a broker folder's login: the folder it is bound to, canonical (no field of the login is shown)")
     .returns("store", "keychain")
@@ -214,7 +221,8 @@ inline std::vector<Command> command_list() {
     )
     .returns(
       "logins",
-      "one per stored login: broker, environment, key (masked), account (masked, where the login has one), hts_id "
+      "one per stored login: broker, environment, key (masked), account (masked, where the login has one; an Upbit login's name, whole), "
+      "hts_id "
       "(KIS: masked, or null), store, checked, and "
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"

@@ -44,6 +44,8 @@ struct LoginRequest {
   bool with_secret_{false};
   /** @brief `--force`: replace a stored login without asking. */
   bool force_{false};
+  /** @brief `--account-name`, the account's name for a broker whose login names no account, if given. */
+  std::optional<std::string> account_name_;
   /**
    * @brief Asks a broker that lists its accounts which account the login's keys trade; empty for the binary's own
    *   (`account_discoverer`). The tests give one that sends nothing.
@@ -234,11 +236,15 @@ inline json::object login_row(const Broker& broker, bool demo, const json::objec
       json::value(hidden(std::string(value->get_string()))) :
       json::value(nullptr);
   }
-  if (broker.discovers_) {
-    // The number the broker named at login (null for a login stored before cmdatl learned it).
+  if (broker.discovers_ || broker.names_account_) {
+    // The number the broker named at login, or the name the operator gave, shown whole (null for a login stored
+    // without it).
     const auto* value = document.if_contains(brokers::ACCOUNT_NUMBER_KEY);
+    const auto shown = [&](const std::string& text) {
+      return broker.names_account_ ? text : hidden(text);
+    };
     row["account"] = value != nullptr && value->is_string() ?
-      json::value(hidden(std::string(value->get_string()))) :
+      json::value(shown(std::string(value->get_string()))) :
       json::value(nullptr);
   }
   row["store"] = store;
@@ -435,6 +441,11 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
   if (request.env_ && *request.env_ != "demo" && *request.env_ != "real") {
     return error_reply(Exit::USAGE, "usage.bad_value", "--env is demo or real");
   }
+  if (request.account_name_ && !account_number_text(*request.account_name_)) {
+    return error_reply(
+      Exit::USAGE, "usage.bad_value", "--account-name is 1 to 64 letters, digits, _ or -: it names the account's folder"
+    );
+  }
   if (named && request.env_ && *request.env_ == "demo" && !named->broker()->has_demo_) {
     return error_reply(
       Exit::USAGE, "usage.bad_value", *request.broker_ + " has no demo environment; its logins are real",
@@ -507,6 +518,20 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
       Exit::USAGE, "usage.missing_argument", "--env demo or --env real is needed when standard input is not a terminal"
     );
   }
+  if (request.account_name_ && !broker->names_account_) {
+    return error_reply(
+      Exit::USAGE, "usage.bad_value", broker->name_ + "'s login names its account: --account-name is not taken",
+      "leave out --account-name"
+    );
+  }
+  std::string account_name = request.account_name_.value_or("");
+  if (broker->names_account_ && account_name.empty() && (!terminal || request.with_secret_)) {
+    return error_reply(
+      Exit::USAGE, "usage.missing_argument",
+      broker->display_ + " names no account number: --account-name names the account, and its folder",
+      "cmdatl auth login --broker " + broker->name_ + " --account-name NAME, NAME 1 to 64 letters, digits, _ or -"
+    );
+  }
   const auto name = login_name(*broker, demo);
 
   const auto listed = store->list();
@@ -558,6 +583,19 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
         return bad_document("the field " + field.json_ + " is empty");
       }
       document[field.json_] = answer.text_;
+    }
+    if (broker->names_account_ && account_name.empty()) {
+      const auto answer = sys::ask(
+        in, prompts,
+        "Account name, for its folder (letters, digits, _ or -; " + broker->display_ + " names no number): ", false
+      );
+      if (answer.status_ != sys::ReadStatus::OK) {
+        return no_answer(answer.status_);
+      }
+      if (!account_number_text(answer.text_)) {
+        return bad_document("the account name is not 1 to 64 letters, digits, _ or -");
+      }
+      account_name = answer.text_;
     }
   } else {
     return error_reply(
@@ -612,6 +650,11 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
       );
     }
     canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = number;
+    text = json::serialize(canonical);
+  }
+  // A broker whose login names no account: the operator's name for it is its number.
+  if (broker->names_account_) {
+    canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = account_name;
     text = json::serialize(canonical);
   }
   if (interrupted()) {
@@ -692,7 +735,11 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
   const auto* taken = dynamic_cast<const EnvStore*>(store);
   for (const auto& broker : brokers()) {
     json::array set;
-    for (const auto& variable : broker.env_vars_) {
+    auto names = broker.env_vars_;
+    if (!broker.name_variable_.empty()) {
+      names.push_back(broker.name_variable_);
+    }
+    for (const auto& variable : names) {
       if (taken != nullptr ? taken->logins_.count(variable) != 0 : std::getenv(variable.c_str()) != nullptr) {
         set.emplace_back(variable);
       }
@@ -851,6 +898,7 @@ inline Reply login_command(const Invocation& invocation, Output& output) {
   request.adapter_ = option_of(invocation, "adapter");
   request.with_secret_ = invocation.has("with-secret");
   request.force_ = invocation.has("force");
+  request.account_name_ = option_of(invocation, "account-name");
   const auto store = open_store(interaction_allowed(STANDARD_INPUT));
   return login(request, STANDARD_INPUT, output.err(), store.get());
 }

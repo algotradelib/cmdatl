@@ -10,7 +10,9 @@
 // refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`brokers::set_tape`).
 // A broker that lists its accounts (Alpaca, Kiwoom, Toss) has its number learned by `auth login` and stored in the
 // login (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the
-// broker and binds the account's session to the account the broker lists, before the account is opened.
+// broker and binds the account's session to the account the broker lists, before the account is opened. A broker whose
+// login names no account (Upbit, `brokers::names_account`) has the name the operator gave `auth login` stored there
+// instead, so two of its logins keep two accounts' state.
 
 #include "../brokers/derive.hpp"
 #include "../brokers/stores.hpp"
@@ -94,14 +96,22 @@ std::optional<std::string> read_builtin_logins(
   } catch (const std::exception&) {
     return std::string("the stored login could not be read; log in again");
   }
-  if constexpr (discovers) {
+  if constexpr (discovers || brokers::names_account<Client>()) {
     boost::system::error_code ec;
     const auto parsed = boost::json::parse(documents[0], ec);
     const auto* number =
       !ec && parsed.is_object() ? parsed.as_object().if_contains(brokers::ACCOUNT_NUMBER_KEY) : nullptr;
     if (number == nullptr || !number->is_string() || !account_number_text(std::string(number->get_string()))) {
       const std::string login = "cmdatl auth login --broker " + std::string(facts.word_) + " --env " + config.env_;
-      return "the stored login has no account number (it was stored before cmdatl learned it): run " + login + " again";
+      if constexpr (discovers) {
+        return "the stored login has no account number (it was stored before cmdatl learned it): run " + login +
+          " again";
+      } else {
+        return std::string(facts.short_) + " names no account number, and the login names no account: run " + login +
+          " --account-name NAME again, NAME the account's name (letters, digits, _ or -); a cmdatl built with "
+          "CMDATL_AUTH_ENV reads it from " +
+          brokers::account_name_variable(facts.word_);
+      }
     }
     const std::string account_id(number->get_string());
     if (const auto mismatch = account_mismatch(config.number_, demo, account_id, brokers::is_demo(trading))) {

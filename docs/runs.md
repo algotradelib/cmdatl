@@ -232,11 +232,11 @@ daily_orders = 3 # per UTC date
 ```
 
 ```sh
-cmdatl auth login --broker upbit # the access key and the secret key
+cmdatl auth login --broker upbit --account-name main # the access key and the secret key
 ```
 
-- The keys are the account: Upbit names no account number, so `number` is not written and replies show `upbit`.
-  One Upbit login per account folder: cmdatl cannot tell two Upbit accounts' state apart, so another account's keys need another folder.
+- Upbit names no account number, so the login takes the account's name (`--account-name`, asked on a terminal): it is the account's number in replies, its folder (`upbit-real-main`) and its journal, and `number`, when written, must equal it.
+  Another Upbit account logs in with another name, and keeps its own state; a login stored without a name is refused, with the `auth login` to run again.
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
   The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
 - Upbit has no day order: a limit rests until it fills or is cancelled.

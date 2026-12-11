@@ -12,10 +12,12 @@
 #include <csignal>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -206,10 +208,12 @@ std::vector<std::string>& seen() {
  * @param env `--env`, or empty for none.
  * @param document The document.
  * @param force `--force`.
+ * @param account_name `--account-name`, if given.
  * @return The reply.
  */
 Reply login_with(
-  MemoryStore& store, const std::string& broker, const std::string& env, const std::string& document, bool force = false
+  MemoryStore& store, const std::string& broker, const std::string& env, const std::string& document,
+  bool force = false, std::optional<std::string> account_name = std::nullopt
 ) {
   auth::LoginRequest request;
   request.broker_ = broker;
@@ -218,6 +222,7 @@ Reply login_with(
   }
   request.with_secret_ = true;
   request.force_ = force;
+  request.account_name_ = std::move(account_name);
   // A broker that lists its accounts names one; nothing is sent.
   request.discover_ = [](const std::string&) {
     return std::string("PA0000000001");
@@ -323,6 +328,17 @@ TEST_CASE("auth login stores each broker's canonical document, masked in the rep
     store.items_.at("toss/real") ==
     R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"(","account_number":"PA0000000001"})"
   );
+
+  // Upbit names no account number: the operator's name is stored as it, and shown whole.
+  const std::string upbit = R"({"access_key":")" + KEY + R"(","secret_key":")" + SECRET + R"("})";
+  CHECK(code(login_with(store, "upbit", "", upbit)) == "usage.missing_argument");
+  CHECK(code(login_with(store, "upbit", "", upbit, false, std::string("a/b"))) == "usage.bad_value");
+  CHECK(code(login_with(store, "toss", "", upbit, true, std::string("main"))) == "usage.bad_value");
+  CHECK(store.items_.count("upbit/real") == 0);
+  reply = login_with(store, "upbit", "", upbit, false, std::string("main"));
+  REQUIRE(reply.exit_ == Exit::OK);
+  CHECK(store.items_.at("upbit/real") == upbit.substr(0, upbit.size() - 1) + R"(,"account_number":"main"})");
+  CHECK(reply.body_.at("account").as_string() == "main");
 }
 
 TEST_CASE("auth login refuses a document that is not the broker's, and stores nothing") {

@@ -1886,7 +1886,7 @@ TEST_CASE("an Alpaca account's number comes from its login, its paper keys save 
 
 TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") {
   // Fake keys: nothing here connects.
-  const std::string login = R"({"access_key":"fake-access","secret_key":"fake-secret"})";
+  const std::string login = R"({"access_key":"fake-access","secret_key":"fake-secret","account_number":"main"})";
   CHECK(cmdatl::brokers::read_login<atl::upbit::UpbitBlockingClient>(login, "a test").empty());
   cmdatl::OperatorConfig config;
   config.broker_ = "upbit";
@@ -1898,7 +1898,16 @@ TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") 
   REQUIRE(
     !cmdatl::read_builtin_logins<atl::upbit::UpbitBlockingClient>(config, {login}, trading, account, market, effective)
   );
-  CHECK(effective.number_ == "upbit");
+  CHECK(effective.number_ == "main");
+  // A login without the operator's name for the account, or with one that is not a path part, is refused.
+  for (const std::string bad : {"", R"(,"account_number":"../x")"}) {
+    const auto refused = cmdatl::read_builtin_logins<atl::upbit::UpbitBlockingClient>(
+      config, {R"({"access_key":"fake-access","secret_key":"fake-secret")" + bad + "}"}, trading, account, market,
+      effective
+    );
+    REQUIRE(refused);
+    CHECK(refused->find("--account-name NAME") != std::string::npos);
+  }
   CHECK(cmdatl::account_market(config).word_ == "crypto");
   // A fetch's query for a KRW market is one Upbit's client takes, before anything is sent.
   atl::BarQuery query;

@@ -215,10 +215,45 @@ std::string read_login(const std::string& text, const std::string& origin) {
 inline constexpr std::string_view ACCOUNT_NUMBER_KEY = "account_number";
 
 /**
+ * @brief Whether a client is an account whose login names no account: it lists none (`has_account_discovery`) and no
+ *   field of its login is the number (`ACCOUNT_NUMBER_KEY`). The operator names the account at `auth login`, and the
+ *   name is stored under `ACCOUNT_NUMBER_KEY` as a learned number is.
+ * @tparam Client The client.
+ * @return Whether it is.
+ */
+template <typename Client>
+constexpr bool names_account() {
+  constexpr const auto& facts = facts_of<Client>();
+  if (!facts.account_ || algotradelib::BrokerCaps<Client>::has_account_discovery) {
+    return false;
+  }
+  for (std::size_t i = 0; i < facts.field_count_; ++i) {
+    if (facts.fields_[i].json_ == ACCOUNT_NUMBER_KEY) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief The variable a build with `CMDATL_AUTH_ENV` reads the account's name from, for a broker whose login names no
+ *   account (`names_account`).
+ * @param word The broker's word (`upbit`).
+ * @return The variable (`UPBIT_ACCOUNT_NAME`).
+ */
+inline std::string account_name_variable(std::string_view word) {
+  std::string out;
+  for (const char c : word) {
+    out += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c == '-' ? '_' : c;
+  }
+  return out + "_ACCOUNT_NAME";
+}
+
+/**
  * @brief A built-in broker: cmdatl's facts, whether its config has a demo, its login's loader (`read_login`), of
  *   cmdatl's interval words those its traits serve (`supports_interval`), whether it states buying power, and whether
  *   it saves an access token, whether it lists its accounts and is traded as one (its login then stores the number
- *   `auth login` learns), and its depth stream's lane rule (`DepthLanes`), or null.
+ *   `auth login` learns), whether its login names no account (`names_account`), and its depth stream's lane rule (`DepthLanes`), or null.
  */
 struct Entry {
   const builtin::Facts* facts_{nullptr};
@@ -228,6 +263,7 @@ struct Entry {
   bool buying_power_{false};
   bool saves_token_{false};
   bool discovers_{false};
+  bool names_account_{false};
   bool (*accepts_)(const algotradelib::InstrumentId&){nullptr};
 };
 
@@ -263,6 +299,7 @@ Entry entry() {
   };
   // Only an account cmdatl trades needs its number: a bar source's login (Kiwoom, Toss) is stored as typed.
   out.discovers_ = algotradelib::BrokerCaps<Client>::has_account_discovery && facts_of<Client>().account_;
+  out.names_account_ = names_account<Client>();
   out.intervals_ = served_intervals<algotradelib::BrokerCaps<Client>>();
   out.accepts_ = DepthLanes<algotradelib::BrokerTraits<Client>>::accepts;
   return out;

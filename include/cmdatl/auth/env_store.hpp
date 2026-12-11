@@ -36,6 +36,9 @@ inline EnvLogins take_env_logins() {
   std::set<std::string, std::less<>> names;
   for (const auto& broker : brokers()) {
     names.insert(broker.env_vars_.begin(), broker.env_vars_.end());
+    if (!broker.name_variable_.empty()) {
+      names.insert(broker.name_variable_);
+    }
   }
   EnvLogins taken;
 #if defined(_WIN32)
@@ -127,6 +130,9 @@ public:
     for (const auto& variable : broker != nullptr ? broker->env_vars_ : std::vector<std::string>()) {
       variables += (variables.empty() ? "" : ", ") + variable;
     }
+    if (broker != nullptr && !broker->name_variable_.empty()) {
+      variables += ", " + broker->name_variable_ + " (the account's name)";
+    }
     const std::string folder = "a broker folder needs a cmdatl built without CMDATL_AUTH_ENV";
     if (variables.empty()) {
       return folder;
@@ -155,6 +161,16 @@ public:
     json::object canonical;
     if (canonical_document(broker, broker.has_demo_ && demo, document, canonical)) {
       return std::nullopt;
+    }
+    // A broker whose login names no account: its name, kept as its number (checked where it is read).
+    if (
+      const auto found = logins_.find(broker.name_variable_);
+      broker.names_account_ && found != logins_.end() && !found->second.empty()
+    ) {
+      if (found->second.size() > 1024) {
+        return std::nullopt;
+      }
+      canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = found->second;
     }
     auto text = json::serialize(canonical);
     try {

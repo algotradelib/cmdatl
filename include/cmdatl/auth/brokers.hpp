@@ -51,6 +51,13 @@ struct Broker {
   bool token_{false};
   /** @brief Whether it lists its accounts: `auth login` asks it which account the keys trade and stores the number. */
   bool discovers_{false};
+  /**
+   * @brief Whether its login names no account (`brokers::names_account`): `auth login` takes the account's name, kept
+   *   as its number.
+   */
+  bool names_account_{false};
+  /** @brief Where `names_account_`, the variable a build with `CMDATL_AUTH_ENV` reads the name from; else empty. */
+  std::string name_variable_;
 };
 
 /**
@@ -81,6 +88,10 @@ inline const std::vector<Broker>& brokers() {
       broker.read_ = entry.read_login_;
       broker.token_ = entry.saves_token_;
       broker.discovers_ = entry.discovers_;
+      broker.names_account_ = entry.names_account_;
+      if (entry.names_account_) {
+        broker.name_variable_ = ::cmdatl::brokers::account_name_variable(facts.word_);
+      }
       out.push_back(std::move(broker));
     }
     return out;
