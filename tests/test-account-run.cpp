@@ -29,6 +29,7 @@
 #include <algotradelib/kis>
 #include <algotradelib/kiwoom>
 #include <algotradelib/mock>
+#include <algotradelib/upbit>
 
 #include <boost/json.hpp>
 
@@ -1880,6 +1881,37 @@ TEST_CASE("an Alpaca account's number comes from its login, its paper keys save 
   CHECK(exit == 1);
   CHECK(reply.at("error").at("code") == "config.invalid");
   CHECK(reply.at("env") == "alpaca-demo");
+  CHECK(!std::filesystem::exists(fixture.dir() / "state"));
+}
+
+TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") {
+  // Fake keys: nothing here connects.
+  const std::string login = R"({"access_key":"fake-access","secret_key":"fake-secret"})";
+  CHECK(cmdatl::brokers::read_login<atl::upbit::UpbitBlockingClient>(login, "a test").empty());
+  cmdatl::OperatorConfig config;
+  config.broker_ = "upbit";
+  config.env_ = "real";
+  atl::upbit::UpbitConfig trading;
+  atl::upbit::UpbitAccount account;
+  std::optional<atl::upbit::UpbitConfig> market;
+  auto effective = config;
+  REQUIRE(
+    !cmdatl::read_builtin_logins<atl::upbit::UpbitBlockingClient>(config, {login}, trading, account, market, effective)
+  );
+  CHECK(effective.number_ == "upbit");
+  CHECK(cmdatl::account_market(config).word_ == "crypto");
+  // A fetch's query for a KRW market is one Upbit's client takes, before anything is sent.
+  atl::BarQuery query;
+  query.instrument_ = cmdatl::replay::instrument_of("KRW-ETH", "crypto").id_;
+  query.interval_ = atl::BarInterval::FOUR_HOURS;
+  query.count_ = 5;
+  CHECK(!atl::BrokerTraits<atl::upbit::UpbitBlockingClient>::validate_bars(query));
+  // The built driver takes the row's market, as every built-in's: another is refused before the operator file is read.
+  PaperFixture fixture;
+  const auto [exit, reply] = driver_child(fixture, CMDATL_DRIVER_UPBIT, login, {"run.options={}", "replay.market=kr"});
+  CHECK(exit == 2);
+  CHECK(reply.at("error").at("code") == "spec.invalid");
+  CHECK(reply.at("key") == "replay.market");
   CHECK(!std::filesystem::exists(fixture.dir() / "state"));
 }
 

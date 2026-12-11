@@ -112,7 +112,7 @@ struct Key {
 };
 
 /** @brief The bar intervals the readers know. */
-inline const std::vector<std::string> INTERVALS{"1m", "5m", "15m", "30m", "1h", "1d", "1w", "1mo"};
+inline const std::vector<std::string> INTERVALS{"1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d", "1w", "1mo"};
 
 /**
  * @brief Every key the settings take besides `instruments.NAME` and `params.NAME`; anything else is refused.
@@ -165,7 +165,7 @@ inline const std::vector<Key>& keys() {
     {"bars.open_point", Kind::BOOL, {}, {}},
     {"replay.from", Kind::DATE, {}, {}},
     {"replay.to", Kind::DATE, {}, {}},
-    {"replay.market", Kind::CHOICE, {}, {"us", "kr"}},
+    {"replay.market", Kind::CHOICE, {}, {"us", "kr", "crypto"}},
     {"replay.price_rule", Kind::CHOICE, {}, {"us-equity"}},
     {"replay.cash", Kind::NUMBER, {}, {}, 0, true},
     {"replay.commission", Kind::NUMBER, {}, {}, 0, false},
@@ -2041,7 +2041,8 @@ inline std::vector<Error> resolve(
       }
     }
   }
-  // The market stated, or the one the replay infers: kr for a KIS, Kiwoom, Toss or KRX store, else us.
+  // The market stated, or the one the replay infers (`replay::store_market`): crypto for an Upbit store, kr for a KIS,
+  // Kiwoom, Toss or KRX store, else us.
   const auto effective_market = [&get]() {
     if (const auto* market = get("replay.market")) {
       return market->value_.text();
@@ -2051,6 +2052,9 @@ inline std::vector<Error> resolve(
         (store->value_.items_.empty() ? std::string() : store->value_.items_.front().text()) :
         store->value_.text();
       const auto source = first.substr(0, first.find('/'));
+      if (source.rfind("upbit", 0) == 0) {
+        return std::string("crypto");
+      }
       if (
         source.rfind("kis", 0) == 0 || source.rfind("kiwoom", 0) == 0 || source.rfind("toss", 0) == 0 ||
         source.find("krx") != std::string::npos
@@ -2063,7 +2067,10 @@ inline std::vector<Error> resolve(
   // The US equity grid is for a us replay: a kr replay prices on KRX's table already.
   if (const auto* rule = get("replay.price_rule"); rule != nullptr && effective_market() != "us") {
     errors.push_back(
-      Error::at(rule->origin_, "`replay.price_rule` = \"us-equity\" is for replay.market = \"us\"; this replay is kr")
+      Error::at(
+        rule->origin_,
+        "`replay.price_rule` = \"us-equity\" is for replay.market = \"us\"; this replay is " + effective_market()
+      )
     );
   }
   // A session program's edges come from the market's session window. Only US intraday bars are refused: daylight

@@ -10,7 +10,7 @@ cmdatl auth status # the stored logins, masked
 cmdatl auth logout --broker kis --env demo
 ```
 
-- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom and Alpaca, whose paper trading is its demo; Toss is real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key).
+- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom and Alpaca, whose paper trading is its demo; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key and secret key).
 - KIS's HTS ID is read without echo, and Enter leaves it out: only a run with the [order stream](runs.md#the-order-stream) uses it, and on demo it is the demo login's.
   `auth status` shows it masked under `hts_id` (`null` without one).
   Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
@@ -46,6 +46,7 @@ It is off by default, and the Homebrew build never has it.
 | Kiwoom | `KIWOOM_APP_KEY`, `KIWOOM_SECRET_KEY` |
 | Toss | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` |
 | Alpaca | `ALPACA_KEY`, `ALPACA_SECRET` |
+| Upbit | `UPBIT_ACCESS_KEY`, `UPBIT_SECRET_KEY` |
 
 - The variables are the fields `auth login` asks for; an empty one counts as unset.
 - They hold keys only: demo or real is the operator file's `env`, as for a keychain login, and no `*_DEMO` variable is read.

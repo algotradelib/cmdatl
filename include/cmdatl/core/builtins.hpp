@@ -91,14 +91,15 @@ struct Market {
   std::string_view day_;
 };
 
-/** @brief The markets: KRX shares in won, US shares in dollars. */
-inline constexpr std::array<Market, 2> MARKETS{{
+/** @brief The markets: KRX shares in won, US shares in dollars, crypto in won (traded day and night). */
+inline constexpr std::array<Market, 3> MARKETS{{
   {"kr", "KRX shares in won", "KRW", "KST date"},
   {"us", "US shares in dollars", "USD", "US trading day, counted from 00:00 at UTC-5"},
+  {"crypto", "crypto in won", "KRW", "UTC date, from 09:00 KST"},
 }};
 
 /** @brief The built-ins cmdatl offers, in the order `auth login` lists them; each names a client of the library's list. */
-inline constexpr std::array<Facts, 4> FACTS{{
+inline constexpr std::array<Facts, 5> FACTS{{
   {"kis", "kis", "Korea Investment & Securities (KIS)", "KIS", "algotradelib::kis::KisBlockingClient", true, true, true,
     "EGW00133",
     {{{"app_key", "App key: ", false, "", "", false}, {"app_secret", "App secret: ", true, "", "", false},
@@ -126,6 +127,9 @@ inline constexpr std::array<Facts, 4> FACTS{{
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, false, "",
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
     {{"ALPACA_KEY", "ALPACA_SECRET"}}, 2, "alpaca-iex", "", "us", "IEX", true, "", "", false, 0, false, 0},
+  {"upbit", "upbit", "Upbit", "Upbit", "algotradelib::upbit::UpbitBlockingClient", true, false, false, "",
+    {{{"access_key", "Access key: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
+    {{"UPBIT_ACCESS_KEY", "UPBIT_SECRET_KEY"}}, 2, "upbit", "", "crypto", "", false, "", "", false, 0, false, 0},
 }};
 
 /**
@@ -212,7 +216,7 @@ static_assert(rows_name_markets(), "a row of builtin::FACTS names a market_ that
  * @brief The market of an account by its broker's word: the row's for a built-in, `kr` for the mock, a broker folder
  *   or an unknown word.
  * @param word `[account] broker`.
- * @return `kr` or `us`.
+ * @return `kr`, `us` or `crypto`.
  */
 constexpr std::string_view account_market_word(std::string_view word) {
   const auto* facts = from_word(word);
@@ -221,7 +225,7 @@ constexpr std::string_view account_market_word(std::string_view word) {
 
 /**
  * @brief A market's row, for a message.
- * @param word `kr` or `us`.
+ * @param word `kr`, `us` or `crypto`.
  * @return Its row; `kr`'s for an unknown word.
  */
 constexpr const Market& market_row(std::string_view word) {

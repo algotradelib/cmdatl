@@ -107,7 +107,7 @@ inline double final_level(const algotradelib::backtest::MeasureInput& in) {
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `bars.source` | `"wide"`, `"csv"`, `"store"`, `"stdin"`, a built-in broker (`"kis"`, `"kiwoom"`, `"toss"`, `"alpaca"`) or a broker folder's name | `"store"` when `bars.store` is set, else `"wide"` | where the bars come from |
+| `bars.source` | `"wide"`, `"csv"`, `"store"`, `"stdin"`, a built-in broker (`"kis"`, `"kiwoom"`, `"toss"`, `"alpaca"`, `"upbit"`) or a broker folder's name | `"store"` when `bars.store` is set, else `"wide"` | where the bars come from |
 
 `source = "wide"`: tables of one field each, a header and then rows of a yyyymmdd date and one cell per symbol (an empty cell, `NaN` or `nan` is missing), as Chan's book publishes them.
 
@@ -131,7 +131,7 @@ A row is a bar with open, high and low equal to its close, unless `bars.open_poi
 | `bars.time_format` | `"unix"`, `"unix_ms"`, `"yyyymmdd"` or `"iso"` | `"unix"` | seconds or milliseconds since 1970, a yyyymmdd date, or `YYYY-MM-DD` with an optional `HH:MM[:SS]` after `T` or a space and an optional `Z` or `+HH:MM`; a date that does not exist, a field out of range or anything after the time is refused |
 | `bars.timezone` | `"UTC"`, `"Z"` or `"+HH:MM"` | `"UTC"` | the fixed offset of `yyyymmdd` times and of `iso` times that name none (a time's own `Z` or `+HH:MM` wins); a named zone (`Asia/Seoul`) is not read |
 | `bars.stamp` | string | the `stamp` column if there is one, else `"close"` | `"open"` or `"close"` (bars stamped at their start or end), or a column holding one of them per row; a symbol's rows must share one stamp |
-| `bars.interval` | `"1m"`, `"5m"`, `"15m"`, `"30m"`, `"1h"`, `"1d"`, `"1w"` or `"1mo"` | `"1d"` | the bars' interval |
+| `bars.interval` | `"1m"`, `"3m"`, `"5m"`, `"10m"`, `"15m"`, `"30m"`, `"1h"`, `"4h"`, `"1d"`, `"1w"` or `"1mo"` | `"1d"` | the bars' interval |
 | `bars.columns.open`, `bars.columns.high`, `bars.columns.low`, `bars.columns.close`, `bars.columns.volume` | string | `"open"`, `"high"`, `"low"`, `"close"`, `"volume"` | the long layout's columns |
 
 A long file names its symbols one way: `bars.symbol` with `bars.file`, `bars.symbols` with `bars.files` (one per file), or `bars.symbol_column`.
@@ -180,23 +180,23 @@ A stamp is `open` or `close`, and a series' bars share one stamp.
   A source that dates a week or a month by its last day loses a finished one for up to a period, which is safe.
 - The reply's `fetched` gives `fetched_at` (to the microsecond) and, per symbol, the bars fetched, those new to the store and the first and last date.
   `bars.source = "store"` with `bars.as_of = fetched_at` reads the store as it stood after the fetch: every bar's latest version up to that instant, which can include bars this fetch did not return (an older history, or bars an earlier fetch had and this one did not); it is the same history only when the store held nothing else for those series.
-- Prices are raw (not adjusted), each within `DECIMAL(18,4)`, and the history is the vendor's as of the fetch, revisions included: it is not what was known on each day.
+- Prices are raw (not adjusted), each within `DECIMAL(22,8)` (volumes `DECIMAL(28,8)`; a file written by an earlier cmdatl with 4 decimals reads the same, and takes 8 when a fetch adds a version), and the history is the vendor's as of the fetch, revisions included: it is not what was known on each day.
   An adapter's option cannot change that: an answer marked adjusted is refused.
   So a split is a false one-day move in the bars, a fall for a split and a rise for a reverse split, which the replay books as a loss or a gain on the shares held and a signal may act on: a backtest across a split needs adjusted bars, from a CSV or a store that holds adjusted ones.
 - An option the folder does not declare, of another type, outside its choices, or a required one missing, is refused before anything is built (`spec.invalid`); the adapter receives the options as a JSON object's text.
 - An adapter's error is reported by its category, HTTP status and code (`fetch.failed`), never by its text, which could carry a credential.
 - A login bound to another folder, or to none, is refused before anything is built (`auth.adapter_mismatch`).
 
-`source = "kis"`, `"kiwoom"`, `"toss"` or `"alpaca"`, a built-in broker: the same fetch through the library's client, with the broker's real login (`cmdatl auth login --broker kis --env real`; `toss` has no demo, so `--broker toss`), or for `alpaca` its paper login (`cmdatl auth login --broker alpaca --env demo`), and no folder or options.
+`source = "kis"`, `"kiwoom"`, `"toss"`, `"alpaca"` or `"upbit"`, a built-in broker: the same fetch through the library's client, with the broker's real login (`cmdatl auth login --broker kis --env real`; `toss` and `upbit` have no demo, so `--broker toss`), or for `alpaca` its paper login (`cmdatl auth login --broker alpaca --env demo`), and no folder or options.
 It writes the store, so it needs DuckDB as a broker folder's fetch does (`build.duckdb` or `DUCKDB_ROOT`, `[build]` below).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `bars.count` | whole number, 1 to 100000 | required | the last bars of each symbol fetched |
-| `bars.interval` | one the broker serves by count: `kis` `1d`, `1w`, `1mo`; `kiwoom` `1m`, `1d`, `1w`, `1mo`; `toss` `1m`, `1d`; `alpaca` `1m`, `5m`, `15m`, `30m`, `1h`, `1d` | `"1d"` | the bars' interval; another is refused at the key, before any login is read |
+| `bars.interval` | one the broker serves by count: `kis` `1d`, `1w`, `1mo`; `kiwoom` `1m`, `1d`, `1w`, `1mo`; `toss` `1m`, `1d`; `alpaca` `1m`, `5m`, `15m`, `30m`, `1h`, `1d`; `upbit` `1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h`, `1d` | `"1d"` | the bars' interval; another is refused at the key, before any login is read |
 | `bars.store_root` | path | required | the store the bars are written into |
 
-- `bars.adapter` and `bars.options.*` are refused; `replay.market` is the broker's market when not given (`"us"` for `alpaca`, else `"kr"`), and another value is refused.
+- `bars.adapter` and `bars.options.*` are refused; `replay.market` is the broker's market when not given (`"us"` for `alpaca`, `"crypto"` for `upbit`, else `"kr"`), and another value is refused.
 - A run on a broker's account (`cmdatl run` with an `[account]`) is not a fetch: of `[bars]` it takes `interval` alone, and its intervals differ (KIS's `1m` is one; no `1w` or `1mo`); see [Runs on a KIS account](runs.md#runs-on-a-kis-account).
 - `alpaca` reads US symbols (`SPY`) from IEX, a small part of the consolidated volume, into `source=alpaca-iex`; its minute and hour bars include pre- and post-market trades, and `bars.count` above 9,999 fails the fetch (one page).
 - For `kis`, `kiwoom` and `toss` the symbols are KRX short codes from `[instruments]` (`005930`), with no `A` prefix or tape suffix; a code the broker cannot address fails the fetch before its request (`fetch.failed`, `reached_broker: false`).
@@ -257,9 +257,9 @@ timezone = "UTC"
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `replay.from`, `replay.to` | date: `"YYYY-MM-DD"`, or yyyymmdd as a number or string, from 1970 | the first and last bar | the dates replayed, inclusive, in UTC |
-| `replay.market` | `"us"` or `"kr"` | `"kr"` when the first store coordinate's source starts with `kis`, `kiwoom` or `toss` or contains `krx`, else `"us"` (so `alpaca-iex` is `"us"`) | `us`: USD, any price (`replay.price_rule` puts it on the US equity grid); `kr`: KRW, prices on the KRX equity tick table, also for ETFs and ETNs, whose live ladder is finer (1 KRW below 2,000 KRW, 5 KRW from 2,000 KRW), so a replay's limits and `slippage_ticks` are coarser for them and can fill differently from a live run |
+| `replay.market` | `"us"`, `"kr"` or `"crypto"` | `"crypto"` when the first store coordinate's source starts with `upbit`, `"kr"` when it starts with `kis`, `kiwoom` or `toss` or contains `krx`, else `"us"` (so `alpaca-iex` is `"us"`) | `us`: USD, any price (`replay.price_rule` puts it on the US equity grid); `kr`: KRW, prices on the KRX equity tick table, also for ETFs and ETNs, whose live ladder is finer (1 KRW below 2,000 KRW, 5 KRW from 2,000 KRW), so a replay's limits and `slippage_ticks` are coarser for them and can fill differently from a live run; `crypto`: KRW, any price, a session of the whole UTC day: on intraday bars `on_open` and `on_close` meet its edges at 00:00 UTC; on daily bars with `bars.open_point` a day's bar and the next day's open fall on one instant, and the replay fails (`replay.failed`) |
 | `replay.price_rule` | `"us-equity"` | none: the market's own grid | the US equity grid the installed algotradelib uses for Alpaca's limits ($0.0001 below $1, $0.01 from $1), on a `us` replay: limits round onto it (a buy down, a sell up), `slippage_ticks` steps on it, and bootstrap paths are rebuilt on it; refused on `kr` and in a run, whose grid is its market's |
-| `replay.cash` | number above 0 | 100000 (`us`), 100000000 (`kr`) | the opening cash |
+| `replay.cash` | number above 0 | 100000 (`us`), 100000000 (`kr`, `crypto`) | the opening cash |
 | `replay.commission` | number, 0 or more | 0 | the commission, a rate of each fill's value |
 | `replay.min_commission` | number, 0 or more | 0 | the least commission of a fill |
 | `replay.sell_tax` | number, 0 or more | 0 | the tax, a rate of each sell's value |

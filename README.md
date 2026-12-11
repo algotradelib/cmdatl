@@ -42,6 +42,7 @@ Placing a plan and following it to its fill are in [Orders](docs/orders.md) and 
   On such an account `status`, `account`, `quote` and `order list` read the account, and the order commands work, of which only `order place` and `order cancel` send (real orders on `env = "real"`); `clock` answers `unsupported.broker`.
 - On an Alpaca account (paper trading unless `env = "real"`) the same commands work.
   Alpaca states no buying power, so without `limits.budget` it takes sells only and `cmdatl run` is refused; with it, runs start and buys go ahead within the run's cash (see [A run budget](docs/runs.md#a-run-budget)).
+- On an Upbit account (KRW markets, real money only: `env = "real"`) the same commands and runs work, in whole units (see [An Upbit account](docs/runs.md#an-upbit-account)).
 - Nothing is placed until the operator creates the armed file.
 - Broker logins are kept in the macOS keychain, so a run on a broker's account, a command on a built-in broker's account, or a backtest that fetches its bars through a broker or a broker folder, needs macOS.
   A cmdatl built with `CMDATL_AUTH_ENV` reads them from environment variables instead, on macOS and on Linux, where it is untested with a broker; not on Windows ([Broker logins](docs/logins.md#logins-from-environment-variables)).

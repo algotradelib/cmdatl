@@ -342,19 +342,20 @@ inline int parse_date(const std::string& text) {
 /**
  * @brief An instrument of a market preset.
  * @param symbol The symbol.
- * @param market `us` (USD, no tick rule) or `kr` (KRW, KRX ticks).
- * @return The instrument: KRX and NXT combined in `kr`; no venue in `us`, where the broker routes (as an account's
- *   instruments, and as Alpaca's bar requests require).
+ * @param market `us` (USD, no tick rule), `kr` (KRW, KRX ticks) or `crypto` (KRW, no tick rule).
+ * @return The instrument: KRX and NXT combined in `kr`; no venue in `us` and `crypto`, where the broker routes (as an
+ *   account's instruments, and as Alpaca's and Upbit's bar requests require).
  */
 inline atl::Instrument instrument_of(const std::string& symbol, const std::string& market) {
   atl::Instrument instrument;
   const bool kr = market == "kr";
+  const bool won = kr || market == "crypto";
   instrument.id_ = atl::InstrumentId{
-    kr ? atl::Country::KR : atl::Country::US, kr ? atl::Venue::COMBINED : atl::Venue::UNSPECIFIED, symbol
+    won ? atl::Country::KR : atl::Country::US, kr ? atl::Venue::COMBINED : atl::Venue::UNSPECIFIED, symbol
   };
   instrument.name_ = symbol;
-  instrument.type_ = atl::SecurityType::STOCK;
-  instrument.currency_ = atl::Currency{kr ? "KRW" : "USD"};
+  instrument.type_ = market == "crypto" ? atl::SecurityType::CRYPTO : atl::SecurityType::STOCK;
+  instrument.currency_ = atl::Currency{won ? "KRW" : "USD"};
   instrument.lot_size_ = atl::Decimal64::parse("1");
 #if __has_include(<algotradelib/krx>)
   const auto krx = atl::krx::equity_price_rule();
@@ -366,22 +367,32 @@ inline atl::Instrument instrument_of(const std::string& symbol, const std::strin
 }
 
 /**
- * @brief The market: `replay.market`, or by default `kr` for a store coordinate whose source starts with `kis`,
- *   `kiwoom` or `toss` or contains `krx`, and `us` otherwise.
+ * @brief The market a store coordinate's source names: `crypto` for a source starting with `upbit`, `kr` for one
+ *   starting with `kis`, `kiwoom` or `toss` or containing `krx`, and `us` otherwise.
+ * @param coordinate The coordinate, `source/interval/symbol` or its source alone.
+ * @return The market.
+ */
+inline std::string store_market(const std::string& coordinate) {
+  const auto source = coordinate.substr(0, coordinate.find('/'));
+  if (source.rfind("upbit", 0) == 0) {
+    return "crypto";
+  }
+  const bool korean = source.rfind("kis", 0) == 0 || source.rfind("kiwoom", 0) == 0 || source.rfind("toss", 0) == 0 ||
+    source.find("krx") != std::string::npos;
+  return korean ? "kr" : "us";
+}
+
+/**
+ * @brief The market: `replay.market`, or by default the store coordinate's (`store_market`), and `us` otherwise.
  * @param s The settings.
- * @return `us` or `kr`.
+ * @return `us`, `kr` or `crypto`.
  */
 inline std::string market_of(const Settings& s) {
   if (const auto m = s.get("replay.market")) {
     return *m;
   }
   if (const auto store = s.get("bars.store")) {
-    const auto& c = *store;
-    const bool korean = c.rfind("kis", 0) == 0 || c.rfind("kiwoom", 0) == 0 || c.rfind("toss", 0) == 0 ||
-      c.substr(0, c.find('/')).find("krx") != std::string::npos;
-    if (korean) {
-      return "kr";
-    }
+    return store_market(*store);
   }
   return "us";
 }
@@ -485,16 +496,19 @@ inline std::vector<std::string> split_line(const std::string& line) {
 
 /**
  * @brief A bar interval by its name.
- * @param text 1m, 5m, 15m, 30m, 1h, 1d, 1w or 1mo.
+ * @param text 1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w or 1mo.
  * @return The interval.
  */
 inline atl::BarInterval interval_of(const std::string& text) {
   const std::pair<const char*, atl::BarInterval> known[] = {
     {"1m", atl::BarInterval::ONE_MINUTE},
+    {"3m", atl::BarInterval::THREE_MINUTES},
     {"5m", atl::BarInterval::FIVE_MINUTES},
+    {"10m", atl::BarInterval::TEN_MINUTES},
     {"15m", atl::BarInterval::FIFTEEN_MINUTES},
     {"30m", atl::BarInterval::THIRTY_MINUTES},
     {"1h", atl::BarInterval::ONE_HOUR},
+    {"4h", atl::BarInterval::FOUR_HOURS},
     {"1d", atl::BarInterval::ONE_DAY},
     {"1w", atl::BarInterval::ONE_WEEK},
     {"1mo", atl::BarInterval::ONE_MONTH},
@@ -504,7 +518,7 @@ inline atl::BarInterval interval_of(const std::string& text) {
       return k.second;
     }
   }
-  throw std::invalid_argument("unknown interval '" + text + "' (1m, 5m, 15m, 30m, 1h, 1d, 1w, 1mo)");
+  throw std::invalid_argument("unknown interval '" + text + "' (1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo)");
 }
 
 /**
@@ -1069,11 +1083,34 @@ inline std::vector<BarSeries> load_store_source(const Settings& s) {
         continue;
       }
       set_stamp(series, stamp_of(cells[1], where), where);
-      bar.open_ = price_of(cells[2], where);
-      bar.high_ = price_of(cells[3], where);
-      bar.low_ = price_of(cells[4], where);
-      bar.close_ = price_of(cells[5], where);
-      bar.volume_ = decimal_of(cells[6].empty() ? "0" : cells[6], where);
+      // A column's scale pads each value with zeros, which could outgrow a decimal's digits: a plain decimal
+      // (-?[0-9]+\.[0-9]+) loses its fraction's trailing zeros; any other cell reaches the parser as it is.
+      const auto trimmed = [](std::string cell) {
+        const std::size_t sign = !cell.empty() && cell[0] == '-' ? 1 : 0;
+        const auto point = cell.find('.');
+        const auto digits = [&cell](std::size_t from, std::size_t to) {
+          return from < to &&
+            std::all_of(
+              cell.begin() + static_cast<std::ptrdiff_t>(from), cell.begin() + static_cast<std::ptrdiff_t>(to),
+              [](char c) {
+                return c >= '0' && c <= '9';
+              }
+            );
+        };
+        if (point == std::string::npos || !digits(sign, point) || !digits(point + 1, cell.size())) {
+          return cell;
+        }
+        cell.erase(cell.find_last_not_of('0') + 1);
+        if (cell.back() == '.') {
+          cell.pop_back();
+        }
+        return cell;
+      };
+      bar.open_ = price_of(trimmed(cells[2]), where);
+      bar.high_ = price_of(trimmed(cells[3]), where);
+      bar.low_ = price_of(trimmed(cells[4]), where);
+      bar.close_ = price_of(trimmed(cells[5]), where);
+      bar.volume_ = decimal_of(cells[6].empty() ? "0" : trimmed(cells[6]), where);
       series.bars_.push_back(bar);
     }
     out.push_back(std::move(series));
@@ -1087,12 +1124,21 @@ inline std::vector<BarSeries> load_store_source(const Settings& s) {
 
 /**
  * @brief The session window of a market preset: phases, `DAY` orders and a program's `on_open`/`on_close` follow it.
- * @param market `kr` or `us`.
- * @return KRX's regular session, or the US regular session at a fixed UTC-5 (daylight saving is not modelled).
+ * @param market `kr`, `us` or `crypto`.
+ * @return KRX's regular session, the US regular session at a fixed UTC-5 (daylight saving is not modelled), or the
+ *   whole UTC day.
  */
 inline atl::strategy::SessionWindow session_of(const std::string& market) {
   if (market == "kr") {
     return atl::strategy::SessionWindow::krx();
+  }
+  if (market == "crypto") {
+    atl::strategy::SessionWindow day;
+    day.open_ = std::chrono::minutes(0);
+    day.close_ = std::chrono::hours(24);
+    day.utc_offset_ = std::chrono::minutes(0);
+    day.source_ = "continuous trading, days counted in UTC (cmdatl's crypto preset)";
+    return day;
   }
   atl::strategy::SessionWindow us;
   us.open_ = std::chrono::hours(9) + std::chrono::minutes(30);
@@ -1566,8 +1612,9 @@ inline std::vector<DataRow> load_data(
 inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& data) {
   const auto market = market_of(s);
   atl::backtest::ReplayConfig replay;
-  replay.cash_ = decimal_of(s.get_or("replay.cash", market == "kr" ? "100000000" : "100000"), "replay.cash");
-  replay.currency_ = atl::Currency{market == "kr" ? "KRW" : "USD"};
+  const bool won = market == "kr" || market == "crypto";
+  replay.cash_ = decimal_of(s.get_or("replay.cash", won ? "100000000" : "100000"), "replay.cash");
+  replay.currency_ = atl::Currency{won ? "KRW" : "USD"};
   const auto rule = price_rule_of(s, market);
   for (const auto& symbol : data.symbols_) {
     replay.instruments_.push_back(instrument_of(symbol, market));
@@ -1608,7 +1655,7 @@ inline atl::backtest::NextBarFillModel fill_model(const Settings& s) {
   const auto tax = decimal_of(s.get_or("replay.sell_tax", "0"), "replay.sell_tax");
   if (!(tax == zero)) {
     model =
-      model.with_sell_tax(atl::backtest::SellTax{tax, market_of(s) == "kr" ? atl::Country::KR : atl::Country::US});
+      model.with_sell_tax(atl::backtest::SellTax{tax, market_of(s) == "us" ? atl::Country::US : atl::Country::KR});
   }
   const auto fill = s.get_or("replay.fill", "next-open");
   if (fill == "decision-close") {

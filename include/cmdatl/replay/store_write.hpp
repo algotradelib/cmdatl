@@ -2,10 +2,12 @@
 
 // Writing fetched bars into the Parquet store `bars.source = "store"` reads, in its layout and by its rule:
 // `<root>/bars/source=S/interval=I/symbol=SYM/bars.parquet`, the columns `source, interval, symbol, ts, stamp, open,
-// high, low, close, volume, adj_close, currency, basis, fetched_at`, prices DECIMAL(18,4) and volume DECIMAL(24,4),
+// high, low, close, volume, adj_close, currency, basis, fetched_at`, prices DECIMAL(22,8) and volume DECIMAL(28,8),
 // every version kept. A bar is appended when its `ts` is new or any value differs from the latest stored version (null
 // equal to null); the file is rewritten whole under the symbol directory's `.lock`, held across the read, the
-// comparison and the rename, so two writers never lose each other's versions.
+// comparison and the rename, so two writers never lose each other's versions. Eight decimals hold a coin's units and a
+// price below one won; a file written with four (DECIMAL(18,4) and DECIMAL(24,4)) reads the same values, and takes
+// eight when a rewrite adds a version.
 
 #include "./replay.hpp"
 
@@ -124,7 +126,7 @@ private:
  * @param root The store's root.
  * @param source The source (the broker folder's name).
  * @param interval The interval's name (`1d`).
- * @param series The bars, ascending, each price within DECIMAL(18,4).
+ * @param series The bars, ascending, each price within DECIMAL(22,8).
  * @param fetched_at_us When they were fetched, Unix microseconds.
  * @return What was written.
  * @throws std::invalid_argument When a symbol, a path or a value cannot be stored, or the store holds a version at or
@@ -178,8 +180,8 @@ inline StoredSeries store_series(
   con.exec("SET autoload_known_extensions = false");
   con.exec(
     "CREATE TEMP TABLE incoming (source VARCHAR, interval VARCHAR, symbol VARCHAR, ts TIMESTAMPTZ, stamp VARCHAR, "
-    "open DECIMAL(18,4), high DECIMAL(18,4), low DECIMAL(18,4), close DECIMAL(18,4), volume DECIMAL(24,4), "
-    "adj_close DECIMAL(18,4), currency VARCHAR, basis VARCHAR, fetched_at TIMESTAMPTZ)"
+    "open DECIMAL(22,8), high DECIMAL(22,8), low DECIMAL(22,8), close DECIMAL(22,8), volume DECIMAL(28,8), "
+    "adj_close DECIMAL(22,8), currency VARCHAR, basis VARCHAR, fetched_at TIMESTAMPTZ)"
   );
   const auto fetched = "make_timestamp(" + std::to_string(fetched_at_us) + ")::TIMESTAMPTZ";
   std::string values;
@@ -199,12 +201,12 @@ inline StoredSeries store_series(
       );
     }
     for (const auto* price : {&*bar.open_, &bar.high_, &bar.low_, &bar.close_}) {
-      if (!fits_decimal(price->str(), 14, 4)) {
-        throw std::invalid_argument(symbol + ": the price " + price->str() + " does not fit the store's DECIMAL(18,4)");
+      if (!fits_decimal(price->str(), 14, 8)) {
+        throw std::invalid_argument(symbol + ": the price " + price->str() + " does not fit the store's DECIMAL(22,8)");
       }
     }
-    if (!fits_decimal(bar.volume_.str(), 20, 4)) {
-      throw std::invalid_argument(symbol + ": the volume " + bar.volume_.str() + " does not fit DECIMAL(24,4)");
+    if (!fits_decimal(bar.volume_.str(), 20, 8)) {
+      throw std::invalid_argument(symbol + ": the volume " + bar.volume_.str() + " does not fit DECIMAL(28,8)");
     }
     if (out.first_ == 0) {
       out.first_ = ts;

@@ -683,6 +683,8 @@ TEST_CASE("a built-in broker's history takes its word and an interval it serves 
     {built_in("kis", "[replay]\nmarket = \"us\"\n"), &p, "quotes KRX shares in won"},
     {built_in("alpaca", "[replay]\nmarket = \"kr\"\n"), &p, "alpaca quotes US shares in dollars: \"us\""},
     {built_in("alpaca", "interval = \"1w\"\n"), &p, "alpaca serves 1m, 5m, 15m, 30m, 1h, 1d"},
+    {built_in("upbit", "[replay]\nmarket = \"kr\"\n"), &p, "upbit quotes crypto in won: \"crypto\""},
+    {built_in("upbit", "interval = \"1w\"\n"), &p, "upbit serves 1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d"},
     {built_in("toss", "interval = \"1m\"\nopen_point = true\n"), &session, "intraday bars are replayed as they are"},
   };
   for (const auto& [src, program, says] : cases) {
@@ -696,6 +698,10 @@ TEST_CASE("a built-in broker's history takes its word and an interval it serves 
   REQUIRE(minutes.errors_.empty());
   CHECK(minutes.resolved_.fetch_builtin_ == cmdatl::builtin::from_word("toss"));
   CHECK(minutes.arg("replay.market") == std::optional<std::string>("kr"));
+  // Upbit's history is crypto's, in four-hour bars too.
+  const auto crypto = run(built_in("upbit", "interval = \"4h\"\n"), p);
+  REQUIRE(crypto.errors_.empty());
+  CHECK(crypto.arg("replay.market") == std::optional<std::string>("crypto"));
   // An evaluation fetches as a backtest does.
   sp::Resolved evaluated;
   CHECK(sp::resolve({spec(built_in("kiwoom")).entries_}, p, evaluated, false, sp::Purpose::EVALUATE).empty());

@@ -152,7 +152,7 @@ TEST_CASE(
   CHECK(replay::store_symbol("005930.KO"));
   CHECK(replay::store_symbol("^GSPC"));
   CHECK_THROWS_AS(
-    replay::store_series(root.str(), "vendor", "1d", series_of(0, {"100.12345"}), T0 + 10), std::invalid_argument
+    replay::store_series(root.str(), "vendor", "1d", series_of(0, {"100.123456789"}), T0 + 10), std::invalid_argument
   );
 
   // A series directory that is a link would write outside the store.
@@ -165,6 +165,70 @@ TEST_CASE(
   other.instrument_.symbol_ = "000660";
   CHECK_THROWS_AS(replay::store_series(root.str(), "vendor", "1d", other, T0 + 10), std::invalid_argument);
   CHECK(std::filesystem::is_empty(root.path() / "elsewhere"));
+}
+
+TEST_CASE("the store keeps 8 decimals of prices and units, and reads a 4-decimal file as it was written") {
+  const Root root;
+  // A file as an earlier writer left it (4 decimals), or with text columns: its close and volume as written.
+  const auto write_file =
+    [&root](const std::string& symbol, const std::string& close, const std::string& volume, bool text) {
+      const auto price = [text](const std::string& value) {
+        return text ? "'" + value + "'" : value + "::DECIMAL(18,4)";
+      };
+      const auto dir = root.path() / ("bars/source=vendor/interval=1d/symbol=" + symbol);
+      std::filesystem::create_directories(dir);
+      replay::duck::Connection con;
+      con.exec(
+        "COPY (SELECT 'vendor' AS source, '1d' AS interval, '" + symbol +
+        "' AS symbol, to_timestamp(1704067200) AS ts, 'open' AS stamp, " + price("100") + " AS open, " + price("120") +
+        " AS high, " + price("90") + " AS low, " + price(close) + " AS close, " +
+        (text ? "'" + volume + "'" : volume + "::DECIMAL(24,4)") + " AS volume, " +
+        (text ? "NULL" : "NULL::DECIMAL(18,4)") +
+        " AS adj_close, 'KRW' AS currency, 'raw' AS basis, to_timestamp(1767225600) AS fetched_at) TO " +
+        replay::duck::literal((dir / "bars.parquet").string()) + " (FORMAT parquet)"
+      );
+    };
+  const auto load = [&root](const std::string& symbol) {
+    std::vector<std::string> args{"bars.store=vendor/1d/" + symbol, "bars.store_root=" + root.str()};
+    std::vector<char*> argv{const_cast<char*>("run")};
+    for (auto& arg : args) {
+      argv.push_back(arg.data());
+    }
+    return replay::load_store_source(replay::Settings::from_args(static_cast<int>(argv.size()), argv.data()));
+  };
+  auto coin = series_of(0, {"0.00012345"});
+  coin.instrument_.symbol_ = "KRW-XYZ";
+  coin.bars_[0].open_ = atl::Decimal64::parse("0.0001");
+  coin.bars_[0].high_ = atl::Decimal64::parse("0.0002");
+  coin.bars_[0].low_ = atl::Decimal64::parse("0.0001");
+  coin.bars_[0].volume_ = atl::Decimal64::parse("938.04526102");
+  CHECK(replay::store_series(root.str(), "vendor", "1d", coin, T0).new_rows_ == 1);
+  const auto stored = load("KRW-XYZ");
+  REQUIRE(stored.at(0).bars_.size() == 1);
+  CHECK(stored.at(0).bars_[0].close_.str() == "0.00012345");
+  CHECK(stored.at(0).bars_[0].volume_.str() == "938.04526102");
+  // A 4-decimal file reads as it was, and a new version widens it to 8 decimals.
+  write_file("OLD", "99.1234", "123456789012345.5", false);
+  auto next = series_of(1, {"99.12345678"});
+  next.instrument_.symbol_ = "OLD";
+  next.bars_[0].volume_ = atl::Decimal64::parse("938.04526102");
+  CHECK(replay::store_series(root.str(), "vendor", "1d", next, T0 + 1).new_rows_ == 1);
+  const auto widened = load("OLD");
+  REQUIRE(widened.at(0).bars_.size() == 2);
+  CHECK(widened.at(0).bars_[0].close_.str() == "99.1234");
+  CHECK(widened.at(0).bars_[0].volume_.str() == "123456789012345.5");
+  CHECK(widened.at(0).bars_[1].close_.str() == "99.12345678");
+  replay::duck::Connection con;
+  const auto types = con.rows(
+    "SELECT DISTINCT typeof(close) || ' ' || typeof(volume) FROM read_parquet(" +
+    replay::duck::literal((root.path() / "bars/source=vendor/interval=1d/symbol=OLD/bars.parquet").string()) + ")"
+  );
+  CHECK(types == std::vector<std::vector<std::string>>{{"DECIMAL(22,8) DECIMAL(28,8)"}});
+  // Only a plain decimal is trimmed: a file whose columns are text reads ".0" as zero and still refuses "400.12.0".
+  write_file("ZERO", "101", ".0", true);
+  CHECK(load("ZERO").at(0).bars_.at(0).volume_.str() == "0");
+  write_file("TWO", "400.12.0", "1", true);
+  CHECK_THROWS_AS(load("TWO"), std::invalid_argument);
 }
 
 TEST_CASE("an adapter's error is shown by its category, status and code, never its text") {

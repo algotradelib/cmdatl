@@ -22,7 +22,9 @@ namespace cmdatl {
 namespace brokers {
 
 /** @brief cmdatl's interval words (`spec::INTERVALS`), of which a built-in's served intervals are taken. */
-inline constexpr std::array<std::string_view, 8> INTERVAL_WORDS{"1m", "5m", "15m", "30m", "1h", "1d", "1w", "1mo"};
+inline constexpr std::array<std::string_view, 11> INTERVAL_WORDS{
+  "1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d", "1w", "1mo"
+};
 
 /**
  * @brief A venue by its name (`algotradelib::venue_name`).

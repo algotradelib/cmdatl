@@ -158,7 +158,8 @@ inline std::vector<Command> command_list() {
       "Asks on a terminal for what is not given: the broker, demo or real (for a broker with a demo), and the\n"
       "broker's fields (KIS: app key, app secret, account number, product code, and an HTS ID for the order\n"
       "stream, which Enter leaves out; Kiwoom: app key, secret key;\n"
-      "Toss: client id, client secret; Alpaca: API key ID, secret key), secrets without echo. --with-secret reads\n"
+      "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key), secrets\n"
+      "without echo. --with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
       "macOS keychain (no other store in this version), one login per broker and environment. Nothing is sent to\n"
@@ -171,7 +172,7 @@ inline std::vector<Command> command_list() {
       "by the folder's adapter at a run or a backtest that names the same folder."
     )
     .option(
-      "broker", "NAME", "kis, kiwoom, toss, alpaca or a broker folder's name; asked on a terminal when not given"
+      "broker", "NAME", "kis, kiwoom, toss, alpaca, upbit or a broker folder's name; asked on a terminal when not given"
     )
     .option("adapter", "PATH", "the broker folder of a broker that is not built in, against the working directory")
     .option("env", "ENV", "demo or real, for a broker with a demo; asked on a terminal when not given")

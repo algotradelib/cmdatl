@@ -1,6 +1,6 @@
 # Runs
 
-A run trades a strategy through algotradelib's live runner, the code that would trade a broker's account, on a mock market built from the run spec's data, or on a [KIS](#runs-on-a-kis-account) or [Kiwoom](#a-kiwoom-account) account the operator's file names.
+A run trades a strategy through algotradelib's live runner, the code that would trade a broker's account, on a mock market built from the run spec's data, or on a [KIS](#runs-on-a-kis-account), [Kiwoom](#a-kiwoom-account) or [Upbit](#an-upbit-account) account the operator's file names.
 The account and order commands also work on an [Alpaca account](#an-alpaca-account), where a run and a buy need a [run budget](#a-run-budget).
 
 ```sh
@@ -212,6 +212,42 @@ cmdatl auth login --broker alpaca --env demo # the paper keys: the API key ID an
   An order that reaches Alpaca after the regular close (16:00, earlier on an early close) is queued by Alpaca for the next trading day: the clock is read in those seconds before it, which bounds the window.
 - A run reads Alpaca's IEX bars (`1m` to `1h`, or `1d`), one request per symbol each read whatever the warm-up, up to 9,998 bars of warm-up (a read is at most 9,999 bars).
   Its intraday bars include pre- and post-market trades: under the default `limits.phases` only bars that began in the regular session send, so the 09:29 pre-market bar read at 09:30 does not.
+
+### An Upbit account
+
+`[account] broker = "upbit"` names an Upbit account, its KRW markets (`KRW-BTC`, `KRW-ETH`, ...).
+Upbit has no demo: `env = "real"` is required, and every order is real money.
+Runs and every account command but `clock` work as on a KIS account (see [Runs on a KIS account](#runs-on-a-kis-account) and [Commands on a KIS account](#commands-on-a-kis-account)), with these differences; a run's spec writes `replay.market = "crypto"`.
+
+```toml
+[account]
+broker = "upbit"
+env = "real"
+
+[limits]
+symbols = ["KRW-XRP"]
+position = { KRW-XRP = 10 }
+order_value = "50000" # in KRW
+daily_orders = 3 # per UTC date
+```
+
+```sh
+cmdatl auth login --broker upbit # the access key and the secret key
+```
+
+- The keys are the account: Upbit names no account number, so `number` is not written and replies show `upbit`.
+  One Upbit login per account folder: cmdatl cannot tell two Upbit accounts' state apart, so another account's keys need another folder.
+- The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
+  The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
+- Upbit has no day order: a limit rests until it fills or is cancelled.
+  So an order still resting at 00:00 UTC, a run's or one `order place` sent, keeps resting and can fill, and cmdatl no longer cancels it.
+  A run places nothing more on its symbol until it fills or is cancelled, as while any of its orders there is unaccounted for, and a cancel of it is refused before sending (counted by `not_owned` in the reply's `refused`).
+  A run then stopped ends exit 4 (`unknown.closing_incomplete`, the order in `owed_at_end`), a new run refuses to start beside it (`refused.orders_resting`), and `order cancel` refuses it (`refused.unjournaled_order`).
+  An order whose withdrawal failed keeps resting the same way: the operator cancels it in Upbit.
+- Targets are whole units, as on the other accounts; a symbol the account holds a fraction of (bought by hand, or the rest of a fee) is refused by the order commands (`refused.fractional_holding`, exit 3), and the operator settles it in the app.
+- Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
+  So a run's buys need `[orders] type = "limit"` in its spec.
+- A backtest on Upbit's candles (`1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h` or `1d`) replays them as `replay.market = "crypto"` ([Run settings](run-spec.md)).
 
 ### A Kiwoom account
 

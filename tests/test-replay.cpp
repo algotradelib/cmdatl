@@ -1422,6 +1422,12 @@ TEST_CASE("a daily bar's date is its midnight's or the market's date of a sessio
   CHECK(replay::market_noon(day - std::chrono::hours(9), krx) == krx_noon);
   CHECK(replay::market_noon(day, krx) == krx_noon);
   CHECK(replay::market_noon(day + std::chrono::hours(6) + std::chrono::minutes(30), krx) == krx_noon);
+  // Crypto: an Upbit daily candle opens at 00:00 UTC and dates that UTC day; its identity is KRW crypto, no venue.
+  CHECK(replay::market_noon(day, replay::session_of("crypto")) == day + std::chrono::hours(12));
+  const auto eth = replay::instrument_of("KRW-ETH", replay::store_market("upbit/1d/KRW-ETH"));
+  CHECK(eth.id_ == atl::InstrumentId{atl::Country::KR, atl::Venue::UNSPECIFIED, "KRW-ETH"});
+  CHECK(eth.type_ == atl::SecurityType::CRYPTO);
+  CHECK(eth.currency_ == atl::Currency::krw());
 }
 
 TEST_CASE("a fetch keeps only the bars finished when it began") {

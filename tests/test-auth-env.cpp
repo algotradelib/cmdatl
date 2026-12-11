@@ -85,6 +85,11 @@ TEST_CASE("logins from the environment take the environment the operator file na
   CHECK(alpaca.key() == key);
   CHECK(alpaca.is_demo_);
 
+  const auth::EnvLogins upbit_keys({{"UPBIT_ACCESS_KEY", key}, {"UPBIT_SECRET_KEY", secret}});
+  CHECK(auth::EnvStore(upbit_keys).list().names_ == std::vector<std::string>{"upbit/real"});
+  atl::upbit::UpbitConfig upbit;
+  CHECK_NOTHROW(upbit.from_json_text(document_of(upbit_keys, "upbit/real"), "test"));
+
   // auth status shows no character of a value.
   auth::EnvStore shown(values);
   const auto status = auth::status({}, &shown);

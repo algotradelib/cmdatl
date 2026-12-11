@@ -148,9 +148,16 @@ target_compile_definitions(driver-alpaca PRIVATE
   TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="alpaca" CMDATL_ORDER_STREAM=1
 )
 target_link_libraries(driver-alpaca PRIVATE cmdatl_core)
+# An Upbit account's driver, polling only: run by a test only up to a spec refusal, before the operator file is read.
+add_executable(driver-upbit ${PROJECT_SOURCE_DIR}/driver/main.cpp)
+target_include_directories(driver-upbit PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/upbit
+)
+target_compile_definitions(driver-upbit PRIVATE TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="upbit")
+target_link_libraries(driver-upbit PRIVATE cmdatl_core)
 # Each built-in broker's backtest driver, compiled as a backtest fetching its history compiles it (never run here: it
 # would call the broker), with the broker.hpp the build writes.
-foreach(broker IN ITEMS kis kiwoom tossinvest alpaca)
+foreach(broker IN ITEMS kis kiwoom tossinvest alpaca upbit)
   add_executable(backtest-builtin-${broker} ${PROJECT_SOURCE_DIR}/driver/backtest/main.cpp)
   target_include_directories(backtest-builtin-${broker} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
@@ -178,7 +185,7 @@ add_executable(test-runs test-runs.cpp test-account-run.cpp test-owed-recovery.c
 target_include_directories(test-runs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/mockbroker)
 target_link_libraries(test-runs PRIVATE cmdatl_builtins Catch2::Catch2WithMain)
 add_dependencies(
-  test-runs cmdatl fake-atlc hold-lock driver-adapter-limited driver-adapter-mockbroker driver-alpaca
+  test-runs cmdatl fake-atlc hold-lock driver-adapter-limited driver-adapter-mockbroker driver-alpaca driver-upbit
 )
 target_compile_definitions(test-runs PRIVATE
   CMDATL_RUN_TEST_HOOKS
@@ -187,6 +194,7 @@ target_compile_definitions(test-runs PRIVATE
   CMDATL_DRIVER_LIMITED="$<TARGET_FILE:driver-adapter-limited>"
   CMDATL_DRIVER_MOCKBROKER="$<TARGET_FILE:driver-adapter-mockbroker>"
   CMDATL_DRIVER_ALPACA="$<TARGET_FILE:driver-alpaca>"
+  CMDATL_DRIVER_UPBIT="$<TARGET_FILE:driver-upbit>"
   CMDATL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   CMDATL_BINARY="$<TARGET_FILE:cmdatl>"
   CMDATL_FAKE_ATLC="$<TARGET_FILE:fake-atlc>"
