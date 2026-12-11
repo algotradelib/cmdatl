@@ -342,20 +342,23 @@ inline int parse_date(const std::string& text) {
 /**
  * @brief An instrument of a market preset.
  * @param symbol The symbol.
- * @param market `us` (USD, no tick rule), `kr` (KRW, KRX ticks) or `crypto` (KRW, no tick rule).
- * @return The instrument: KRX and NXT combined in `kr`; no venue in `us` and `crypto`, where the broker routes (as an
- *   account's instruments, and as Alpaca's and Upbit's bar requests require).
+ * @param market `us` (USD, no tick rule), `kr` (KRW, KRX ticks), `crypto` (KRW, no tick rule) or `crypto-usdt` (USDT,
+ *   no tick rule).
+ * @return The instrument: KRX and NXT combined in `kr`; no venue in `us`, `crypto` and `crypto-usdt`, where the broker
+ *   routes (as an account's instruments, and as Alpaca's, Upbit's and Binance's bar requests require).
  */
 inline atl::Instrument instrument_of(const std::string& symbol, const std::string& market) {
   atl::Instrument instrument;
   const bool kr = market == "kr";
+  const bool usdt = market == "crypto-usdt";
+  const bool crypto = market == "crypto" || usdt;
   const bool won = kr || market == "crypto";
   instrument.id_ = atl::InstrumentId{
-    won ? atl::Country::KR : atl::Country::US, kr ? atl::Venue::COMBINED : atl::Venue::UNSPECIFIED, symbol
+    won || usdt ? atl::Country::KR : atl::Country::US, kr ? atl::Venue::COMBINED : atl::Venue::UNSPECIFIED, symbol
   };
   instrument.name_ = symbol;
-  instrument.type_ = market == "crypto" ? atl::SecurityType::CRYPTO : atl::SecurityType::STOCK;
-  instrument.currency_ = atl::Currency{won ? "KRW" : "USD"};
+  instrument.type_ = crypto ? atl::SecurityType::CRYPTO : atl::SecurityType::STOCK;
+  instrument.currency_ = atl::Currency{won ? "KRW" : usdt ? "USDT" : "USD"};
   instrument.lot_size_ = atl::Decimal64::parse("1");
 #if __has_include(<algotradelib/krx>)
   const auto krx = atl::krx::equity_price_rule();
@@ -367,13 +370,17 @@ inline atl::Instrument instrument_of(const std::string& symbol, const std::strin
 }
 
 /**
- * @brief The market a store coordinate's source names: `crypto` for a source starting with `upbit`, `kr` for one
- *   starting with `kis`, `kiwoom` or `toss` or containing `krx`, and `us` otherwise.
+ * @brief The market a store coordinate's source names: `crypto-usdt` for exactly `binance-testnet`, `crypto` for a
+ *   source starting with `upbit`, `kr` for one starting with `kis`, `kiwoom` or `toss` or containing `krx`, and `us`
+ *   otherwise.
  * @param coordinate The coordinate, `source/interval/symbol` or its source alone.
  * @return The market.
  */
 inline std::string store_market(const std::string& coordinate) {
   const auto source = coordinate.substr(0, coordinate.find('/'));
+  if (source == "binance-testnet") {
+    return "crypto-usdt";
+  }
   if (source.rfind("upbit", 0) == 0) {
     return "crypto";
   }
@@ -385,7 +392,7 @@ inline std::string store_market(const std::string& coordinate) {
 /**
  * @brief The market: `replay.market`, or by default the store coordinate's (`store_market`), and `us` otherwise.
  * @param s The settings.
- * @return `us`, `kr` or `crypto`.
+ * @return `us`, `kr`, `crypto` or `crypto-usdt`.
  */
 inline std::string market_of(const Settings& s) {
   if (const auto m = s.get("replay.market")) {
@@ -1124,7 +1131,7 @@ inline std::vector<BarSeries> load_store_source(const Settings& s) {
 
 /**
  * @brief The session window of a market preset: phases, `DAY` orders and a program's `on_open`/`on_close` follow it.
- * @param market `kr`, `us` or `crypto`.
+ * @param market `kr`, `us`, `crypto` or `crypto-usdt`.
  * @return KRX's regular session, the US regular session at a fixed UTC-5 (daylight saving is not modelled), or the
  *   whole UTC day.
  */
@@ -1132,7 +1139,7 @@ inline atl::strategy::SessionWindow session_of(const std::string& market) {
   if (market == "kr") {
     return atl::strategy::SessionWindow::krx();
   }
-  if (market == "crypto") {
+  if (market == "crypto" || market == "crypto-usdt") {
     atl::strategy::SessionWindow day;
     day.open_ = std::chrono::minutes(0);
     day.close_ = std::chrono::hours(24);
@@ -1614,7 +1621,7 @@ inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& 
   atl::backtest::ReplayConfig replay;
   const bool won = market == "kr" || market == "crypto";
   replay.cash_ = decimal_of(s.get_or("replay.cash", won ? "100000000" : "100000"), "replay.cash");
-  replay.currency_ = atl::Currency{won ? "KRW" : "USD"};
+  replay.currency_ = atl::Currency{won ? "KRW" : market == "crypto-usdt" ? "USDT" : "USD"};
   const auto rule = price_rule_of(s, market);
   for (const auto& symbol : data.symbols_) {
     replay.instruments_.push_back(instrument_of(symbol, market));

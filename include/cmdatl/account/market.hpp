@@ -1,8 +1,9 @@
 #pragma once
 
 // The market an account trades, from its broker's row of the facts (`core/builtins.hpp`): `kr` for KIS, the mock and
-// broker folders, `us` for Alpaca, `crypto` for Upbit. Every account path takes its instruments, the calendar's
-// country, the currency, the account's day and the phase from here, never from a KRX constant.
+// broker folders, `us` for Alpaca, `crypto` for Upbit, `crypto-usdt` for Binance. Every account path takes its
+// instruments, the calendar's country, the currency, the account's day and the phase from here, never from a KRX
+// constant.
 
 #include "../brokers/derive.hpp"
 #include "../core/builtins.hpp"
@@ -27,7 +28,7 @@ namespace cmdatl {
 
 /** @brief The market an account trades. */
 struct AccountMarket {
-  /** @brief `kr`, `us` or `crypto`. */
+  /** @brief `kr`, `us`, `crypto` or `crypto-usdt`. */
   std::string word_;
   /** @brief The calendar's country and the instruments'. */
   algotradelib::Country country_{algotradelib::Country::KR};
@@ -44,15 +45,19 @@ struct AccountMarket {
 
 /**
  * @brief A market by its word.
- * @param word `kr`, `us`, `crypto`; any other word is `kr`.
+ * @param word `kr`, `us`, `crypto`, `crypto-usdt`; any other word is `kr`.
  * @return The market: KRX's for `kr`; for `us` the US regular session, 09:30-16:00 at a fixed UTC-5, as replay's `us`
- *   preset; for `crypto` the whole UTC day, in won, with no venue (the broker is the market).
+ *   preset; for `crypto` the whole UTC day, in won, with no venue (the broker is the market); `crypto-usdt` the same in
+ *   USDT.
  */
 inline AccountMarket market_of_word(const std::string& word) {
   AccountMarket market;
-  if (word == "crypto") {
-    market.word_ = "crypto";
+  if (word == "crypto" || word == "crypto-usdt") {
+    market.word_ = word;
     market.venue_ = algotradelib::Venue::UNSPECIFIED;
+    if (word == "crypto-usdt") {
+      market.currency_ = algotradelib::Currency{"USDT"};
+    }
     market.window_.open_ = std::chrono::minutes(0);
     market.window_.close_ = std::chrono::hours(24);
     market.window_.utc_offset_ = std::chrono::minutes(0);

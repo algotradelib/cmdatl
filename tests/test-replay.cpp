@@ -1428,6 +1428,13 @@ TEST_CASE("a daily bar's date is its midnight's or the market's date of a sessio
   CHECK(eth.id_ == atl::InstrumentId{atl::Country::KR, atl::Venue::UNSPECIFIED, "KRW-ETH"});
   CHECK(eth.type_ == atl::SecurityType::CRYPTO);
   CHECK(eth.currency_ == atl::Currency::krw());
+  // Binance's testnet store, exactly, is USDT crypto on the same UTC day; a source that only starts so is not.
+  CHECK(replay::market_noon(day, replay::session_of("crypto-usdt")) == day + std::chrono::hours(12));
+  const auto btc = replay::instrument_of("BTCUSDT", replay::store_market("binance-testnet/1h/BTCUSDT"));
+  CHECK(btc.id_ == atl::InstrumentId{atl::Country::KR, atl::Venue::UNSPECIFIED, "BTCUSDT"});
+  CHECK(btc.type_ == atl::SecurityType::CRYPTO);
+  CHECK(btc.currency_ == atl::Currency{"USDT"});
+  CHECK(replay::store_market("binance-other/1h/BTCUSDT") == "us");
 }
 
 TEST_CASE("a fetch keeps only the bars finished when it began") {

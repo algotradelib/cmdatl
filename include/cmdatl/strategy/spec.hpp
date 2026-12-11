@@ -165,7 +165,7 @@ inline const std::vector<Key>& keys() {
     {"bars.open_point", Kind::BOOL, {}, {}},
     {"replay.from", Kind::DATE, {}, {}},
     {"replay.to", Kind::DATE, {}, {}},
-    {"replay.market", Kind::CHOICE, {}, {"us", "kr", "crypto"}},
+    {"replay.market", Kind::CHOICE, {}, {"us", "kr", "crypto", "crypto-usdt"}},
     {"replay.price_rule", Kind::CHOICE, {}, {"us-equity"}},
     {"replay.cash", Kind::NUMBER, {}, {}, 0, true},
     {"replay.commission", Kind::NUMBER, {}, {}, 0, false},
@@ -2041,8 +2041,8 @@ inline std::vector<Error> resolve(
       }
     }
   }
-  // The market stated, or the one the replay infers (`replay::store_market`): crypto for an Upbit store, kr for a KIS,
-  // Kiwoom, Toss or KRX store, else us.
+  // The market stated, or the one the replay infers (`replay::store_market`): crypto-usdt for the binance-testnet store,
+  // crypto for an Upbit store, kr for a KIS, Kiwoom, Toss or KRX store, else us.
   const auto effective_market = [&get]() {
     if (const auto* market = get("replay.market")) {
       return market->value_.text();
@@ -2052,6 +2052,9 @@ inline std::vector<Error> resolve(
         (store->value_.items_.empty() ? std::string() : store->value_.items_.front().text()) :
         store->value_.text();
       const auto source = first.substr(0, first.find('/'));
+      if (source == "binance-testnet") {
+        return std::string("crypto-usdt");
+      }
       if (source.rfind("upbit", 0) == 0) {
         return std::string("crypto");
       }

@@ -91,11 +91,15 @@ struct Market {
   std::string_view day_;
 };
 
-/** @brief The markets: KRX shares in won, US shares in dollars, crypto in won (traded day and night). */
-inline constexpr std::array<Market, 3> MARKETS{{
+/**
+ * @brief The markets: KRX shares in won, US shares in dollars, crypto in won and crypto in USDT (both traded day and
+ *   night).
+ */
+inline constexpr std::array<Market, 4> MARKETS{{
   {"kr", "KRX shares in won", "KRW", "KST date"},
   {"us", "US shares in dollars", "USD", "US trading day, counted from 00:00 at UTC-5"},
   {"crypto", "crypto in won", "KRW", "UTC date, from 09:00 KST"},
+  {"crypto-usdt", "crypto in USDT", "USDT", "UTC date, from 09:00 KST"},
 }};
 
 /** @brief The built-ins cmdatl offers, in the order `auth login` lists them; each names a client of the library's list. */
@@ -216,7 +220,7 @@ static_assert(rows_name_markets(), "a row of builtin::FACTS names a market_ that
  * @brief The market of an account by its broker's word: the row's for a built-in, `kr` for the mock, a broker folder
  *   or an unknown word.
  * @param word `[account] broker`.
- * @return `kr`, `us` or `crypto`.
+ * @return `kr`, `us`, `crypto` or `crypto-usdt`.
  */
 constexpr std::string_view account_market_word(std::string_view word) {
   const auto* facts = from_word(word);
@@ -225,7 +229,7 @@ constexpr std::string_view account_market_word(std::string_view word) {
 
 /**
  * @brief A market's row, for a message.
- * @param word `kr`, `us` or `crypto`.
+ * @param word `kr`, `us`, `crypto` or `crypto-usdt`.
  * @return Its row; `kr`'s for an unknown word.
  */
 constexpr const Market& market_row(std::string_view word) {
