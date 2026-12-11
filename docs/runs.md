@@ -1,6 +1,6 @@
 # Runs
 
-A run trades a strategy through algotradelib's live runner, the code that would trade a broker's account, on a mock market built from the run spec's data, or on a [KIS](#runs-on-a-kis-account), [Kiwoom](#a-kiwoom-account) or [Upbit](#an-upbit-account) account the operator's file names.
+A run trades a strategy through algotradelib's live runner, the code that would trade a broker's account, on a mock market built from the run spec's data, or on a [KIS](#runs-on-a-kis-account), [Kiwoom](#a-kiwoom-account), [Upbit](#an-upbit-account) or [Binance](#a-binance-account) account the operator's file names.
 The account and order commands also work on an [Alpaca account](#an-alpaca-account), where a run and a buy need a [run budget](#a-run-budget).
 
 ```sh
@@ -245,6 +245,39 @@ cmdatl auth login --broker upbit --account-name main # the access key and the se
 - Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
   So a run's buys need `[orders] type = "limit"` in its spec.
 - A backtest on Upbit's candles (`1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h` or `1d`) replays them as `replay.market = "crypto"` ([Run settings](run-spec.md)).
+
+### A Binance account
+
+`[account] broker = "binance"` names an account on Binance's Spot testnet, its USDT markets (`BTCUSDT`, `ETHUSDT`, ...); cmdatl reaches no other Binance host.
+The testnet is Binance's demo: `env = "demo"`, the default; a login for `env = "real"` is refused, and every order is test money.
+Runs and every account command but `clock` work as on a KIS account (see [Runs on a KIS account](#runs-on-a-kis-account) and [Commands on a KIS account](#commands-on-a-kis-account)), with these differences; a run's spec writes `replay.market = "crypto-usdt"`.
+
+```toml
+[account]
+broker = "binance"
+env = "demo" # the testnet
+
+[limits]
+symbols = ["ETHUSDT"]
+position = { ETHUSDT = 2 }
+order_value = "10000" # in USDT
+daily_orders = 3 # per UTC date
+```
+
+```sh
+cmdatl auth login --broker binance --env demo --account-name main # the API key and its private key file's path
+```
+
+- The login holds the testnet API key and the absolute path of its Ed25519 private key file, not the key: a run or a command opens the file, which must stay at that path.
+  Binance names no account number, so the login takes the account's name (`--account-name`), as Upbit's does: its folder is `binance-demo-main`.
+- A backtest with `bars.source = "binance"` reads the demo login and writes the store's `source=binance-testnet`, which replays as `replay.market = "crypto-usdt"` (USDT, 100000 opening cash by default) ([Run settings](run-spec.md)).
+- The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
+  The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
+- Binance has no day order: a limit is sent good till cancelled.
+  An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on the testnet.
+- Targets are whole units, as on the other accounts (`BTCUSDT` moves in whole bitcoins).
+  `order plan` and `order place` refuse a symbol the account holds a fraction of (`refused.fractional_holding`, exit 3), which a partial fill of a whole-unit order resting good till cancelled can leave even with no commission.
+- The testnet account's commissions must stay off, the testnet's default: a commission Binance takes from the asset bought leaves a fraction.
 
 ### A Kiwoom account
 

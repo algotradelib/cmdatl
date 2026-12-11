@@ -10,7 +10,7 @@ cmdatl auth status # the stored logins, masked
 cmdatl auth logout --broker kis --env demo
 ```
 
-- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom and Alpaca, whose paper trading is its demo; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key, secret key and the account's name).
+- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom, Alpaca, whose paper trading is its demo, and Binance, whose Spot testnet is its demo and its only environment; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key, secret key and the account's name; Binance: API key, the absolute path of its Ed25519 private key file and the account's name).
 - KIS's HTS ID is read without echo, and Enter leaves it out: only a run with the [order stream](runs.md#the-order-stream) uses it, and on demo it is the demo login's.
   `auth status` shows it masked under `hts_id` (`null` without one).
   Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
@@ -20,14 +20,14 @@ cmdatl auth logout --broker kis --env demo
 - The document is checked with algotradelib's loaders, not with the broker: `auth status` shows `checked: false` until a run first uses the key.
 - A broker or vendor cmdatl was not built for is a [broker folder](brokers.md): `--adapter PATH` names it, its `broker.toml` says what is asked, and the login is stored unchecked, bound to that folder's path, for the adapter to read at a backtest or a run that names the same folder.
   On a terminal without `--broker`, only the built-in brokers are offered.
-- A built-in broker as a backtest's bar source (`bars.source = "kis"`) reads that broker's real login (Alpaca's paper login, `alpaca/demo`, whose keys read the same bars and cannot spend real money), a trading login, on the same descriptor-3 path a broker folder's fetch uses, into a driver that also compiles the C++ a run spec names (its `header` and market-price rule): run only specs you trust.
+- A built-in broker as a backtest's bar source (`bars.source = "kis"`) reads that broker's real login (Alpaca's paper login, `alpaca/demo`, whose keys read the same bars and cannot spend real money; Binance's testnet login, `binance/demo`), a trading login, on the same descriptor-3 path a broker folder's fetch uses, into a driver that also compiles the C++ a run spec names (its `header` and market-price rule): run only specs you trust.
 - No command prints a secret.
   Without a terminal, or without a graphical session, cmdatl never waits on the keychain's own dialog: it answers `auth.store_locked`.
 - A run saves each key's access token in `$XDG_CACHE_HOME/cmdatl/tokens/`, else `~/.cache/cmdatl/tokens/`: one file per broker, environment and key, and every run on that key uses it until the token expires.
 - An Alpaca, Kiwoom or Toss login also stores the number of the account its keys trade, which `auth login` asks the broker for (one read); a login the broker refuses, or one for the other environment, is not stored (`auth.account_unread`).
   A Kiwoom login stored before this, which has no number, is refused when its account is used, with the `auth login` to run again.
-- A broker that names no account number (Upbit) takes the account's name instead: `--account-name NAME`, asked on a terminal when not given, 1 to 64 lowercase letters, digits, `_` or `-` (so no two names share a folder on a case-insensitive disk).
-  The name is the account's number everywhere cmdatl uses one: its folder (`upbit-real-main`), its journal, the operator file's `account.number` and `auth status` (shown whole).
+- A broker that names no account number (Upbit, Binance) takes the account's name instead: `--account-name NAME`, asked on a terminal when not given, 1 to 64 lowercase letters, digits, `_` or `-` (so no two names share a folder on a case-insensitive disk).
+  The name is the account's number everywhere cmdatl uses one: its folder (`upbit-real-main`, `binance-demo-main`), its journal, the operator file's `account.number` and `auth status` (shown whole).
   Without a terminal, or with `--with-secret`, the flag is needed (exit 2); a login stored without a name is refused when its account is used, with the `auth login` to run again.
 - Toss keys that list several accounts are refused, and nothing is stored.
   Toss's account read takes an access token of its own, which revokes the saved one: the next command or run takes a new token after one refusal.
@@ -50,15 +50,17 @@ It is off by default, and the Homebrew build never has it.
 | Toss | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` |
 | Alpaca | `ALPACA_KEY`, `ALPACA_SECRET` |
 | Upbit | `UPBIT_ACCESS_KEY`, `UPBIT_SECRET_KEY`, `UPBIT_ACCOUNT_NAME` (the account's name) |
+| Binance | `BINANCE_API_KEY`, `BINANCE_PRIVATE_KEY_PATH` (the absolute path of the Ed25519 private key file), `BINANCE_ACCOUNT_NAME` (the account's name) |
 
-- The variables are the fields `auth login` asks for, and Upbit's account name; an empty one counts as unset.
+- The variables are the fields `auth login` asks for, and Upbit's and Binance's account names; an empty one counts as unset.
+  Binance's hold testnet values: Binance is the Spot testnet only, so they make a `binance/demo` login and no real one.
 - They hold keys only: demo or real is the operator file's `env`, as for a keychain login, and no `*_DEMO` variable is read.
   Keys for the other environment are refused by the broker; real orders still need `env = "real"` and the armed file.
 - KIS's account number comes from `KIS_CANO`.
   An Alpaca, Kiwoom or Toss account's number is asked of the broker each time a command or `cmdatl run` reads the login (one account read, on the saved token, then a pause of 1.5 s), as `auth login` asks it; `account.number` in the operator file, when written, must match it.
 - A KIS demo account is refused: it also reads market data with the real login, and one set of variables holds one set of keys.
 - A broker folder has no variables: its login is refused.
-- `auth login` and `auth logout` are refused (`auth.no_store`), and nothing is stored; `auth status` shows the logins the variables make (`store: "environment"`, every value shown only as `****`, but for Upbit's account name) and which variables were set.
+- `auth login` and `auth logout` are refused (`auth.no_store`), and nothing is stored; `auth status` shows the logins the variables make (`store: "environment"`, every value shown only as `****`, but for Upbit's and Binance's account names) and which variables were set.
 - A run's `start` event and the account's folder name the account in full, as for a keychain login: `account` is `<broker>-<env>-<number>` (KIS: `KIS_CANO`'s digits, `-`, the product code).
 - cmdatl copies the variables when it starts and removes them from its environment, values overwritten, before it starts anything: atlc, CMake, the compiler and a run's driver never see them.
   The shell that started cmdatl still holds them: set them for one command or in a wrapper script, never in a shell profile.

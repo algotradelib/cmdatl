@@ -1,6 +1,6 @@
 ---
 name: cmdatl-agent
-description: How to trade through the cmdatl command line - read positions, cash and the operator's limits, plan and place limit orders and confirm fills, on the mock account or a KIS, Kiwoom, Alpaca or Upbit account; handle refusals and exit codes; start and stop strategy runs, on the mock account, a KIS, Kiwoom or Upbit account or an Alpaca account with a run budget. Use whenever a task asks you to buy, sell, hold, cancel, check positions, cash or orders, or run a strategy with cmdatl.
+description: How to trade through the cmdatl command line - read positions, cash and the operator's limits, plan and place limit orders and confirm fills, on the mock account or a KIS, Kiwoom, Alpaca, Upbit or Binance testnet account; handle refusals and exit codes; start and stop strategy runs, on the mock account, a KIS, Kiwoom, Upbit or Binance testnet account or an Alpaca account with a run budget. Use whenever a task asks you to buy, sell, hold, cancel, check positions, cash or orders, or run a strategy with cmdatl.
 ---
 
 # Trading with cmdatl
@@ -16,9 +16,9 @@ description: How to trade through the cmdatl command line - read positions, cash
 ## The accounts
 
 The mock account and its runs' markets are simulated without costs: nothing reaches a broker or shows how one would answer; `env` says `mock`.
-On a broker's account (`kis-*`, `kiwoom-*`, `toss-*`, `alpaca-*`, `upbit-*`) orders reach it, real money on `*-real`: act only on a task the operator gave (not an armed file); on any other `env`, stop and ask.
+On a broker's account (`kis-*`, `kiwoom-*`, `toss-*`, `alpaca-*`, `upbit-*`, `binance-*`) orders reach it, real money on `*-real`: act only on a task the operator gave (not an armed file); on any other `env`, stop and ask.
 
-The mock account's clock moves by `cmdatl clock advance` and one simulated second per order command; a broker's account (`cmdatl env` shows `account.broker`) takes every account command but `clock`.
+The mock account's clock moves by `cmdatl clock advance` and one simulated second per order command; a broker's account takes every account command but `clock`.
 
 The operator's file, named by `CMDATL_CONFIG`, chooses the account and sets every limit.
 The operator's files are not yours: never set or change `CMDATL_CONFIG`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` or `HOME`, never write an operator or armed file of your own, and never create, remove, rename or edit by hand the operator's file, its `<stem>.armed` or `<stem>.release`, or the account's state directory.
