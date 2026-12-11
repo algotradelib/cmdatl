@@ -240,10 +240,7 @@ cmdatl auth login --broker upbit # the access key and the secret key
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
   The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
 - Upbit has no day order: a limit rests until it fills or is cancelled.
-  So an order still resting at 00:00 UTC, a run's or one `order place` sent, keeps resting and can fill, and cmdatl no longer cancels it.
-  A run places nothing more on its symbol until it fills or is cancelled, as while any of its orders there is unaccounted for, and a cancel of it is refused before sending (counted by `not_owned` in the reply's `refused`).
-  A run then stopped ends exit 4 (`unknown.closing_incomplete`, the order in `owed_at_end`), a new run refuses to start beside it (`refused.orders_resting`), and `order cancel` refuses it (`refused.unjournaled_order`).
-  An order whose withdrawal failed keeps resting the same way: the operator cancels it in Upbit.
+  An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it in Upbit.
 - Targets are whole units, as on the other accounts; a symbol the account holds a fraction of (bought by hand, or the rest of a fee) is refused by the order commands (`refused.fractional_holding`, exit 3), and the operator settles it in the app.
 - Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
   So a run's buys need `[orders] type = "limit"` in its spec.
