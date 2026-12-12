@@ -27,20 +27,6 @@ inline constexpr std::array<std::string_view, 11> INTERVAL_WORDS{
 };
 
 /**
- * @brief A venue by its name (`algotradelib::venue_name`).
- * @param name The name, such as `KRX`.
- * @return The venue; `UNSPECIFIED` for an empty or unknown name.
- */
-constexpr algotradelib::Venue venue_named(std::string_view name) {
-  for (const auto venue : algotradelib::all_venues) {
-    if (!name.empty() && algotradelib::venue_name(venue) == name) {
-      return venue;
-    }
-  }
-  return algotradelib::Venue::UNSPECIFIED;
-}
-
-/**
  * @brief The venue cmdatl names on an order: KRX for a built-in that requires one named (checked against the client in
  *   `facts_of`), else `UNSPECIFIED`, as for the mock and a broker folder's client.
  * @tparam Traits The session's traits.
