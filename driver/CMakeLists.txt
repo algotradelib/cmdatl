@@ -37,8 +37,7 @@ endif()
 if(NOT TARGET Eigen3::Eigen)
   find_package(Eigen3 CONFIG QUIET)
 endif()
-# The package reports one version before and after it gained the steps of a live run (live::LiveRun), which every run's
-# driver calls: an older package is named here, before anything is compiled, rather than by a compiler error.
+# An older package has the same version number: it is told by a header it lacks.
 get_target_property(cmdatl_package_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
 set(cmdatl_live_run FALSE)
 foreach(cmdatl_include IN LISTS cmdatl_package_includes)
