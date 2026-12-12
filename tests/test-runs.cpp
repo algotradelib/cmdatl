@@ -713,6 +713,30 @@ TEST_CASE("the finalization stage gives up after its rounds when the history sta
   CHECK(ran.events_.back().at("exit").as_int64() == 4);
 }
 
+TEST_CASE("a bound reached after the loop keeps the loop's line and gives the reply no counts from it") {
+  const PaperFixture fixture(run_parts());
+  fixture.arm();
+  // A buy above the cash, which the guard refuses, and a target the program could not price: both counted in the loop.
+  set_script({{2, {100, "1"}}});
+  runtest::data().cash_ = "1000000";
+  runtest::script().refusals_.no_basis_price_ = 1;
+  cmdatl::driver::closed_hook() = [](algotradelib::mock::MockClient&) {
+    throw cmdatl::driver::RunBound();
+  };
+  const auto ran = run_child<runtest::Program>(fixture, spec_args());
+  INFO(json::serialize(ran.reply_));
+  INFO(ran.stderr_);
+  CHECK(ran.exit_ == 4);
+  CHECK(ran.reply_.at("outcome").as_string() == "stopped_by_error");
+  CHECK(code_of(ran) == "unknown.closing_incomplete");
+  CHECK(ran.stderr_.find("loop: ") != std::string::npos);
+  CHECK(ran.stderr_.find(" refused by the guard, ") != std::string::npos);
+  CHECK(ran.stderr_.find(" 0 refused by the guard") == std::string::npos);
+  CHECK(ran.stderr_.find("finalization: ") == std::string::npos);
+  CHECK(ran.reply_.at("refused").at("guard").to_number<int>() == 0);
+  CHECK(ran.reply_.at("refused").at("pricing").to_number<int>() == 0);
+}
+
 TEST_CASE("the run's clock never moves past its bound, and a wait at the bound throws") {
   namespace atl = algotradelib;
   auto series = runtest::bars_of("005930", 3, atl::BarInterval::ONE_DAY);
