@@ -1012,11 +1012,11 @@ int run_account(
         return std::nullopt;
       });
     }
-#if !defined(CMDATL_TRADE_STREAM) && !defined(CMDATL_DEPTH_STREAM) && __has_include(<algotradelib/src/core/trade_flow.hpp>)
+#if !defined(CMDATL_TRADE_STREAM) && !defined(CMDATL_DEPTH_STREAM)
     // Fail closed: a stream carrying trades never runs without the gate above.
     static_assert(!atl::is_trade_stream<Stream>, "a trade stream needs CMDATL_TRADE_STREAM or CMDATL_DEPTH_STREAM");
 #endif
-#if !defined(CMDATL_DEPTH_STREAM) && __has_include(<algotradelib/src/core/book_slots.hpp>)
+#if !defined(CMDATL_DEPTH_STREAM)
     // Fail closed: a stream carrying books never runs without the gate above.
     static_assert(!atl::is_depth_stream<Stream>, "a depth stream needs CMDATL_DEPTH_STREAM");
 #endif

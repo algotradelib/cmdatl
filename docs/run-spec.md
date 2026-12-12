@@ -364,7 +364,7 @@ Changing `[orders]` does not rebuild: the pricing is an argument, like the param
 | --- | --- | --- | --- |
 | `build.duckdb` | path | `DUCKDB_ROOT`, then the system's paths | the directory of DuckDB's `duckdb.h` and shared library, for a store backtest |
 | `build.indicators` | `"incremental"`, `"naive"` or `"exact"` | `"incremental"` | how windows are summed (the language reference's types chapter, "Arithmetic") |
-| `build.order_stream` | boolean | `false` | a run on a broker's account listens to the broker's order notices ([The order stream](runs.md#the-order-stream)); spec file only, and it needs an algotradelib with order streams |
+| `build.order_stream` | boolean | `false` | a run on a broker's account listens to the broker's order notices ([The order stream](runs.md#the-order-stream)); spec file only |
 | `build.trade_stream` | boolean | `false` | a run also receives the broker's signed trades, the flow `buy_volume` and `sell_volume` read ([Trade flow](runs.md#trade-flow)); implies `build.order_stream`; spec file only |
 | `build.depth_stream` | boolean | `false` | a run receives the broker's order books, which the book fields read ([Depth](runs.md#depth)); spec file only |
 

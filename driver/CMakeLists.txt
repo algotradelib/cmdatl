@@ -37,7 +37,6 @@ endif()
 if(NOT TARGET Eigen3::Eigen)
   find_package(Eigen3 CONFIG QUIET)
 endif()
-get_target_property(cmdatl_package_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
 
 add_executable(driver main.cpp)
 target_compile_features(driver PRIVATE cxx_std_17)
@@ -69,58 +68,24 @@ elseif(CMDATL_DRIVER_ADAPTER)
   endif()
   target_compile_definitions(driver PRIVATE CMDATL_DRIVER_USER=1 CMDATL_ADAPTER_NAME="${CMDATL_DRIVER_ADAPTER}")
 endif()
-# A run spec's build.order_stream, on a broker's account: a built-in's driver compiles the library's order stream,
-# which an algotradelib from before it lacks (named here, before anything is compiled); a broker folder's driver only
-# says it has none. Without it no driver names a stream, and every package that built it before still does.
+# A run spec's build.order_stream, on a broker's account: a built-in's driver compiles the library's order stream; a
+# broker folder's driver only says it has none.
 if(CMDATL_ORDER_STREAM AND (CMDATL_DRIVER_BROKER OR CMDATL_DRIVER_ADAPTER))
-  if(CMDATL_DRIVER_BROKER)
-    set(cmdatl_stream_found FALSE)
-    foreach(cmdatl_include IN LISTS cmdatl_package_includes)
-      if(EXISTS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp")
-        set(cmdatl_stream_found TRUE)
-      endif()
-    endforeach()
-    if(NOT cmdatl_stream_found)
-      message(FATAL_ERROR "the order stream needs a newer algotradelib than the one in ${CMDATL_ALGOTRADELIB_DIR}: "
-        "brew upgrade algotradelib, or remove build.order_stream from the run spec")
-    endif()
-  endif()
   target_compile_definitions(driver PRIVATE CMDATL_ORDER_STREAM=1)
 endif()
 # A run spec's build.trade_stream (which implies the order stream), on a built-in broker's account: the driver picks the
-# broker's stream that carries trades (trade_stream_t), which an algotradelib from before it lacks.
+# broker's stream that carries trades (trade_stream_t).
 if(CMDATL_TRADE_STREAM)
   if(NOT CMDATL_ORDER_STREAM OR NOT CMDATL_DRIVER_BROKER)
     message(FATAL_ERROR "CMDATL_TRADE_STREAM needs CMDATL_ORDER_STREAM and a built-in broker's CMDATL_DRIVER_BROKER")
   endif()
-  set(cmdatl_trades_feature "")
-  foreach(cmdatl_include IN LISTS cmdatl_package_includes)
-    if(EXISTS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp")
-      file(STRINGS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp" cmdatl_trades_feature
-        REGEX "using trade_stream_t")
-    endif()
-  endforeach()
-  if(NOT cmdatl_trades_feature)
-    message(FATAL_ERROR "the trade stream needs a newer algotradelib than the one in ${CMDATL_ALGOTRADELIB_DIR}: "
-      "brew upgrade algotradelib, or remove build.trade_stream from the run spec")
-  endif()
   target_compile_definitions(driver PRIVATE CMDATL_TRADE_STREAM=1)
 endif()
 # A run spec's build.depth_stream, on a built-in broker's account: the driver picks the broker's stream that carries
-# books (depth_stream_t) and reads the book fields, which an algotradelib from before them lacks.
+# books (depth_stream_t) and reads the book fields.
 if(CMDATL_DEPTH_STREAM)
   if(NOT CMDATL_DRIVER_BROKER)
     message(FATAL_ERROR "CMDATL_DEPTH_STREAM needs a built-in broker's CMDATL_DRIVER_BROKER")
-  endif()
-  set(cmdatl_books_feature "")
-  foreach(cmdatl_include IN LISTS cmdatl_package_includes)
-    if(EXISTS "${cmdatl_include}/algotradelib/src/strategy/event.hpp")
-      file(STRINGS "${cmdatl_include}/algotradelib/src/strategy/event.hpp" cmdatl_books_feature REGEX "top_of_book_")
-    endif()
-  endforeach()
-  if(NOT cmdatl_books_feature)
-    message(FATAL_ERROR "the depth stream needs a newer algotradelib than the one in ${CMDATL_ALGOTRADELIB_DIR}: "
-      "brew upgrade algotradelib, or remove build.depth_stream from the run spec")
   endif()
   target_compile_definitions(driver PRIVATE CMDATL_DEPTH_STREAM=1)
 endif()

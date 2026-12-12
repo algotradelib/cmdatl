@@ -360,8 +360,8 @@ std::optional<std::pair<std::string, std::string>> book_refusal(
       return std::make_pair(
         std::string("build.depth_stream"),
         std::string(
-          "the installed algotradelib gives this broker's depth stream no check of its symbols (DepthStream::accepts), "
-          "so the run cannot know the stream takes them: brew upgrade algotradelib"
+          "this broker's depth stream has no check of its symbols (DepthStream::accepts), so the run cannot know the "
+          "stream takes them"
         )
       );
     }

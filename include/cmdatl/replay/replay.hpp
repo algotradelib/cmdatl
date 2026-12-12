@@ -32,19 +32,8 @@
 #include <duckdb.h>
 #endif
 
-// The KRX stock tick table moved out of the library's core into <algotradelib/krx>; this builds with either library.
-// Drop the old branch once every supported algotradelib has <algotradelib/krx>.
-#if __has_include(<algotradelib/krx>)
 #include <algotradelib/krx>
-#endif
-
-// The US equity grid (`replay.price_rule = us-equity`): the public header where the library has one, else the one the
-// library's Alpaca adapter includes, which every algotradelib cmdatl builds against has.
-#if __has_include(<algotradelib/us>)
 #include <algotradelib/us>
-#else
-#include <algotradelib/src/brokers/common/us.hpp>
-#endif
 
 /**
  * @file
@@ -360,12 +349,7 @@ inline atl::Instrument instrument_of(const std::string& symbol, const std::strin
   instrument.type_ = crypto ? atl::SecurityType::CRYPTO : atl::SecurityType::STOCK;
   instrument.currency_ = atl::Currency{won ? "KRW" : usdt ? "USDT" : "USD"};
   instrument.lot_size_ = atl::Decimal64::parse("1");
-#if __has_include(<algotradelib/krx>)
-  const auto krx = atl::krx::equity_price_rule();
-#else
-  const auto krx = atl::PriceRule::krx_equity();
-#endif
-  instrument.price_rule_ = kr ? krx : atl::PriceRule::unconstrained();
+  instrument.price_rule_ = kr ? atl::krx::equity_price_rule() : atl::PriceRule::unconstrained();
   return instrument;
 }
 

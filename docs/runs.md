@@ -361,7 +361,7 @@ order_stream = true # in the spec file only; read by a run on a broker's account
 ```
 
 - A notice only says to read now: the broker's REST reads stay the truth, and a run whose stream stops polls as before.
-- The stream is compiled into the run's driver, which needs an algotradelib with order streams: an older one refuses the build (`brew upgrade algotradelib`).
+- The stream is compiled into the run's driver.
   The key is refused on the command line, and every other command and a mock run ignore it.
 - KIS, Kiwoom and Alpaca have a stream; a run on Toss or on a [broker folder](brokers.md)'s account starts and polls, and its `start` event says `order_stream: "none"` with `order_stream_reason`.
 - A run that streams says `order_stream: "starting"` in its `start` event (the stream starts at the first read after it), and `order_stream_warning` names what another program on the same login can do to it: KIS keeps one notice connection per app key, Kiwoom one session per token; Alpaca states no limit for it (`null`).
@@ -386,7 +386,7 @@ trade_stream = true # in the spec file only
 - A run with trades places nothing until the broker has acknowledged every symbol's subscription: the boundary refuses each placement with the reason `trade_stream_not_ready`, after its own reads and the operator's checks (whose reasons come first), and sends nothing.
   Without every acknowledgement 60 s after the start, the run withdraws (`stopped: trade_stream_not_ready`); when the trades stop for good it withdraws too (`stopped: trade_stream_gave_up`), as a signal does.
   A connection lost and regained only leaves its minutes' flow undefined.
-- The trades are compiled into the run's driver, which needs an algotradelib with trade streams: an older one refuses the build (`brew upgrade algotradelib`).
+- The trades are compiled into the run's driver.
 - On a broker's account the `start` event says `trade_stream`: `"starting"`, or `null` when not asked (a mock run's `start` has neither stream field).
 - Two events follow, as for the order stream: `{"event":"trade_stream","state":"subscribed"}` when the run first sees every symbol acknowledged, and `{"event":"trade_stream","state":"gave_up","reason":...,"message":...}` once, when the trades stop for good (the run then withdraws).
   `reason` is one of `no_symbols`, `too_many_symbols`, `tape`, `refused`, `reconnect_limit` and `failed` (anything else); the broker's or the library's own text is never shown.
@@ -408,7 +408,7 @@ depth = true # in the spec file only; needs depth_stream
 
 - No broker's depth stream is supported yet: until one is, every run with the key or with a program that reads the book is refused before anything connects.
 - Refused before any login is read (`spec.invalid`, with `key` naming the setting): a program reading the book without the key, or the key or such a program on an account whose broker has no supported depth stream, the mock and broker folders included (both `key: "build.depth_stream"`); a program reading the book on daily bars, `bars.interval = "1d"` or none (`key: "bars.interval"`), since the fields are undefined on daily bars (a run that only records may trade them); no symbol, more symbols than the broker's stream takes on one connection, or a symbol that is not a code the stream takes (`key: "instruments"`); an algotradelib that gives the broker's stream no check of its codes refuses every run with the key (`key: "build.depth_stream"`).
-- The books are compiled into the run's driver, which needs an algotradelib with book fields and the broker's depth stream: an older one refuses the build (`brew upgrade algotradelib`).
+- The books are compiled into the run's driver.
   Every run on a broker's account builds its driver before the credential store is asked for a login, so a refused build never asks for one.
 - A program that reads the book opens or adds to no position while any symbol lacks a usable book: the boundary refuses such a placement with the reason `depth_stream_not_ready`, after its own reads and the operator's checks, and sends nothing.
   An order that only reduces the position held still goes, through every other check, so a lost book never keeps a run from selling what it holds: a sell of at most the shares held, less the sells already working and the run's own sells placed since, or the same for a buy that covers a short.

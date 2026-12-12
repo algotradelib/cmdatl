@@ -42,14 +42,11 @@ struct BuiltinStreamOf<Stream, true> {
 } // namespace
 
 #if defined(CMDATL_DEPTH_STREAM)
-// `build.depth_stream`: the broker's stream that also carries books. `depth_stream_t` is named only here, where the
-// driver's CMake checked for the book fields; `cmdatl run` refuses the key for a broker without a supported feed before
-// building.
+// `build.depth_stream`: the broker's stream that also carries books. `cmdatl run` refuses the key for a broker without a
+// supported feed before building.
 using BuiltinBooks = algotradelib::depth_stream_t<algotradelib::BlockingSession<BuiltinClient>>;
 static_assert(
-  algotradelib::is_depth_stream<BuiltinBooks>,
-  "build.depth_stream on a broker whose session has no depth stream in this algotradelib: brew upgrade algotradelib, or "
-  "remove build.depth_stream from the run spec"
+  algotradelib::is_depth_stream<BuiltinBooks>, "build.depth_stream on a broker whose session has no depth stream"
 );
 static_assert(
   cmdatl::brokers::facts_of<BuiltinClient>().depth_stream_,
