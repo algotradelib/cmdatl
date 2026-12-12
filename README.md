@@ -33,56 +33,32 @@ Run a strategy on a mock market:
 cmdatl run examples/run.toml # its events, then its reply
 ```
 
-Placing a plan and following it to its fill are in [Orders](docs/orders.md) and [The mock account](docs/mock-account.md); a strategy of your own starts with `cmdatl strategy new` ([Strategies](docs/strategies.md)).
-
-## Notes
-
-- The account and order commands (`status`, `order`, ...) work on a mock account: a market simulated from stored daily bars, with no broker and no network.
-- `cmdatl run` also trades a KIS, Kiwoom or Toss account the operator's file names, a demo account (모의투자) unless the file says otherwise (Toss has no demo: `env = "real"`, real money); see [Runs](docs/runs.md).
-  On such an account `status`, `account`, `quote` and `order list` read the account, and the order commands work, of which only `order place` and `order cancel` send (real orders on `env = "real"`); `clock` answers `unsupported.broker`.
-- On an Alpaca account (paper trading unless `env = "real"`) the same commands work.
-  Alpaca states no buying power, so without `limits.budget` it takes sells only and `cmdatl run` is refused; with it, runs start and buys go ahead within the run's cash (see [A run budget](docs/runs.md#a-run-budget)).
-- On an Upbit account (KRW markets, real money only: `env = "real"`) the same commands and runs work, in whole units (see [An Upbit account](docs/runs.md#an-upbit-account)).
-- On a Binance Spot testnet account (USDT markets, test money only: `env = "demo"`) the same commands and runs work, in whole units (see [A Binance account](docs/runs.md#a-binance-account)).
-- Nothing is placed until the operator creates the armed file.
-- Broker logins are kept in the macOS keychain, so a run on a broker's account, a command on a built-in broker's account, or a backtest that fetches its bars through a broker or a broker folder, needs macOS.
-  A cmdatl built with `CMDATL_AUTH_ENV` reads them from environment variables instead, on macOS and on Linux, where it is untested with a broker; not on Windows ([Broker logins](docs/logins.md#logins-from-environment-variables)).
-  Everything else works on Linux too.
-
-## Architecture
-
-How cmdatl's parts use algotradelib's modules and atlc:
+`cmdatl run` and the account and order commands also work on a broker's account, demo or real: see [Runs](docs/runs.md).
+Nothing is placed on any account until the operator creates its [armed file](docs/mock-account.md).
 
 ![cmdatl and algotradelib](docs/architecture.png)
 
 ## Install
 
-cmdatl needs a C++17 compiler, CMake 3.20 or later, and algotradelib [as an installed package](https://github.com/algotradelib/algotradelib/blob/main/doxygen/index.md#as-an-installed-package), with the Boost 1.87 and OpenSSL 3.0 it was built with installed too.
-It is built and tested on Linux and macOS; Windows is not supported yet.
+cmdatl needs a C++17 compiler, CMake 3.20 or later, [algotradelib as an installed package](https://github.com/algotradelib/algotradelib/blob/main/doxygen/index.md#as-an-installed-package) and [atlc](https://github.com/algotradelib/atlc#install).
+It runs on Linux and macOS; [broker logins](docs/logins.md) use the macOS keychain.
 
 ```sh
 export OPENSSL_ROOT_DIR=$(brew --prefix openssl@3) # macOS only: Homebrew's OpenSSL 3 is not on the default paths
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/algotradelib/prefix
 cmake --build build
-cmake --install build --prefix /your/prefix # bin/cmdatl, include/cmdatl/replay/, share/cmdatl/skills/
+cmake --install build --prefix /your/prefix
 ```
-
-`-DCMDATL_FETCH_DEPS=ON` downloads CLI11 and toml++ when they are not installed.
-Backtests and runs also need CMake, a C++17 compiler and atlc at run time: see [What backtests and runs need](docs/install.md).
 
 ## Documentation
 
-- [What backtests and runs need](docs/install.md): atlc, CMake and the variables a strategy's build passes on.
-- [Strategies](docs/strategies.md): new programs, backtests and the examples.
-- [Run settings](docs/run-spec.md): every setting of a run spec, also `cmdatl strategy reference run-spec`.
-- [The mock account](docs/mock-account.md): the operator's file, the armed file, the account's state, and when orders fill.
-- [Orders](docs/orders.md): plans, placements, cancels, reconciling and releasing.
-- [Runs](docs/runs.md): a strategy on the live runner, on a mock market or a KIS account.
-- [Broker logins](docs/logins.md): `cmdatl auth`.
-- [Your own broker or data vendor](docs/brokers.md): broker folders in your project, named by their path.
-- [Output](docs/output.md): formats, fields and exit codes.
-- [Your own replay](docs/replay.md): the installed replay headers.
-- [Guides and skills](docs/guides.md): the agent and strategy guides.
+- [Strategies](docs/strategies.md) and their [run settings](docs/run-spec.md)
+- [Runs](docs/runs.md), on a mock market or a broker's account
+- [Orders](docs/orders.md) and [the mock account](docs/mock-account.md)
+- [Broker logins](docs/logins.md)
+- [Your own broker or data vendor](docs/brokers.md)
+- [Guides for AI agents and strategies](docs/guides.md)
+- [Output](docs/output.md), [your own replay](docs/replay.md) and [what backtests and runs need](docs/install.md)
 
 ## Acknowledgements
 
