@@ -92,7 +92,7 @@ offset = 0.01 # a buy's limit 1 % above the price, a sell's 1 % below, inside th
 
 When a run's fills differ from the backtest's, this rule says why:
 The run starts at the first bar and steps through the data 15 market minutes at a time, as fast as the machine allows; at the end it withdraws whatever rests and confirms it before it reports.
-A run's fills are those of `cmdatl strategy backtest` on the same spec when the program decides from bars alone, the bars end on that step (date-only rows do), and none of the operator's limits, the cash or the order budget refuses an order the backtest makes, since the backtest applies none of them.
+A run's fills are those of `cmdatl strategy backtest` on the same spec when the program decides from bars alone, the bars end on that step (date-only rows do), it makes no `buy` or `sell` while another order on the symbol is open (a run drops it), and none of the operator's limits, the cash or the order budget refuses an order the backtest makes, since the backtest applies none of them.
 
 ## A session
 
