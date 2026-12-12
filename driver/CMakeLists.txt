@@ -37,20 +37,18 @@ endif()
 if(NOT TARGET Eigen3::Eigen)
   find_package(Eigen3 CONFIG QUIET)
 endif()
-# The package reports one version before and after the runner learned to drop a decision at a phase change and to name
-# the session a pass was decided in, which every run's driver calls: an older package is named here, before anything
-# is compiled, rather than by a compiler error.
+# The package reports one version before and after it gained the steps of a live run (live::LiveRun), which every run's
+# driver calls: an older package is named here, before anything is compiled, rather than by a compiler error.
 get_target_property(cmdatl_package_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
-set(cmdatl_runner_feature "")
+set(cmdatl_live_run FALSE)
 foreach(cmdatl_include IN LISTS cmdatl_package_includes)
-  if(EXISTS "${cmdatl_include}/algotradelib/src/runner/runner.hpp")
-    file(STRINGS "${cmdatl_include}/algotradelib/src/runner/runner.hpp" cmdatl_runner_feature
-      REGEX "batch_session\\(\\) const")
+  if(EXISTS "${cmdatl_include}/algotradelib/src/live/trade.hpp")
+    set(cmdatl_live_run TRUE)
   endif()
 endforeach()
-if(NOT cmdatl_runner_feature)
+if(NOT cmdatl_live_run)
   message(FATAL_ERROR "the algotradelib package in ${CMDATL_ALGOTRADELIB_DIR} is older than this cmdatl: it has no "
-    "Runner::batch_session; upgrade algotradelib (brew upgrade algotradelib) and run again")
+    "live::LiveRun; upgrade algotradelib (brew upgrade algotradelib) and run again")
 endif()
 
 add_executable(driver main.cpp)
