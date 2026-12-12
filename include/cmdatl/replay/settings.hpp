@@ -38,20 +38,6 @@ template <typename Strategy>
 struct reads_books<Strategy, std::void_t<decltype(Strategy::reads_top_of_book)>>
 : std::bool_constant<Strategy::reads_top_of_book> {};
 
-/**
- * @brief Lets a replay start without books (`ReplayConfig::undefined_book_`), where the library has the setting; an
- *   older library has no book fields and refuses nothing.
- * @param config The configuration.
- */
-template <typename Config>
-auto allow_undefined_book(Config& config, int) -> decltype(config.undefined_book_ = true, void()) {
-  config.undefined_book_ = true;
-}
-
-/** @brief A library without the setting: nothing to allow. */
-template <typename Config>
-void allow_undefined_book(Config&, long) {}
-
 /** @brief The run settings: `key=value` pairs in the order given (later ones win). */
 class Settings {
 public:

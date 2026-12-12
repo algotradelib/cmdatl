@@ -1621,7 +1621,7 @@ inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& 
   }
   // Without it the library refuses a book-reading program at its first traded bar (`book_refusal` comes first).
   if (s.get_or("replay.undefined_book", "false") == "true") {
-    allow_undefined_book(replay, 0);
+    replay.undefined_book_ = true;
   }
   return replay;
 }
