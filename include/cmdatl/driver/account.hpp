@@ -59,6 +59,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -379,6 +380,8 @@ struct AccountRun {
   std::string run_dir_;
   /** @brief Whether a run with books writes them to `books.jsonl` in its directory (`record.depth`). */
   bool record_depth_{false};
+  /** @brief The broker's code for a second access token asked within a minute; empty for a broker folder (no wait). */
+  std::string_view token_minute_code_;
 };
 
 /** @brief What a reply says of an exception whose text is not shown. */
@@ -755,12 +758,10 @@ int run_account(
     // One token wait per session; on a real account the market-data session is the trading one.
     StartBudget trading_budget;
     StartBudget market_budget;
-    // The broker's token-minute rule from its facts; none for a broker folder.
-    if (const auto* built_in = builtin::from_word(config.broker_)) {
-      for (auto* budget : {&trading_budget, &market_budget}) {
-        budget->token_minute_code_ = built_in->token_minute_code_;
-        budget->short_ = built_in->short_;
-      }
+    const auto* built_in = builtin::from_word(config.broker_);
+    for (auto* budget : {&trading_budget, &market_budget}) {
+      budget->token_minute_code_ = run.token_minute_code_;
+      budget->short_ = built_in != nullptr ? built_in->short_ : std::string_view();
     }
     auto& market_waits =
       static_cast<const void*>(&market) == static_cast<const void*>(&inner) ? trading_budget : market_budget;

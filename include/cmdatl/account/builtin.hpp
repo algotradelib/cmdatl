@@ -4,7 +4,7 @@
 // the two sessions with the token store and the calendar cache. Included by the built-in driver and by the command path
 // (`cli/builtin.hpp`), so nothing else compiles a broker's client.
 //
-// Where the facts say a demo account's market data comes from the real login (KIS: a demo host refuses reference data
+// Where the traits say a demo account's market data comes from the real login (KIS: a demo host refuses reference data
 // and the holiday calendar, `EGW02006`), it is read with the traits' `no_account()`, which cannot trade, as the
 // library's `example-live-program` does. Every client is paced at one request a second, the rate a KIS demo key is
 // refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`brokers::set_tape`).
@@ -69,7 +69,7 @@ inline std::optional<std::string> account_mismatch(
  * the number is refused with what to run.
  * @tparam Client The broker's blocking client.
  * @param config The operator's file.
- * @param documents The account's login, then where the facts say so on demo the real login (read for market data only).
+ * @param documents The account's login, then where the traits say so on demo the real login (read for market data only).
  * @param trading Set to the account's config.
  * @param account Set to the account.
  * @param market Set to the real login's config where that login is read.
@@ -133,7 +133,7 @@ std::optional<std::string> read_builtin_logins(
   // One tape for every read, set on each config: bars never come from another book than the quotes.
   brokers::set_tape(trading);
   brokers::set_holdings_scope(trading);
-  if constexpr (facts.real_market_data_on_demo_) {
+  if constexpr (algotradelib::BrokerSetup<Traits>::demo_needs_real_market_data) {
     if (!demo) {
       return std::nullopt;
     }
@@ -185,7 +185,7 @@ struct AccountCheck {
 };
 
 /**
- * @brief A built-in account's two sessions: the account's, and where the facts say so on demo the real login's with
+ * @brief A built-in account's two sessions: the account's, and where the traits say so on demo the real login's with
  *   `no_account()`, for market data; every client paced at one request a second, on the shared token store and calendar cache.
  *
  * For a broker that publishes no trading calendar the market-data session is `TradedToday` over it, which states today
@@ -220,7 +220,7 @@ public:
     account_(std::move(account)),
     account_market_(account_market(config)),
     symbols_(config.limits_.symbols_) {
-    if constexpr (brokers::facts_of<Client>().real_market_data_on_demo_) {
+    if constexpr (algotradelib::BrokerSetup<algotradelib::BrokerTraits<Client>>::demo_needs_real_market_data) {
       if (market) {
         // No account: a session that cannot trade, so a swap by mistake places nothing.
         market_.emplace(

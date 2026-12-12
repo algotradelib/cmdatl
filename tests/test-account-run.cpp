@@ -505,6 +505,7 @@ Ran run_account_child(
     run.warmup_ = runtest::script().warmup_;
     run.interval_ = minutes ? atl::BarInterval::ONE_MINUTE : atl::BarInterval::ONE_DAY;
     run.account_dir_ = *cmdatl::account_dir(*snapshot.config_);
+    cmdatl::driver::set_token_minute<atl::kis::KisBlockingClient>(run);
     bool raised = false;
     const auto make_clock = [&](std::function<void()> after_slice) {
       return cmdatl::driver::WallClock(
@@ -3179,6 +3180,8 @@ TEST_CASE("a run's last holdings read is read again after a rate refusal, a sign
 }
 
 TEST_CASE("an account run waits out KIS's token minute once per session then starts or names the minute") {
+  // A broker folder's run sets no code, so it never waits.
+  CHECK(cmdatl::driver::AccountRun().token_minute_code_.empty());
   SECTION("one token refusal: the run waits 61 s and starts") {
     PaperFixture fixture;
     fixture.write_config(kis_config());

@@ -158,7 +158,7 @@ enum class StartRead {
 
 /**
  * @brief What a session has used of its waits before the start, and its broker's token-minute rule: one wait for a
- *   second access token refused within a minute (KIS's), where the broker's facts name its code.
+ *   second access token refused within a minute (KIS's), where the broker's traits name its code.
  */
 struct StartBudget {
   /** @brief Whether the session's wait for the token minute was used. */

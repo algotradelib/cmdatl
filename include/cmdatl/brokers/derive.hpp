@@ -41,6 +41,19 @@ constexpr algotradelib::Venue venue_named(std::string_view name) {
 }
 
 /**
+ * @brief The venue cmdatl names on an order: KRX for a built-in that requires one named (checked against the client in
+ *   `facts_of`), else `UNSPECIFIED`, as for the mock and a broker folder's client.
+ * @tparam Traits The session's traits.
+ * @return The venue.
+ */
+template <typename Traits>
+constexpr algotradelib::Venue order_route_of() {
+  return builtin::find(Traits::name) != nullptr && algotradelib::BrokerSetup<Traits>::requires_order_venue ?
+    algotradelib::Venue::KRX :
+    algotradelib::Venue::UNSPECIFIED;
+}
+
+/**
  * @brief The row of `builtin::FACTS` for a client, found at compile time; a client without one does not compile.
  * @tparam Client A blocking client.
  * @return The row.
@@ -57,31 +70,15 @@ constexpr const builtin::Facts& facts_of() {
     "a builtin::FACTS row outside the kr market needs a client that states its session hours (has_calendar_sessions)"
   );
   // cmdatl names no venue where the broker sends an unnamed order where it sends a named one (KIS: KRX; Toss: nowhere
-  // in particular); a broker that needs one named gets the row's, which it must route to.
-  constexpr auto route = venue_named(row->order_route_);
-  static_assert(row->order_route_.empty() || route != unnamed, "a builtin::FACTS row names an unknown order_route_");
+  // in particular); a broker that needs one named gets KRX, which it must route to.
+  constexpr auto route = order_route_of<Traits>();
   static_assert(
     route == unnamed ?
       Traits::effective_route(unnamed) == Traits::effective_route(algotradelib::Venue::KRX) :
       Traits::effective_route(route) == route,
-    "a builtin::FACTS row's order_route_ does not match where its client sends an order"
+    "the venue cmdatl names does not match where the client sends an order"
   );
   return *row;
-}
-
-/**
- * @brief The venue cmdatl names on an order: the built-in row's `order_route_` for a session's traits (checked against
- *   the client in `facts_of`), `UNSPECIFIED` for the mock, a broker folder's client, or a row that names none.
- * @tparam Traits The session's traits.
- * @return The venue.
- */
-template <typename Traits>
-constexpr algotradelib::Venue order_route_of() {
-  if constexpr (builtin::find(Traits::name) != nullptr) {
-    return venue_named(builtin::find(Traits::name)->order_route_);
-  } else {
-    return algotradelib::Venue::UNSPECIFIED;
-  }
 }
 
 /**
@@ -253,7 +250,8 @@ inline std::string account_name_variable(std::string_view word) {
  * @brief A built-in broker: cmdatl's facts, whether its config has a demo, its login's loader (`read_login`), of
  *   cmdatl's interval words those its traits serve (`supports_interval`), whether it states buying power, and whether
  *   it saves an access token, whether it lists its accounts and is traded as one (its login then stores the number
- *   `auth login` learns), whether its login names no account (`names_account`), and its depth stream's lane rule (`DepthLanes`), or null.
+ *   `auth login` learns), whether its login names no account (`names_account`), its depth stream's lane rule
+ *   (`DepthLanes`), or null, and whether a demo account reads market data with the real login.
  */
 struct Entry {
   const builtin::Facts* facts_{nullptr};
@@ -265,6 +263,7 @@ struct Entry {
   bool discovers_{false};
   bool names_account_{false};
   bool (*accepts_)(const algotradelib::InstrumentId&){nullptr};
+  bool real_market_data_on_demo_{false};
 };
 
 /**
@@ -302,6 +301,8 @@ Entry entry() {
   out.names_account_ = names_account<Client>();
   out.intervals_ = served_intervals<algotradelib::BrokerCaps<Client>>();
   out.accepts_ = DepthLanes<algotradelib::BrokerTraits<Client>>::accepts;
+  out.real_market_data_on_demo_ =
+    algotradelib::BrokerSetup<algotradelib::BrokerTraits<Client>>::demo_needs_real_market_data;
   return out;
 }
 

@@ -58,6 +58,8 @@ struct Broker {
   bool names_account_{false};
   /** @brief Where `names_account_`, the variable a build with `CMDATL_AUTH_ENV` reads the name from; else empty. */
   std::string name_variable_;
+  /** @brief Whether its demo account reads market data with the real login (never a broker folder's). */
+  bool real_market_data_on_demo_{false};
 };
 
 /**
@@ -89,6 +91,7 @@ inline const std::vector<Broker>& brokers() {
       broker.token_ = entry.saves_token_;
       broker.discovers_ = entry.discovers_;
       broker.names_account_ = entry.names_account_;
+      broker.real_market_data_on_demo_ = entry.real_market_data_on_demo_;
       if (entry.names_account_) {
         broker.name_variable_ = ::cmdatl::brokers::account_name_variable(facts.word_);
       }

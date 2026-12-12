@@ -29,7 +29,17 @@ using cmdatl::run_token_store;
 struct BuiltinBrokerTest;
 
 /**
- * @brief A built-in broker's part of an account run (see `account_main.hpp`): the account's login and, where the facts
+ * @brief Gives a run the code of its built-in broker's one-token-a-minute refusal, so its start waits it out.
+ * @tparam Client The broker's blocking client.
+ * @param run The run.
+ */
+template <typename Client>
+void set_token_minute(AccountRun& run) {
+  run.token_minute_code_ = atl::BrokerSetup<atl::BrokerTraits<Client>>::token_minute_code;
+}
+
+/**
+ * @brief A built-in broker's part of an account run (see `account_main.hpp`): the account's login and, where the traits
  *   say so on demo (KIS), the real one for market data.
  *
  * `BuiltinBrokerTest` is defined by the tests alone, to read the configs `identify` built.
@@ -41,7 +51,7 @@ template <typename Client, typename Stream = NoOrderStream, bool ASKED = false>
 class BuiltinAccountBroker {
 public:
   /** @brief Whether a second login, the real one, is read for market data on demo. */
-  static constexpr bool REAL_MARKET_DATA = brokers::facts_of<Client>().real_market_data_on_demo_;
+  static constexpr bool REAL_MARKET_DATA = atl::BrokerSetup<atl::BrokerTraits<Client>>::demo_needs_real_market_data;
   /** @brief The client's capabilities: its served intervals bound the run spec's `bars.interval`. */
   using Caps = atl::BrokerCaps<Client>;
   /** @brief Whether the broker states buying power; without it no run starts unless limits.budget is written. */
@@ -56,7 +66,7 @@ public:
   }
 
   /**
-   * @brief How many logins `cmdatl run` frames: the account's, then where the facts say so the real login for market
+   * @brief How many logins `cmdatl run` frames: the account's, then where the traits say so the real login for market
    *   data (empty on real).
    * @return 2 for KIS, else 1.
    */
@@ -120,6 +130,7 @@ public:
    */
   template <typename Program>
   int start(AccountRun& run, const OperatorConfig& effective, Program&& strategy) {
+    set_token_minute<Client>(run);
     BuiltinSessions<Client> sessions(
       std::move(trading_config_), std::move(account_), std::move(market_config_), effective
     );
