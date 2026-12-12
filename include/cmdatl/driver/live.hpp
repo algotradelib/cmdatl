@@ -1,8 +1,6 @@
 #pragma once
 
-// A run's live wiring: the library's steps of a live run (`live::LiveRun`), from binding through the journal to the
-// final reads, with cmdatl's own code between them: the reads before the start tried again, the readers of the runner's
-// figures, the program's data, the callback just before the loop starts, and the operator's diagnostic lines.
+// A run's live wiring: the library's steps of a live run (`live::LiveRun`), with cmdatl's own code between them.
 
 #include "../core/runs.hpp"
 #include "../system/process.hpp"
@@ -62,11 +60,7 @@ enum class Outcome {
   OWED_AT_END,
 };
 
-/**
- * @brief The outcome of a library ending.
- * @param end The ending.
- * @return The outcome.
- */
+/** @brief The outcome of a library ending. */
 inline Outcome outcome_of(atl::live::RunEnd end) {
   using End = atl::live::RunEnd;
   switch (end) {
@@ -80,6 +74,7 @@ inline Outcome outcome_of(atl::live::RunEnd end) {
       return Outcome::RECOVERY_HALTED;
     case End::REFERENCE_UNREADABLE:
       return Outcome::REFERENCE_UNREADABLE;
+    case End::NOT_FINISHED:
     case End::LOCAL_FAILURE:
       return Outcome::LOCAL_FAILURE;
     case End::LOOP_ABANDONED:
@@ -91,7 +86,6 @@ inline Outcome outcome_of(atl::live::RunEnd end) {
     case End::OWED_AT_END:
       return Outcome::OWED_AT_END;
   }
-  // Never clean for an ending this code does not know.
   return Outcome::LOCAL_FAILURE;
 }
 
@@ -343,22 +337,15 @@ struct DataPoint {
   double value_{0};
 };
 
-/**
- * @brief What the wiring is told: fixed by the driver from the operator's file and the market, never by a run's
- *   arguments.
- *
- * The library's settings, each with cmdatl's own value until the driver states another, and what only cmdatl uses.
- */
+/** @brief What the wiring is told: fixed by the driver from the operator's file and the market, never by a run's arguments. */
 struct Wiring : atl::live::RunSettings {
-  /** @brief The settings of a run on the mock market; a run on a broker's account states its own. */
+  /** @brief States every library setting, so that no default of the library's reaches a run. */
   Wiring() {
     interval_ = atl::BarInterval::ONE_DAY;
     bar_count_ = 1;
     maximum_portfolio_age_ = std::chrono::seconds(30);
-    // None: no run polls price bands.
     maximum_price_limits_age_ = std::nullopt;
     closing_wait_ = std::chrono::seconds(60);
-    // The loop's own default, stated.
     owed_order_limit_ = std::chrono::minutes(10);
     window_ = atl::strategy::SessionWindow::krx();
     country_ = atl::Country::KR;
@@ -397,13 +384,7 @@ struct Wiring : atl::live::RunSettings {
   BookCounts* book_counts_{nullptr};
 };
 
-/**
- * @brief How many working orders the boundary refused to cancel as another's.
- * @tparam Tag The broker's tag.
- * @param working The runner's working orders after the loop.
- * @param withheld The boundary's answer per order reference; empty: none.
- * @return The count.
- */
+/** @brief How many working orders the boundary refused to cancel as another's. */
 template <typename Tag>
 std::size_t others_of(
   const std::vector<atl::WorkingOrder<Tag>>& working,
@@ -452,11 +433,7 @@ struct Traded {
   atl::runner::RunRefusal run_refusal_{atl::runner::RunRefusal::NONE};
 };
 
-/**
- * @brief Takes a library run's ending, with its report and rounds.
- * @param traded Where they go.
- * @param result The library's result.
- */
+/** @brief Takes a library run's ending, with its report and rounds. */
 inline void take_ending(Traded& traded, atl::live::RunResult result) {
   traded.outcome_ = outcome_of(result.end_);
   traded.report_ = std::move(result.report_);
@@ -518,8 +495,7 @@ Traded trade_on_rails(
   std::ostream& err, Stream* stream = nullptr
 ) {
   Traded traded;
-  // Bound through the journal, on one clock for it and the loop: without the journal an order in flight when the process
-  // dies leaves no trace.
+  // Through the journal: without it an order in flight when the process dies leaves no trace.
   atl::live::LiveRun<Strategy, Session, MarketData, Journal, Clock> run(
     session, market_data, journal, std::move(strategy), wiring, clock
   );
@@ -532,7 +508,6 @@ Traded trade_on_rails(
     traded.detail_ = "the program defines on_fill, which a live runner never calls";
     return traded;
   }
-  // On intraday bars the boundary reads the runner's sessions; a daily run has none to read.
   struct TakeSessionBack {
     const Wiring* wiring_;
     ~TakeSessionBack() {
@@ -681,7 +656,10 @@ Traded trade_on_rails(
     << (report.final_gate_ ? atl::strategy::halt_reason_name(*report.final_gate_) : std::string_view("none"))
     << ", closing wait " << std::chrono::duration_cast<std::chrono::milliseconds>(report.closing_waited_).count()
     << " ms" << (report.closing_wait_expired_ ? " (expired)" : "") << '\n';
-  if (!run.ending(others_of(bound.context().portfolio().working_, wiring.withheld_))) {
+  const auto others = [&]() {
+    return others_of(bound.context().portfolio().working_, wiring.withheld_);
+  };
+  if (!run.ending(others)) {
     take_ending(traded, run.take_result());
     if (traded.outcome_ == Outcome::LOCAL_FAILURE) {
       err << "LOCAL FAILURE: " << traded.detail_ << '\n';
@@ -691,7 +669,7 @@ Traded trade_on_rails(
   // Finalization: a closing pass sends its cancellations and confirms nothing, so the journal still owes a withdrawn
   // order until the history is read. Nothing is placed from here on.
   static_assert(
-    std::is_void<decltype(session.close())>::value,
+    std::is_same<std::void_t<decltype(session.close())>, void>::value,
     "a run's session is its placement boundary: close() refuses every later placement"
   );
   run.close();
