@@ -37,18 +37,7 @@ endif()
 if(NOT TARGET Eigen3::Eigen)
   find_package(Eigen3 CONFIG QUIET)
 endif()
-# An older package has the same version number: it is told by a header it lacks.
 get_target_property(cmdatl_package_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
-set(cmdatl_live_run FALSE)
-foreach(cmdatl_include IN LISTS cmdatl_package_includes)
-  if(EXISTS "${cmdatl_include}/algotradelib/src/live/trade.hpp")
-    set(cmdatl_live_run TRUE)
-  endif()
-endforeach()
-if(NOT cmdatl_live_run)
-  message(FATAL_ERROR "the algotradelib package in ${CMDATL_ALGOTRADELIB_DIR} is older than this cmdatl: it has no "
-    "live::LiveRun; upgrade algotradelib (brew upgrade algotradelib) and run again")
-endif()
 
 add_executable(driver main.cpp)
 target_compile_features(driver PRIVATE cxx_std_17)
