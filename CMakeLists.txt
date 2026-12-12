@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(cmdatl VERSION 0.0.0.9000 LANGUAGES CXX)
 
 option(CMDATL_BUILD_TESTS "Build the tests" OFF)
+option(CMDATL_BUILD_DRIVER_CHECKS "With the tests, compile the broker programs no test runs" ON)
 option(CMDATL_FETCH_DEPS "Fetch CLI11, toml++ and Catch2 with FetchContent when they are not installed" OFF)
 # Logins from environment variables (docs/logins.md); never in the Homebrew build.
 option(CMDATL_AUTH_ENV "Read broker logins from environment variables instead of the system's store" OFF)

@@ -64,6 +64,7 @@ jobs:
             CMAKE_BUILD_TYPE=Debug
             CMAKE_CXX_FLAGS_DEBUG=-g0
             CMDATL_BUILD_TESTS=ON
+            CMDATL_BUILD_DRIVER_CHECKS=OFF
             CMDATL_FETCH_DEPS=ON
             "CMAKE_PREFIX_PATH=${{ steps.atl.outputs.path }}"
 

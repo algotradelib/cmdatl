@@ -121,22 +121,24 @@ foreach(cmdatl_include IN LISTS cmdatl_test_includes)
       REGEX "using trade_stream_t")
   endif()
 endforeach()
-foreach(broker IN ITEMS kis kiwoom tossinvest)
-  add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
-  target_include_directories(driver-${broker} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
-  )
-  target_compile_definitions(driver-${broker} PRIVATE
-    TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}"
-  )
-  if(NOT broker STREQUAL "tossinvest")
-    target_compile_definitions(driver-${broker} PRIVATE CMDATL_ORDER_STREAM=1)
-  endif()
-  if(broker STREQUAL "kiwoom" AND cmdatl_test_trades)
-    target_compile_definitions(driver-${broker} PRIVATE CMDATL_TRADE_STREAM=1)
-  endif()
-  target_link_libraries(driver-${broker} PRIVATE cmdatl_core)
-endforeach()
+if(CMDATL_BUILD_DRIVER_CHECKS)
+  foreach(broker IN ITEMS kis kiwoom tossinvest)
+    add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
+    target_include_directories(driver-${broker} PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
+    )
+    target_compile_definitions(driver-${broker} PRIVATE
+      TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}"
+    )
+    if(NOT broker STREQUAL "tossinvest")
+      target_compile_definitions(driver-${broker} PRIVATE CMDATL_ORDER_STREAM=1)
+    endif()
+    if(broker STREQUAL "kiwoom" AND cmdatl_test_trades)
+      target_compile_definitions(driver-${broker} PRIVATE CMDATL_TRADE_STREAM=1)
+    endif()
+    target_link_libraries(driver-${broker} PRIVATE cmdatl_core)
+  endforeach()
+endif()
 # An Alpaca account's driver, as a run's build compiles it with build.order_stream: run by a test only up to its refusal
 # (Alpaca states no buying power, so no run starts without limits.budget), which comes before any login is read or the
 # broker called.
@@ -167,14 +169,16 @@ target_compile_definitions(driver-binance PRIVATE
 target_link_libraries(driver-binance PRIVATE cmdatl_core)
 # Each built-in broker's backtest driver, compiled as a backtest fetching its history compiles it (never run here: it
 # would call the broker), with the broker.hpp the build writes.
-foreach(broker IN ITEMS kis kiwoom tossinvest alpaca upbit binance)
-  add_executable(backtest-builtin-${broker} ${PROJECT_SOURCE_DIR}/driver/backtest/main.cpp)
-  target_include_directories(backtest-builtin-${broker} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
-  )
-  target_compile_definitions(backtest-builtin-${broker} PRIVATE CMDATL_FETCH_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}")
-  target_link_libraries(backtest-builtin-${broker} PRIVATE cmdatl_core Threads::Threads)
-endforeach()
+if(CMDATL_BUILD_DRIVER_CHECKS)
+  foreach(broker IN ITEMS kis kiwoom tossinvest alpaca upbit binance)
+    add_executable(backtest-builtin-${broker} ${PROJECT_SOURCE_DIR}/driver/backtest/main.cpp)
+    target_include_directories(backtest-builtin-${broker} PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
+    )
+    target_compile_definitions(backtest-builtin-${broker} PRIVATE CMDATL_FETCH_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}")
+    target_link_libraries(backtest-builtin-${broker} PRIVATE cmdatl_core Threads::Threads)
+  endforeach()
+endif()
 # A broker folder's account driver, compiled here as a run's build compiles it, against a fixture adapter over the
 # library's mock broker and one whose client states none of what a run reads at its start (it must compile, and
 # refuse at start).
