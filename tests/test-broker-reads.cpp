@@ -1915,14 +1915,15 @@ struct DatedBars : HookedSession {
 /** @brief The stand-in with a market-data session that proves its day from bars, as for a broker without a calendar. */
 struct UndatedStandIn : StandIn {
   std::unique_ptr<DatedBars> bars_ = std::make_unique<DatedBars>(client_, atl::mock::MockAccount{});
-  cmdatl::TradedToday<DatedBars> traded_{
-    *bars_, cmdatl::market_of_word("kr"), {"005930", "000660"}, [this] {
+  atl::live::TradedToday<DatedBars> traded_{
+    *bars_, atl::Country::KR, atl::strategy::SessionWindow::krx(),
+    {{atl::Country::KR, atl::Venue::COMBINED, "005930"}, {atl::Country::KR, atl::Venue::COMBINED, "000660"}}, [this] {
       return times_.back();
     }
   };
 
   /** @brief The market-data session. @return It. */
-  cmdatl::TradedToday<DatedBars>& market() {
+  atl::live::TradedToday<DatedBars>& market() {
     return traded_;
   }
 };

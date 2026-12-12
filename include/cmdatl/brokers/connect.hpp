@@ -8,6 +8,7 @@
 #include "./stores.hpp"
 
 #include <algotradelib/broker>
+#include <algotradelib/krx>
 #include <algotradelib/network>
 
 #include <boost/asio/ssl/context.hpp>
@@ -61,7 +62,7 @@ Connection<Client> connect_bars(const std::string& login, const std::string& opt
   if (is_demo(config) != facts_of<Client>().demo_bars_ || options != "{}") {
     throw std::invalid_argument("a bar source reads the login its facts name and takes no options");
   }
-  set_tape(config);
+  algotradelib::krx::use_krx_tape(config);
   Connection<Client> out;
   if constexpr (HasNoAccount<Client>::value) {
     out.account_ = Traits::no_account();

@@ -7,7 +7,7 @@
 // Where the traits say a demo account's market data comes from the real login (KIS: a demo host refuses reference data
 // and the holiday calendar, `EGW02006`), it is read with the traits' `no_account()`, which cannot trade, as the
 // library's `example-live-program` does. Every client is paced at one request a second, the rate a KIS demo key is
-// refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`brokers::set_tape`).
+// refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`krx::use_krx_tape`).
 // A broker that lists its accounts (Alpaca, Kiwoom, Toss) has its number learned by `auth login` and stored in the
 // login (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the
 // broker and binds the account's session to the account the broker lists, before the account is opened. A broker whose
@@ -22,6 +22,8 @@
 #include "./operator.hpp"
 
 #include <algotradelib/broker>
+#include <algotradelib/krx>
+#include <algotradelib/live>
 #include <algotradelib/network>
 
 #include <boost/asio/ssl/context.hpp>
@@ -131,7 +133,7 @@ std::optional<std::string> read_builtin_logins(
     effective.number_ = account_id;
   }
   // One tape for every read, set on each config: bars never come from another book than the quotes.
-  brokers::set_tape(trading);
+  algotradelib::krx::use_krx_tape(trading);
   brokers::set_holdings_scope(trading);
   if constexpr (algotradelib::BrokerSetup<Traits>::demo_needs_real_market_data) {
     if (!demo) {
@@ -146,7 +148,7 @@ std::optional<std::string> read_builtin_logins(
     if (brokers::is_demo(real)) {
       return "the login stored as " + std::string(facts.word_) + "/real is a demo login";
     }
-    brokers::set_tape(real);
+    algotradelib::krx::use_krx_tape(real);
     market = std::move(real);
   }
   return std::nullopt;
@@ -203,8 +205,9 @@ public:
   /** @brief The broker's account. */
   using Account = typename algotradelib::BrokerTraits<Client>::Account;
   /** @brief The session market data is read from: the broker's, or `TradedToday` over it without a calendar. */
-  using MarketSession =
-    std::conditional_t<algotradelib::BrokerCaps<Client>::has_calendar, Session, TradedToday<Session>>;
+  using MarketSession = std::conditional_t<
+    algotradelib::BrokerCaps<Client>::has_calendar, Session, algotradelib::live::TradedToday<Session>
+  >;
 
   /**
    * @brief Builds the clients.
@@ -265,7 +268,13 @@ public:
     if constexpr (!atl::BrokerCaps<Client>::has_calendar) {
       // Built over the session once it is bound, never over an unbound one.
       if (trading_) {
-        traded_.emplace(market_ ? *market_ : *trading_, account_market_, symbols_);
+        std::vector<atl::InstrumentId> instruments;
+        for (const auto& symbol : symbols_) {
+          instruments.push_back(instrument_of(account_market_, symbol));
+        }
+        traded_.emplace(
+          market_ ? *market_ : *trading_, account_market_.country_, account_market_.window_, std::move(instruments)
+        );
       }
     }
     return check;
@@ -347,7 +356,7 @@ private:
   std::vector<std::string> symbols_;
   std::optional<Session> trading_;
   std::optional<Session> market_;
-  std::optional<TradedToday<Session>> traded_;
+  std::optional<algotradelib::live::TradedToday<Session>> traded_;
 };
 
 } // namespace cmdatl

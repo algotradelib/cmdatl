@@ -1776,6 +1776,12 @@ TEST_CASE("a KIS run reads KRX's tape on every config it builds on demo and on r
   }
 }
 
+/** @brief Whether the market-data session of a built-in broker's account proves its own trading day. */
+template <typename Client>
+constexpr bool proves_day = atl::live::ProvesTradingDay<
+  std::remove_reference_t<decltype(std::declval<cmdatl::BuiltinSessions<Client>&>().market())>
+>::value;
+
 TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from a login that names its account") {
   using KiwoomBroker = cmdatl::driver::BuiltinAccountBroker<atl::kiwoom::KiwoomBlockingClient>;
   using cmdatl::driver::BuiltinBrokerTest;
@@ -1813,6 +1819,10 @@ TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from
   wider.limits_.phases_ = {"open", "post_close"};
   KiwoomBroker phased;
   CHECK(phased.identify(json::object{}, wider, {demo}, effective, market_data));
+  static_assert(
+    proves_day<atl::kiwoom::KiwoomBlockingClient> && !proves_day<atl::kis::KisBlockingClient>,
+    "only the session of a broker without a calendar proves its day"
+  );
   // A login stored before cmdatl learned the account is refused with the login to run again.
   KiwoomBroker unnamed;
   CHECK(unnamed.identify(
@@ -3458,7 +3468,7 @@ TEST_CASE("a built-in bar source binds an account that cannot trade where its br
   CHECK(kis.account_id_.empty());
   // The KIS client states no config to read back: the tape is checked on the setting connect_bars applies.
   atl::kis::KisConfig tape;
-  cmdatl::brokers::set_tape(tape);
+  atl::krx::use_krx_tape(tape);
   CHECK(tape.market_tape_ == atl::kis::MarketTape::KRX);
   const auto kiwoom = cmdatl::brokers::connect_bars<atl::kiwoom::KiwoomBlockingClient>(
     R"({"appkey":"k","secretkey":"s","demo":false})", "{}"

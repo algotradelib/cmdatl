@@ -89,15 +89,11 @@ constexpr const builtin::Facts& facts_of() {
 template <typename Client>
 inline constexpr bool has_facts = builtin::find(algotradelib::BrokerTraits<Client>::name) != nullptr;
 
-/** @brief C++17 detection of a config's members `is_demo_` (`HasDemo`) and `market_tape_` (`HasTape`). */
+/** @brief C++17 detection of a config's member `is_demo_`. */
 template <typename Config, typename = void>
 struct HasDemo : std::false_type {};
 template <typename Config>
 struct HasDemo<Config, std::void_t<decltype(std::declval<Config&>().is_demo_)>> : std::true_type {};
-template <typename Config, typename = void>
-struct HasTape : std::false_type {};
-template <typename Config>
-struct HasTape<Config, std::void_t<decltype(std::declval<Config&>().market_tape_)>> : std::true_type {};
 /** @brief C++17 detection of a config's `token_identity()`: a broker that saves an access token (Alpaca has none). */
 template <typename Config, typename = void>
 struct HasTokenIdentity : std::false_type {};
@@ -145,20 +141,6 @@ bool is_demo(const Config& config) {
   } else {
     static_cast<void>(config);
     return false;
-  }
-}
-
-/**
- * @brief Reads KRX's tape alone wherever a config chooses one (KIS, Kiwoom; the library's default is KRX and NXT
- *   combined), so a daily bar closes at 15:30 and bars never come from another book than the quotes.
- * @param config The config.
- */
-template <typename Config>
-void set_tape(Config& config) {
-  if constexpr (HasTape<Config>::value) {
-    config.market_tape_ = decltype(config.market_tape_)::KRX;
-  } else {
-    static_cast<void>(config);
   }
 }
 

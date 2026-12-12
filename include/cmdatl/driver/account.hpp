@@ -40,6 +40,7 @@
 #include "./stream.hpp"
 
 #include <algotradelib/broker>
+#include <algotradelib/live>
 #include <algotradelib/network>
 #include <algotradelib/runner>
 #include <algotradelib/strategy>
@@ -851,7 +852,7 @@ int run_account(
       }
       // A session that proves today from the day's trades (`TradedToday`) does not cover it before the first one.
       const auto local = trading_market.window_.local_date(now());
-      if (!ProvesTradingDay<Market>::value && !calendar.value().is_trading_day(local)) {
+      if (!atl::live::ProvesTradingDay<Market>::value && !calendar.value().is_trading_day(local)) {
         return run_error(
           base, Exit::FAILED, "run.reference_unreadable", "the trading calendar does not cover today",
           "nothing was sent; start the run again"
@@ -1173,7 +1174,7 @@ int run_account(
     }
     wiring.schedule_.tick_ = std::chrono::seconds(10);
     // A day proven from its trades is read every minute until it is (no request after); a broker's calendar, six-hourly.
-    wiring.schedule_.calendar_ = ProvesTradingDay<Market>::value ?
+    wiring.schedule_.calendar_ = atl::live::ProvesTradingDay<Market>::value ?
       std::chrono::nanoseconds(std::chrono::seconds(60)) :
       std::chrono::nanoseconds(std::chrono::hours(6));
     // Intraday bars every iteration, so a bar is fed within about a cadence of its end; daily bars once a minute.

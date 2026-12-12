@@ -110,7 +110,7 @@ public:
     ) {
       return run_error(base, Exit::FAILED, "auth.account_mismatch", *mismatch, ACCOUNT_MISMATCH_NEXT);
     }
-    // The feed the row names: KRX's tape wherever a config chooses one (`brokers::set_tape`).
+    // The feed the row names: KRX's tape wherever a config chooses one (`krx::use_krx_tape`).
     const auto& facts = brokers::facts_of<Client>();
     const auto feed = facts.feed_.empty() ? std::string() : ", " + std::string(facts.feed_);
     market_data = market_config_ ? std::string(facts.word_) + "-real (read only)" + feed : "own" + feed;
