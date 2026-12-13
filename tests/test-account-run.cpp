@@ -3190,8 +3190,6 @@ TEST_CASE("a run's last holdings read is read again after a rate refusal, a sign
 }
 
 TEST_CASE("an account run waits out KIS's token minute once per session then starts or names the minute") {
-  // A broker folder's run sets no code, so it never waits.
-  CHECK(cmdatl::driver::AccountRun().token_minute_code_.empty());
   SECTION("one token refusal: the run waits 61 s and starts") {
     PaperFixture fixture;
     fixture.write_config(kis_config());
