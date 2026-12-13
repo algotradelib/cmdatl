@@ -40,6 +40,36 @@ constexpr algotradelib::Venue order_route_of() {
 }
 
 /**
+ * @brief Whether a row asks for the login and names the market the library states for the broker.
+ * @tparam Traits The client's traits.
+ * @param row The row.
+ * @return True when they agree.
+ */
+template <typename Traits>
+constexpr bool agrees_with_library(const builtin::Facts& row) {
+  using Setup = algotradelib::BrokerSetup<Traits>;
+  if (row.field_count_ != Setup::login_fields.size() || !Setup::market) {
+    return false;
+  }
+  for (const auto& stated : Setup::login_fields) {
+    std::size_t found = 0;
+    for (std::size_t i = 0; i < row.field_count_; ++i) {
+      const auto& field = row.fields_[i];
+      found += field.json_ == stated.name_ && field.default_ == stated.default_ &&
+          (field.optional_ || !field.default_.empty()) == stated.optional_ ?
+        1 :
+        0;
+    }
+    if (found != 1) {
+      return false;
+    }
+  }
+  return builtin::market_row(row.market_).currency_ == Setup::market->currency_ &&
+    (row.market_ == "kr") == (Setup::market->venue_ == algotradelib::Venue::COMBINED) &&
+    (!Setup::requires_order_venue || order_route_of<Traits>() == Setup::market->order_venue_);
+}
+
+/**
  * @brief The row of `builtin::FACTS` for a client, found at compile time; a client without one does not compile.
  * @tparam Client A blocking client.
  * @return The row.
@@ -50,6 +80,9 @@ constexpr const builtin::Facts& facts_of() {
   constexpr auto unnamed = algotradelib::Venue::UNSPECIFIED;
   constexpr const builtin::Facts* row = builtin::find(Traits::name);
   static_assert(row != nullptr, "the client has no row in cmdatl's builtin::FACTS (core/builtins.hpp)");
+  static_assert(
+    agrees_with_library<Traits>(*row), "a builtin::FACTS row's login fields or market are not the library's"
+  );
   // A fixed window phases only KRX: any other market's phase comes from the broker's stated session hours.
   static_assert(
     row->market_ == "kr" || algotradelib::BrokerCaps<Client>::has_calendar_sessions,
@@ -75,11 +108,6 @@ constexpr const builtin::Facts& facts_of() {
 template <typename Client>
 inline constexpr bool has_facts = builtin::find(algotradelib::BrokerTraits<Client>::name) != nullptr;
 
-/** @brief C++17 detection of a config's member `is_demo_`. */
-template <typename Config, typename = void>
-struct HasDemo : std::false_type {};
-template <typename Config>
-struct HasDemo<Config, std::void_t<decltype(std::declval<Config&>().is_demo_)>> : std::true_type {};
 /** @brief C++17 detection of a config's `token_identity()`: a broker that saves an access token (Alpaca has none). */
 template <typename Config, typename = void>
 struct HasTokenIdentity : std::false_type {};
@@ -102,50 +130,6 @@ struct DepthLanes<
   /** @brief The stream's own. */
   static constexpr bool (*accepts)(const algotradelib::InstrumentId&) = &Traits::DepthStream::accepts;
 };
-
-/** @brief C++17 detection of a config's holdings settings (`holdings_venue_` and both scopes: Kiwoom). */
-template <typename Config, typename = void>
-struct HasHoldingsScope : std::false_type {};
-template <typename Config>
-struct HasHoldingsScope<
-  Config,
-  std::void_t<
-    decltype(std::declval<Config&>().holdings_venue_), decltype(std::declval<Config&>().holdings_position_scope_),
-    decltype(std::declval<Config&>().holdings_sellable_scope_)
-  >
-> : std::true_type {};
-
-/**
- * @brief Whether a config is a demo login's.
- * @param config The config.
- * @return Its `is_demo_` where it has one, else false (a broker without a demo).
- */
-template <typename Config>
-bool is_demo(const Config& config) {
-  if constexpr (HasDemo<Config>::value) {
-    return config.is_demo_;
-  } else {
-    static_cast<void>(config);
-    return false;
-  }
-}
-
-/**
- * @brief States, where a config has the settings, what the broker leaves undocumented (Kiwoom): the KRX holdings request
- *   lists every position, the venue only pricing it, and a row's tradable quantity covers the whole holding; asserted
- *   on one demo share (2026-10-06), and checked on the real account before its first order.
- * @param config The config.
- */
-template <typename Config>
-void set_holdings_scope(Config& config) {
-  if constexpr (HasHoldingsScope<Config>::value) {
-    config.holdings_venue_ = algotradelib::Venue::KRX;
-    config.holdings_position_scope_ = decltype(config.holdings_position_scope_)::VALUATION_ONLY;
-    config.holdings_sellable_scope_ = decltype(config.holdings_sellable_scope_)::WHOLE_HOLDING;
-  } else {
-    static_cast<void>(config);
-  }
-}
 
 /**
  * @brief Reads a stored login with the library's loaders, as a run will: the config, and the account where the login
@@ -260,8 +244,8 @@ std::vector<std::string> served_intervals() {
 template <typename Client>
 Entry entry() {
   Entry out{
-    &facts_of<Client>(), HasDemo<typename algotradelib::BrokerTraits<Client>::Config>::value, &read_login<Client>, {},
-    algotradelib::BrokerCaps<Client>::has_buying_power,
+    &facts_of<Client>(), algotradelib::BrokerSetup<algotradelib::BrokerTraits<Client>>::has_demo, &read_login<Client>,
+    {}, algotradelib::BrokerCaps<Client>::has_buying_power,
     HasTokenIdentity<typename algotradelib::BrokerTraits<Client>::Config>::value
   };
   // Only an account cmdatl trades needs its number: a bar source's login (Kiwoom, Toss) is stored as typed.

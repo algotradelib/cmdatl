@@ -12,6 +12,7 @@
 
 #include <algotradelib/broker>
 #include <algotradelib/strategy>
+#include <algotradelib/us>
 
 #include <chrono>
 #include <cstdint>
@@ -46,32 +47,27 @@ struct AccountMarket {
  *   USDT.
  */
 inline AccountMarket market_of_word(const std::string& word) {
+  namespace atl = algotradelib;
   AccountMarket market;
-  if (word == "crypto" || word == "crypto-usdt") {
+  const auto take = [&market, &word](const atl::BrokerMarket& stated, const char* source) {
     market.word_ = word;
-    market.venue_ = algotradelib::Venue::UNSPECIFIED;
-    if (word == "crypto-usdt") {
-      market.currency_ = algotradelib::Currency{"USDT"};
-    }
-    market.window_.open_ = std::chrono::minutes(0);
-    market.window_.close_ = std::chrono::hours(24);
-    market.window_.utc_offset_ = std::chrono::minutes(0);
-    market.window_.source_ = "continuous trading, days counted in UTC (cmdatl's crypto market)";
-    return market;
-  }
-  if (word != "us") {
+    market.country_ = stated.country_;
+    market.venue_ = stated.venue_;
+    market.currency_ = atl::Currency(stated.currency_);
+    market.window_ = {stated.open_, stated.close_, stated.utc_offset_, source};
+  };
+  if (word == "us") {
+    take(
+      atl::us::MARKET, "US regular session, 09:30-16:00 at UTC-5 (cmdatl's us market; daylight saving is not modelled)"
+    );
+  } else if (word == "crypto" || word == "crypto-usdt") {
+    take(
+      {atl::Country::KR, atl::Venue::UNSPECIFIED, atl::Venue::UNSPECIFIED, word == "crypto" ? "KRW" : "USDT"},
+      "continuous trading, days counted in UTC (cmdatl's crypto market)"
+    );
+  } else {
     market.word_ = "kr";
-    return market;
   }
-  market.word_ = "us";
-  market.country_ = algotradelib::Country::US;
-  market.venue_ = algotradelib::Venue::UNSPECIFIED;
-  market.currency_ = algotradelib::Currency::usd();
-  market.window_.open_ = std::chrono::hours(9) + std::chrono::minutes(30);
-  market.window_.close_ = std::chrono::hours(16);
-  market.window_.utc_offset_ = std::chrono::hours(-5);
-  market.window_.source_ =
-    "US regular session, 09:30-16:00 at UTC-5 (cmdatl's us market; daylight saving is not modelled)";
   return market;
 }
 

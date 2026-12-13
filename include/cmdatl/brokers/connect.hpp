@@ -59,7 +59,7 @@ Connection<Client> connect_bars(const std::string& login, const std::string& opt
   using Traits = algotradelib::BrokerTraits<Client>;
   typename Traits::Config config;
   config.from_json_text(login, "the stored login");
-  if (is_demo(config) != facts_of<Client>().demo_bars_ || options != "{}") {
+  if (algotradelib::is_demo_login(config) != facts_of<Client>().demo_bars_ || options != "{}") {
     throw std::invalid_argument("a bar source reads the login its facts name and takes no options");
   }
   algotradelib::krx::use_krx_tape(config);
@@ -67,7 +67,7 @@ Connection<Client> connect_bars(const std::string& login, const std::string& opt
   if constexpr (HasNoAccount<Client>::value) {
     out.account_ = Traits::no_account();
   }
-  out.tls_ = broker_tls();
+  out.tls_ = algotradelib::network::verified_tls();
   out.client_ = paced_client<Client>(*out.tls_, std::move(config), run_client_stores());
   return out;
 }
@@ -91,7 +91,7 @@ std::string discover_account(
     typename atl::BrokerTraits<Client>::Config config;
     config.from_json_text(login, "the login");
     // The context outlives the client, which is destroyed first.
-    const auto tls = broker_tls();
+    const auto tls = atl::network::verified_tls();
     const auto client = paced_client<Client>(*tls, std::move(config), stores);
     const auto resolved = atl::resolve_account(*client, std::nullopt, std::string_view());
     if (!resolved) {

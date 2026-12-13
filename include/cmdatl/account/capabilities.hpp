@@ -3,6 +3,7 @@
 #include "../brokers/derive.hpp"
 
 #include <algotradelib/broker>
+#include <algotradelib/krx>
 
 #include <boost/json.hpp>
 
@@ -30,7 +31,7 @@ boost::json::object account_capabilities(bool clock) {
 /**
  * @brief What cmdatl assumes about an account where its broker does not say: `trading_day_from_bars` where the broker
  *   publishes no calendar (today trades once the operator file's first symbols have traded today, `TradedToday`), and
- *   `holdings_valuation_only` where cmdatl states the holdings read's scope (`brokers::set_holdings_scope`).
+ *   `holdings_valuation_only` where cmdatl states the holdings read's scope (`krx::assume_whole_holdings`).
  * @tparam Session The account's trading session.
  * @return The words; empty for a broker that states both.
  */
@@ -40,7 +41,7 @@ boost::json::array account_assumptions() {
   if constexpr (!Session::Caps::has_calendar) {
     out.emplace_back("trading_day_from_bars");
   }
-  if constexpr (brokers::HasHoldingsScope<typename Session::Traits::Config>::value) {
+  if constexpr (algotradelib::krx::needs_holdings_scope<typename Session::Traits::Config>) {
     out.emplace_back("holdings_valuation_only");
   }
   return out;

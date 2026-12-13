@@ -118,7 +118,9 @@ std::optional<std::string> read_builtin_logins(
       }
     }
     const std::string account_id(number->get_string());
-    if (const auto mismatch = account_mismatch(config.number_, demo, account_id, brokers::is_demo(trading))) {
+    if (
+      const auto mismatch = account_mismatch(config.number_, demo, account_id, algotradelib::is_demo_login(trading))
+    ) {
       return mismatch;
     }
     effective.number_ = account_id;
@@ -127,14 +129,16 @@ std::optional<std::string> read_builtin_logins(
     if (account_id.empty()) {
       return std::string("the stored login could not be read; log in again");
     }
-    if (const auto mismatch = account_mismatch(config.number_, demo, account_id, brokers::is_demo(trading))) {
+    if (
+      const auto mismatch = account_mismatch(config.number_, demo, account_id, algotradelib::is_demo_login(trading))
+    ) {
       return mismatch;
     }
     effective.number_ = account_id;
   }
   // One tape for every read, set on each config: bars never come from another book than the quotes.
   algotradelib::krx::use_krx_tape(trading);
-  brokers::set_holdings_scope(trading);
+  algotradelib::krx::assume_whole_holdings(trading);
   if constexpr (algotradelib::BrokerSetup<Traits>::demo_needs_real_market_data) {
     if (!demo) {
       return std::nullopt;
@@ -145,7 +149,7 @@ std::optional<std::string> read_builtin_logins(
     } catch (const std::exception&) {
       return std::string("the stored real login could not be read; log in again");
     }
-    if (brokers::is_demo(real)) {
+    if (algotradelib::is_demo_login(real)) {
       return "the login stored as " + std::string(facts.word_) + "/real is a demo login";
     }
     algotradelib::krx::use_krx_tape(real);
@@ -187,27 +191,23 @@ struct AccountCheck {
 };
 
 /**
- * @brief A built-in account's two sessions: the account's, and where the traits say so on demo the real login's with
- *   `no_account()`, for market data; every client paced at one request a second, on the shared token store and calendar cache.
- *
- * For a broker that publishes no trading calendar the market-data session is `TradedToday` over it, which states today
- * open once the operator file's first symbols have traded today. Constructing them sends nothing; the account's session
- * exists only after `bind`.
+ * @brief A built-in account's two sessions (the library's `live::BrokerSessions`) on cmdatl's stores, every client paced
+ *   at one request a second. Constructing them sends nothing; the sessions exist only after `bind`.
  * @tparam Client The broker's blocking client.
  */
 template <typename Client>
 class BuiltinSessions {
 public:
+  /** @brief The library's pair. */
+  using Sessions = algotradelib::live::BrokerSessions<Client>;
   /** @brief The broker's session. */
-  using Session = algotradelib::BlockingSession<Client>;
+  using Session = typename Sessions::Session;
+  /** @brief The session market data is read from. */
+  using MarketSession = typename Sessions::MarketSession;
   /** @brief The broker's config. */
   using Config = typename algotradelib::BrokerTraits<Client>::Config;
   /** @brief The broker's account. */
   using Account = typename algotradelib::BrokerTraits<Client>::Account;
-  /** @brief The session market data is read from: the broker's, or `TradedToday` over it without a calendar. */
-  using MarketSession = std::conditional_t<
-    algotradelib::BrokerCaps<Client>::has_calendar, Session, algotradelib::live::TradedToday<Session>
-  >;
 
   /**
    * @brief Builds the clients.
@@ -217,26 +217,17 @@ public:
    * @param config The operator's file: the account's market and symbols.
    */
   BuiltinSessions(Config trading, Account account, std::optional<Config> market, const OperatorConfig& config)
-  : tls_(broker_tls()),
+  : tls_(algotradelib::network::verified_tls()),
     stores_(run_client_stores()),
-    client_(paced_client<Client>(*tls_, std::move(trading), stores_)),
-    account_(std::move(account)),
-    account_market_(account_market(config)),
-    symbols_(config.limits_.symbols_) {
-    if constexpr (algotradelib::BrokerSetup<algotradelib::BrokerTraits<Client>>::demo_needs_real_market_data) {
-      if (market) {
-        // No account: a session that cannot trade, so a swap by mistake places nothing.
-        market_.emplace(
-          paced_client<Client>(*tls_, std::move(*market), stores_), algotradelib::BrokerTraits<Client>::no_account()
-        );
-      }
-    } else {
-      static_cast<void>(market);
+    sessions_(
+      paced_client<Client>(*tls_, std::move(trading), stores_),
+      market ? paced_client<Client>(*tls_, std::move(*market), stores_) : nullptr
+    ),
+    account_(std::move(account)) {
+    for (const auto& symbol : config.limits_.symbols_) {
+      instruments_.push_back(instrument_of(account_market(config), symbol));
     }
   }
-
-  BuiltinSessions(const BuiltinSessions&) = delete;
-  BuiltinSessions& operator=(const BuiltinSessions&) = delete;
 
   /** @brief The TLS context the clients borrow. */
   boost::asio::ssl::context& tls() noexcept {
@@ -245,7 +236,7 @@ public:
 
   /** @brief The account's paced client. */
   const std::shared_ptr<Client>& client() const noexcept {
-    return client_;
+    return sessions_.client();
   }
 
   /**
@@ -255,29 +246,13 @@ public:
    * @return Confirmed, a mismatch, or an unanswered listing; the session is bound only when confirmed.
    */
   AccountCheck bind(const std::string& number) {
-    namespace atl = algotradelib;
-    AccountCheck check;
-    traded_.reset();
-    trading_.reset();
-    if constexpr (!atl::BrokerCaps<Client>::has_account_discovery) {
-      static_cast<void>(number);
-      trading_.emplace(client_, account_);
+    if constexpr (algotradelib::BrokerCaps<Client>::has_account_discovery) {
+      return listed_account(number);
     } else {
-      check = listed_account(number);
+      static_cast<void>(number);
+      sessions_.bind(account_, instruments_);
+      return {};
     }
-    if constexpr (!atl::BrokerCaps<Client>::has_calendar) {
-      // Built over the session once it is bound, never over an unbound one.
-      if (trading_) {
-        std::vector<atl::InstrumentId> instruments;
-        for (const auto& symbol : symbols_) {
-          instruments.push_back(instrument_of(account_market_, symbol));
-        }
-        traded_.emplace(
-          market_ ? *market_ : *trading_, account_market_.country_, account_market_.window_, std::move(instruments)
-        );
-      }
-    }
-    return check;
   }
 
   /**
@@ -285,24 +260,15 @@ public:
    * @throws std::logic_error before a successful `bind`.
    */
   Session& trading() {
-    if (!trading_) {
-      throw std::logic_error("the account's session is used before it is bound to the account");
-    }
-    return *trading_;
+    return sessions_.trading();
   }
 
   /**
-   * @brief The session market data is read from: the real login's on demo, else the account's, under `TradedToday`
-   *   for a broker without a calendar.
+   * @brief The session market data is read from.
    * @throws std::logic_error before a successful `bind`.
    */
   MarketSession& market() {
-    auto& bound = trading();
-    if constexpr (algotradelib::BrokerCaps<Client>::has_calendar) {
-      return market_ ? *market_ : bound;
-    } else {
-      return *traded_;
-    }
+    return sessions_.market();
   }
 
 private:
@@ -314,11 +280,11 @@ private:
   AccountCheck listed_account(const std::string& number) {
     namespace atl = algotradelib;
     AccountCheck check;
-    auto resolved = atl::resolve_account(*client_, std::nullopt, number);
+    auto resolved = atl::resolve_account(*client(), std::nullopt, number);
     // The library matches without separators; the number names the account's directory and journal, so only the
     // broker's own spelling is one account.
     if (resolved && resolved.value().display_number_ == number) {
-      trading_.emplace(client_, std::move(resolved.value().selector_));
+      sessions_.bind(std::move(resolved.value().selector_), instruments_);
       return check;
     }
     check.confirmed_ = false;
@@ -347,16 +313,12 @@ private:
     return check;
   }
 
-  // First, so the clients and sessions that borrow it are destroyed before it.
+  // First, so the clients that borrow it are destroyed before it.
   std::unique_ptr<boost::asio::ssl::context> tls_;
   algotradelib::network::ClientStores stores_;
-  std::shared_ptr<Client> client_;
+  Sessions sessions_;
   Account account_;
-  AccountMarket account_market_;
-  std::vector<std::string> symbols_;
-  std::optional<Session> trading_;
-  std::optional<Session> market_;
-  std::optional<algotradelib::live::TradedToday<Session>> traded_;
+  std::vector<algotradelib::InstrumentId> instruments_;
 };
 
 } // namespace cmdatl
