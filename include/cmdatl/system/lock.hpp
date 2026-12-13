@@ -11,6 +11,8 @@
 
 #include "./files.hpp"
 
+#include <algotradelib/src/runner/file_lock.hpp>
+
 #include <boost/json.hpp>
 
 #include <cerrno>
@@ -21,7 +23,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <thread>
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -40,24 +41,20 @@ inline constexpr std::chrono::milliseconds LOCK_STEP{20};
 inline constexpr std::size_t MAX_OWNER_BYTES = 4096;
 
 #if !defined(_WIN32)
-/** @brief The file a held lock is on, by device and inode, so a check needs no descriptor of its own. */
-struct LockIdentity {
-  /** @brief The lock's path. */
-  std::string path_;
-  /** @brief Its device. */
-  dev_t dev_{0};
-  /** @brief Its inode. */
-  ino_t ino_{0};
-
-  /**
-   * @brief Whether the file at the lock's path is still the one that was locked.
-   * @return Whether it is; false when the path cannot be read.
-   */
-  bool still_at_path() const {
-    struct stat info{};
-    return !path_.empty() && ::stat(path_.c_str(), &info) == 0 && info.st_dev == dev_ && info.st_ino == ino_;
+/** @brief The calls the account's lock makes: `open_lifted`, and `sys::fstat` for the fault test. */
+struct LockCalls {
+  /** @brief `open_lifted`. @param path The path. @param flags The flags. @param mode The mode. @return As `open`. */
+  static int open(const char* path, int flags, mode_t mode) {
+    return open_lifted(path, flags, mode);
+  }
+  /** @brief `sys::fstat`. @param fd The descriptor. @param info Where the status goes. @return As `fstat`. */
+  static int fstat(int fd, struct stat* info) {
+    return sys::fstat(fd, info);
   }
 };
+
+/** @brief The file a held lock is on (`runner::LockIdentity`). */
+using LockIdentity = algotradelib::runner::LockIdentity;
 
 /**
  * @brief Reads the owner record beside a lock, without the lock: opened without following a link or blocking, a
@@ -102,19 +99,6 @@ inline std::string holder_text(const std::string& dir) {
   return text.empty() ? "another process" : text;
 }
 
-/**
- * @brief Whether an open descriptor is the file now at a path (same device and inode).
- * @param fd The descriptor.
- * @param path The path.
- * @return False when either cannot be read, or they differ.
- */
-inline bool same_file(int fd, const std::string& path) {
-  struct stat by_fd{};
-  struct stat by_path{};
-  return sys::fstat(fd, &by_fd) == 0 && ::stat(path.c_str(), &by_path) == 0 && by_fd.st_dev == by_path.st_dev &&
-    by_fd.st_ino == by_path.st_ino;
-}
-
 /** @brief The exclusive lock on an account's `lock` file, held for a command's whole duration. */
 class OwnerLock {
 public:
@@ -130,7 +114,7 @@ public:
    * @brief Names the lock of an account's directory; nothing is opened yet.
    * @param dir The account's directory.
    */
-  explicit OwnerLock(std::string dir) : dir_(std::move(dir)), path_(dir_ + "/lock") {}
+  explicit OwnerLock(std::string dir) : dir_(std::move(dir)), lock_(dir_ + "/lock") {}
 
   OwnerLock(const OwnerLock&) = delete;
   OwnerLock& operator=(const OwnerLock&) = delete;
@@ -141,9 +125,7 @@ public:
   ~OwnerLock() = default;
 
   /**
-   * @brief Takes the lock: the file opened without following a link (one name, a regular file), `flock` tried every
-   *   20 ms, and the locked descriptor checked to be the file at the path; a file replaced while this process waits,
-   *   or before its check, is opened again.
+   * @brief Takes the lock (`runner::FileLock::acquire`), tried every 20 ms.
    * @param timeout How long to wait for another holder; none when the owner record names a run.
    * @param interrupted Whether SIGINT or SIGTERM arrived; checked on every pass.
    * @param on_wait Called once, after the first refused try, with who holds it.
@@ -153,76 +135,45 @@ public:
     std::chrono::milliseconds timeout, const std::function<bool()>& interrupted,
     const std::function<void(const std::string&)>& on_wait
   ) {
-    const auto until = std::chrono::steady_clock::now() + timeout;
-    bool told = false;
-    while (true) {
-      fd_.reset(open_lifted(path_.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600));
-      if (fd_.get() < 0) {
-        error_ = "the account's lock " + path_ + " cannot be opened: " + std::strerror(errno);
-        return Outcome::FAILED;
+    using Taken = algotradelib::runner::FileLock<LockCalls>::Outcome;
+    bool run_holds = false;
+    const auto taken = lock_.acquire(timeout, LOCK_STEP, interrupted, [&]() {
+      const auto holder = holder_text(dir_);
+      // A run holds its account for its life: busy at once when the record names one (it only describes; a
+      // missing or stale record waits as for a command).
+      if (holder.rfind("run ", 0) == 0) {
+        error_ = holder;
+        run_holds = true;
+        return false;
       }
-      int status_error = 0;
-      if (!single_regular(fd_.get(), status_error)) {
-        error_ = status_error != 0 ?
-          "the account's lock " + path_ + " cannot be checked: " + std::strerror(status_error) :
-          "the account's lock " + path_ + " is not a regular file with one name";
-        fd_.reset();
-        return Outcome::FAILED;
-      }
-      bool locked = false;
-      while (true) {
-        if (::flock(fd_.get(), LOCK_EX | LOCK_NB) == 0) {
-          locked = true;
-          break;
-        }
-        if (errno != EWOULDBLOCK && errno != EINTR) {
-          error_ = "the account's lock " + path_ + " cannot be taken: " + std::strerror(errno);
-          fd_.reset();
-          return Outcome::FAILED;
-        }
-        if (interrupted()) {
-          fd_.reset();
-          return Outcome::INTERRUPTED;
-        }
-        if (!told) {
-          told = true;
-          const auto holder = holder_text(dir_);
-          // A run holds its account for its life: busy at once when the record names one (it only describes; a
-          // missing or stale record waits as for a command).
-          if (holder.rfind("run ", 0) == 0) {
-            error_ = holder;
-            fd_.reset();
-            return Outcome::BUSY;
-          }
-          on_wait(holder);
-        }
-        if (std::chrono::steady_clock::now() >= until) {
-          error_ = holder_text(dir_);
-          fd_.reset();
-          return Outcome::BUSY;
-        }
-        std::this_thread::sleep_for(LOCK_STEP);
-        if (!same_file(fd_.get(), path_)) {
-          // The lock file was replaced while this process waited: wait on the one now at the path.
-          break;
-        }
-      }
-      struct stat by_fd{};
-      if (locked && sys::fstat(fd_.get(), &by_fd) == 0 && same_file(fd_.get(), path_)) {
-        identity_ = LockIdentity{path_, by_fd.st_dev, by_fd.st_ino};
-        held_ = true;
+      on_wait(holder);
+      return true;
+    });
+    const std::string lock = "the account's lock " + path();
+    switch (taken) {
+      case Taken::HELD:
         return Outcome::HELD;
-      }
-      // The lock file was replaced while this process waited: lock the one now at the path.
-      fd_.reset();
-      if (interrupted()) {
-        return Outcome::INTERRUPTED;
-      }
-      if (std::chrono::steady_clock::now() >= until) {
-        error_ = holder_text(dir_);
+      case Taken::BUSY:
+        if (!run_holds) {
+          error_ = holder_text(dir_);
+        }
         return Outcome::BUSY;
-      }
+      case Taken::INTERRUPTED:
+        return Outcome::INTERRUPTED;
+      case Taken::OPEN_FAILED:
+        error_ = lock + " cannot be opened: " + std::strerror(lock_.error_number());
+        break;
+      case Taken::CHECK_FAILED:
+        error_ = lock + " cannot be checked: " + std::strerror(lock_.error_number());
+        break;
+      case Taken::NOT_SINGLE:
+        error_ = lock + " is not a regular file with one name";
+        break;
+      case Taken::LOCK_FAILED:
+        error_ = lock + " cannot be taken: " + std::strerror(lock_.error_number());
+        break;
     }
+    return Outcome::FAILED;
   }
 
   /**
@@ -230,7 +181,7 @@ public:
    * @return Whether it does.
    */
   bool held() const noexcept {
-    return held_;
+    return lock_.held();
   }
 
   /**
@@ -246,7 +197,7 @@ public:
    * @return The path.
    */
   const std::string& path() const noexcept {
-    return path_;
+    return lock_.path();
   }
 
   /**
@@ -254,7 +205,7 @@ public:
    * @return The identity; empty when not held.
    */
   const LockIdentity& identity() const noexcept {
-    return identity_;
+    return lock_.identity();
   }
 
   /**
@@ -262,7 +213,7 @@ public:
    * @return Whether it is; false when not held.
    */
   bool still_at_path() const {
-    return held_ && identity_.still_at_path();
+    return lock_.still_at_path();
   }
 
   /**
@@ -275,10 +226,7 @@ public:
 
 private:
   std::string dir_;
-  std::string path_;
-  ScopedFd fd_;
-  LockIdentity identity_;
-  bool held_{false};
+  algotradelib::runner::FileLock<LockCalls> lock_;
   std::string error_;
 };
 
