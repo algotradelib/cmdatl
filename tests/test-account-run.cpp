@@ -3268,7 +3268,7 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
     const ScopedVariable cache("XDG_CACHE_HOME", (dir.path() / "cache").string());
     const auto folder = dir.path() / "cache" / "cmdatl" / "tokens";
     CHECK(cmdatl::token_folder() == folder.string());
-    const auto store = cmdatl::driver::run_token_store();
+    const auto store = cmdatl::run_client_stores().tokens_;
     for (const auto& made : {dir.path() / "cache", dir.path() / "cache" / "cmdatl", folder}) {
       INFO(made);
       REQUIRE(std::filesystem::is_directory(made));
@@ -3288,7 +3288,7 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
       (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write)
     );
     std::filesystem::permissions(folder, std::filesystem::perms::owner_all | std::filesystem::perms::group_read);
-    const auto refused = cmdatl::driver::run_token_store()->lock(id);
+    const auto refused = cmdatl::run_client_stores().tokens_->lock(id);
     REQUIRE(!refused);
     CHECK(refused.error().broker_code_ == "token_store");
     const auto next = cmdatl::driver::read_failure_next(refused.error(), "otherwise");
@@ -3307,7 +3307,7 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
     const ScopedVariable home("HOME", std::nullopt);
     CHECK(!cmdatl::token_folder());
     // No folder named: the store refuses at its first use, before a client could request a token.
-    const auto refused = cmdatl::driver::run_token_store()->lock(atl::network::token_identity("kis", "demo", "KEY"));
+    const auto refused = cmdatl::run_client_stores().tokens_->lock(atl::network::token_identity("kis", "demo", "KEY"));
     REQUIRE(!refused);
     CHECK(refused.error().broker_code_ == "token_store");
   }

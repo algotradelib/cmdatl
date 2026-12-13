@@ -662,7 +662,7 @@ int run_account(
   // The account's lock, held for the run's life: the agent commands and another run answer busy. A command's hold is
   // waited out for at most 10 s, as a command waits; another run's is busy at once.
   std::error_code ec;
-  if (make_private_dirs(run.account_dir_) != 0 || !std::filesystem::is_directory(run.account_dir_, ec)) {
+  if (make_private_folders(run.account_dir_) != 0 || !std::filesystem::is_directory(run.account_dir_, ec)) {
     return run_error(
       base, Exit::FAILED, "state.unavailable", "the account's directory cannot be made: " + run.account_dir_
     );

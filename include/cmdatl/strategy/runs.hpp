@@ -567,7 +567,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       );
     }
     const std::filesystem::path dir = *where;
-    if (make_private_dirs(dir.parent_path()) != 0 || ::mkdir(dir.c_str(), 0700) != 0) {
+    if (make_private_folders(dir.parent_path()) != 0 || ::mkdir(dir.c_str(), 0700) != 0) {
       return error_reply(Exit::FAILED, "file.unwritable", "the run's directory " + dir.string() + " cannot be made");
     }
     DirGuard guard(dir);

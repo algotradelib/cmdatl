@@ -24,7 +24,6 @@ namespace atl = algotradelib;
 namespace json = boost::json;
 
 using cmdatl::account_mismatch;
-using cmdatl::run_token_store;
 
 struct BuiltinBrokerTest;
 
@@ -119,7 +118,7 @@ public:
 
   /**
    * @brief Builds the sessions and trades: every client paced at one request a second, its tokens shared
-   *   through `run_token_store()`; where the broker lists its accounts, the session is bound to the one it lists as the
+   *   through `run_client_stores()`; where the broker lists its accounts, the session is bound to the one it lists as the
    *   operator file's number with one listing first, before the account's directory and lock; then the order stream,
    *   when asked.
    * @tparam Program The program.

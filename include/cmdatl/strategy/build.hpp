@@ -280,7 +280,7 @@ inline Written write_if_changed(const std::filesystem::path& target, const std::
   if (read_file(target, old) && old == text) {
     return Written::UNCHANGED;
   }
-  if (make_private_dirs(target.parent_path()) != 0) {
+  if (make_private_folders(target.parent_path()) != 0) {
     return Written::FAILED;
   }
   return replace_file(target, text) == 0 ? Written::REPLACED : Written::FAILED;
@@ -765,7 +765,7 @@ inline std::optional<Reply> build_driver(
     package, extra
   );
   const std::filesystem::path shape = std::filesystem::path(*root) / name;
-  if (make_private_dirs(shape) != 0) {
+  if (make_private_folders(shape) != 0) {
     return error_reply(Exit::FAILED, "cache.unavailable", "the build cache " + shape.string() + " cannot be made");
   }
   // The tag that tells backup tools the builds can be made again, when the cache has none.
@@ -791,7 +791,7 @@ inline std::optional<Reply> build_driver(
   const auto next = shape / "next";
   remove_stale_temporaries(src);
   std::filesystem::remove_all(next, ec);
-  if (make_private_dirs(next) != 0) {
+  if (make_private_folders(next) != 0) {
     return error_reply(Exit::FAILED, "cache.unavailable", "the build cache " + next.string() + " cannot be made");
   }
   progress(

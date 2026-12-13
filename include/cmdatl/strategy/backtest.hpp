@@ -147,7 +147,7 @@ public:
    */
   explicit ScratchCopy(const std::string& root) {
     const auto parent = std::filesystem::path(root).parent_path() / "backtests";
-    if (make_private_dirs(parent) != 0) {
+    if (make_private_folders(parent) != 0) {
       return;
     }
     std::string pattern = (parent / "XXXXXX").string();

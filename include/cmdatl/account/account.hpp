@@ -695,7 +695,7 @@ private:
       );
       return nullptr;
     }
-    if (const int error = make_private_dirs(*dir)) {
+    if (const int error = make_private_folders(*dir)) {
       refusal = error_reply(
         Exit::FAILED, "state.unavailable",
         "the account's directory " + *dir + " cannot be made: " + std::strerror(error),

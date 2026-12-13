@@ -5,6 +5,8 @@
 
 #include "./syscalls.hpp"
 
+#include <algotradelib/src/network/folders.hpp>
+
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
@@ -22,21 +24,12 @@
 namespace cmdatl {
 
 /**
- * @brief A folder of cmdatl's cache: `$XDG_CACHE_HOME/cmdatl/<name>` when that is set and absolute, else
- *   `$HOME/.cache/cmdatl/<name>` when `HOME` is.
+ * @brief A folder of cmdatl's cache: `cmdatl/<name>` in the user's cache (`network::cache_folder`).
  * @param name The folder's name, such as `drivers`.
  * @return The folder, or nothing.
  */
 inline std::optional<std::string> cache_folder(const char* name) {
-  const char* xdg = std::getenv("XDG_CACHE_HOME");
-  if (xdg != nullptr && *xdg == '/') {
-    return (std::filesystem::path(xdg) / "cmdatl" / name).lexically_normal().string();
-  }
-  const char* home = std::getenv("HOME");
-  if (home != nullptr && *home == '/') {
-    return (std::filesystem::path(home) / ".cache" / "cmdatl" / name).lexically_normal().string();
-  }
-  return std::nullopt;
+  return algotradelib::network::cache_folder(std::filesystem::path("cmdatl") / name);
 }
 
 /**
@@ -48,25 +41,7 @@ inline std::optional<std::string> token_folder() {
 }
 
 #if !defined(_WIN32)
-/**
- * @brief Creates a directory and its missing parents, each new one `0700`.
- * @param dir The directory.
- * @return 0, or the error number.
- */
-inline int make_private_dirs(const std::filesystem::path& dir) {
-  std::filesystem::path at;
-  for (const auto& part : dir) {
-    at /= part;
-    if (::mkdir(at.c_str(), 0700) != 0 && errno != EEXIST) {
-      return errno;
-    }
-  }
-  struct stat info{};
-  if (::stat(dir.c_str(), &info) != 0) {
-    return errno;
-  }
-  return S_ISDIR(info.st_mode) ? 0 : ENOTDIR;
-}
+using algotradelib::network::make_private_folders;
 #endif
 
 /**

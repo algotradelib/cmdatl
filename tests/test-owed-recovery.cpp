@@ -431,7 +431,7 @@ Ran owed_run(
       ::_exit(90);
     }
     const auto account_dir = *cmdatl::account_dir(*snapshot.config_);
-    if (cmdatl::make_private_dirs(account_dir) != 0) {
+    if (cmdatl::make_private_folders(account_dir) != 0) {
       ::_exit(91);
     }
     const auto journal_path = account_dir + "/journal.jsonl";
