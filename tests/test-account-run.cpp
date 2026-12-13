@@ -2916,7 +2916,7 @@ TEST_CASE("a broker folder's driver connects only with the options cmdatl run ch
   CHECK(reply.at("error").at("code") == "usage.bad_value");
 }
 
-TEST_CASE("a read before the start waits as each refusal asks and notes the wait first") {
+TEST_CASE("a read before the start notes each wait in cmdatl's words first") {
   using cmdatl::driver::StartRead;
   const auto scripted = [](std::vector<atl::Result<int>> answers, std::size_t& reads) {
     return [answers, &reads]() {
@@ -2946,41 +2946,6 @@ TEST_CASE("a read before the start waits as each refusal asks and notes the wait
     CHECK(clock.now() == t0 + std::chrono::seconds(2));
   }
 
-  SECTION("rate then token then rate then rate: four reads and the fourth refusal returned as a rate refusal") {
-    atl::runner::ManualClock clock(t0);
-    std::size_t reads = 0;
-    std::vector<std::string> notes;
-    cmdatl::driver::StartBudget budget;
-    budget.token_minute_code_ = "EGW00133";
-    budget.short_ = "KIS";
-    const auto answer = cmdatl::driver::read_at_start(
-      scripted(
-        {atl::Result<int>(rate_refusal()), atl::Result<int>(token_refusal()), atl::Result<int>(rate_refusal()),
-          atl::Result<int>(rate_refusal()), atl::Result<int>(7)},
-        reads
-      ),
-      clock,
-      [&](const std::string& line) {
-        notes.push_back(line);
-      },
-      budget
-    );
-    CHECK(!answer.answer_);
-    CHECK(answer.refused_ == StartRead::RATE);
-    CHECK(reads == 4);
-    CHECK(notes.size() == 3);
-    CHECK(budget.token_waited_);
-    CHECK(clock.now() == t0 + std::chrono::seconds(2 + 61 + 2));
-    // The session's token wait is spent: a later read's token refusal returns at once.
-    std::size_t again = 0;
-    const auto later = cmdatl::driver::read_at_start(
-      scripted({atl::Result<int>(token_refusal())}, again), clock, [](const std::string&) {}, budget
-    );
-    CHECK(later.refused_ == StartRead::TOKEN);
-    CHECK(again == 1);
-    CHECK(clock.now() == t0 + std::chrono::seconds(65));
-  }
-
   SECTION("a retry_after of 5 s waits 5 s") {
     atl::runner::ManualClock clock(t0);
     std::size_t reads = 0;
@@ -3000,69 +2965,7 @@ TEST_CASE("a read before the start waits as each refusal asks and notes the wait
     CHECK(noted.find("reading again in 5 s") != std::string::npos);
   }
 
-  SECTION("a retry_after above the limit or unrepresentable returns at once with no wait and no second read") {
-    for (
-      const auto asked : {cmdatl::driver::START_RATE_WAIT_LIMIT + std::chrono::seconds(1), std::chrono::seconds::max()}
-    ) {
-      atl::runner::ManualClock clock(t0);
-      std::size_t reads = 0;
-      cmdatl::driver::StartBudget budget;
-      auto refused = rate_refusal();
-      refused.retry_after_ = asked;
-      bool noted = false;
-      const auto answer = cmdatl::driver::read_at_start(
-        scripted({atl::Result<int>(refused), atl::Result<int>(7)}, reads), clock,
-        [&](const std::string&) {
-          noted = true;
-        },
-        budget
-      );
-      CHECK(!answer.answer_);
-      CHECK(answer.refused_ == StartRead::LONG_WAIT);
-      CHECK(cmdatl::driver::start_read_next(answer.refused_, "") == cmdatl::START_LONG_WAIT_NEXT);
-      CHECK(reads == 1);
-      CHECK(!noted);
-      CHECK(clock.waits() == 0);
-      CHECK(clock.now() == t0);
-    }
-  }
-
-  SECTION("a protocol error and an authentication error with another code are read once") {
-    atl::runner::ManualClock clock(t0);
-    cmdatl::driver::StartBudget budget;
-    budget.token_minute_code_ = "EGW00133";
-    atl::BrokerError protocol;
-    protocol.category_ = atl::ErrorCategory::PROTOCOL;
-    auto other = token_refusal();
-    other.broker_code_ = "EGW00123";
-    for (const auto& error : {protocol, other}) {
-      std::size_t reads = 0;
-      bool noted = false;
-      const auto answer = cmdatl::driver::read_at_start(
-        scripted({atl::Result<int>(error), atl::Result<int>(7)}, reads), clock,
-        [&](const std::string&) {
-          noted = true;
-        },
-        budget
-      );
-      CHECK(!answer.answer_);
-      CHECK(answer.refused_ == StartRead::NONE);
-      CHECK(reads == 1);
-      CHECK(!noted);
-    }
-    CHECK(clock.now() == t0);
-    CHECK(!budget.token_waited_);
-    // A broker folder's budget names no code: an authentication error without one is not a token refusal.
-    cmdatl::driver::StartBudget folder;
-    auto uncoded = token_refusal();
-    uncoded.broker_code_.clear();
-    std::size_t reads = 0;
-    const auto answer = cmdatl::driver::read_at_start(
-      scripted({atl::Result<int>(uncoded), atl::Result<int>(7)}, reads), clock, [](const std::string&) {}, folder
-    );
-    CHECK(answer.refused_ == StartRead::NONE);
-    CHECK(reads == 1);
-  }
+  CHECK(cmdatl::driver::start_read_next(StartRead::LONG_WAIT, "") == cmdatl::START_LONG_WAIT_NEXT);
 }
 
 TEST_CASE("an account run reads the account again after a rate refusal and gives up naming the wait") {

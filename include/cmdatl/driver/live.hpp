@@ -85,6 +85,8 @@ inline Outcome outcome_of(atl::live::RunEnd end) {
       return Outcome::OWED_ORDER;
     case End::OWED_AT_END:
       return Outcome::OWED_AT_END;
+    case End::NOT_STARTED:
+      return Outcome::NOT_STARTED;
   }
   return Outcome::LOCAL_FAILURE;
 }
@@ -130,70 +132,44 @@ inline constexpr int FINAL_ROUNDS = 10;
 /** @brief How far the market moves between two finalization reads. */
 inline constexpr std::chrono::minutes FINAL_STEP{1};
 
-/** @brief How many times a read before the start is tried again after the broker refused it for its request rate. */
-inline constexpr int START_RATE_RETRIES = 2;
-
-/** @brief The wait before a read refused for the request rate is tried again, when the broker named none. */
-inline constexpr std::chrono::seconds START_RATE_WAIT{2};
-
-/** @brief The wait before a read whose access token the broker refused for its one-a-minute rule is tried again. */
-inline constexpr std::chrono::seconds START_TOKEN_WAIT{61};
-
-/** @brief The longest wait a broker's `retry_after_` may ask for before a start's read is tried again. */
-inline constexpr std::chrono::seconds START_RATE_WAIT_LIMIT = START_TOKEN_WAIT;
-
-/** @brief Which refusal ended a read before the start, so the reply can name the wait. */
-enum class StartRead {
-  /** @brief The read answered, or failed in a way that is not tried again. */
-  NONE,
-  /** @brief The broker refused it for its request rate, each time it was tried. */
-  RATE,
-  /** @brief The broker refused the session's access token for its one-a-minute rule, after the session's one wait. */
-  TOKEN,
-  /** @brief A signal arrived during a wait; the read was not tried again. */
-  INTERRUPTED,
-  /** @brief The broker asked for a wait above `START_RATE_WAIT_LIMIT`; nothing waited, the read not tried again. */
-  LONG_WAIT,
+/** @brief How a read before the start is tried again: a rate refusal twice, after its `retry_after_` up to 61 s or 2 s;
+ *  the token minute once a session, after 61 s. */
+inline constexpr atl::live::StartRetries START_RETRIES{
+  2, std::chrono::seconds(2), std::chrono::seconds(61), std::chrono::seconds(61)
 };
 
-/**
- * @brief What a session has used of its waits before the start, and its broker's token-minute rule: one wait for a
- *   second access token refused within a minute (KIS's), where the broker's traits name its code.
- */
-struct StartBudget {
-  /** @brief Whether the session's wait for the token minute was used. */
-  bool token_waited_{false};
-  /** @brief The broker's code for a second access token asked within a minute; empty for none (no wait). */
-  std::string_view token_minute_code_;
-  /** @brief The broker's short name, for the line noted before that wait. */
+/** @brief Which refusal ended a read before the start, so the reply can name the wait. */
+using StartRead = atl::live::StartRead;
+
+/** @brief A read before the start's last answer, and the refusal that ended it. */
+template <typename Answer>
+using StartAnswer = atl::live::StartAnswer<Answer>;
+
+/** @brief A session's token wait (`live::StartBudget`), and its broker's short name for the line noted before it. */
+struct StartBudget : atl::live::StartBudget {
+  /** @brief The broker's short name. */
   std::string_view short_;
 };
 
 /**
- * @brief A read before the start's last answer, and the refusal that ended it.
- * @tparam Answer The read's result type.
+ * @brief The line noted before a wait.
+ * @param wait The wait.
+ * @param broker The broker's short name.
+ * @return The line.
  */
-template <typename Answer>
-struct StartAnswer {
-  /** @brief The last answer. */
-  Answer answer_;
-  /** @brief The refusal that ended it; `NONE` when it answered. */
-  StartRead refused_{StartRead::NONE};
-};
+inline std::string start_wait_line(const atl::live::StartWait& wait, std::string_view broker) {
+  if (wait.kind_ == StartRead::TOKEN) {
+    return "cmdatl: " + std::string(broker) +
+      " issues one access token a minute and refused this one; reading again in " + std::to_string(wait.wait_.count()) +
+      " s (Ctrl-C stops; nothing was sent)";
+  }
+  return "cmdatl: the broker refused a read for its request rate; reading again in " +
+    std::to_string(wait.wait_.count()) + " s (" + std::to_string(wait.attempt_) + " of " +
+    std::to_string(wait.attempts_) + ")";
+}
 
 /**
- * @brief Reads, and reads again after a rate or token refusal, within bounds, waiting on the clock between reads.
- *
- * For reads before a run's start and a run's last holdings read only, never for a placement or a cancellation.
- * A refusal for the broker's request rate is read again at most `START_RATE_RETRIES` times per call.
- * Each of those waits is the broker's `retry_after_`, or `START_RATE_WAIT` when it named none or a negative one.
- * A `retry_after_` above `START_RATE_WAIT_LIMIT` is returned at once as `LONG_WAIT`, neither waited nor shortened.
- * A broker's one-token-a-minute refusal (a non-empty `budget.token_minute_code_`) is waited out once per session
- * (`START_TOKEN_WAIT`).
- * A second one on the same session, in this call or a later one, is returned at once.
- * Any other failure is returned at once, and the counts never reset when the kind of refusal changes.
- * Before each wait `note` is given a line saying so; after it, a signal returns `INTERRUPTED` without reading again,
- * unless `signal_ends` is false.
+ * @brief `live::read_at_start` within `START_RETRIES`, for reads before a run's start and a run's last holdings read.
  * @tparam Read A callable returning the library's `Result`.
  * @tparam Clock The clock: `wait_for(duration)`.
  * @tparam Note A callable taking the line, for the operator.
@@ -205,52 +181,17 @@ struct StartAnswer {
  * @return The last answer and the refusal that ended it.
  */
 template <typename Read, typename Clock, typename Note>
-auto read_at_start(Read&& read, Clock& clock, Note&& note, StartBudget& budget, bool signal_ends = true)
-  -> StartAnswer<std::decay_t<decltype(read())>> {
-  auto answer = read();
-  int rate_retries = 0;
-  while (!answer) {
-    const auto& error = answer.error();
-    std::chrono::seconds wait{0};
-    std::string line;
-    if (atl::error_category_is_rate_limit(error.category_)) {
-      if (rate_retries == START_RATE_RETRIES) {
-        return {std::move(answer), StartRead::RATE};
-      }
-      wait = error.retry_after_ && *error.retry_after_ >= std::chrono::seconds::zero() ?
-        *error.retry_after_ :
-        START_RATE_WAIT;
-      // Checked before any conversion to the clock's units: a long or unrepresentable delay is never waited.
-      if (wait > START_RATE_WAIT_LIMIT) {
-        return {std::move(answer), StartRead::LONG_WAIT};
-      }
-      ++rate_retries;
-      line = "cmdatl: the broker refused a read for its request rate; reading again in " +
-        std::to_string(wait.count()) + " s (" + std::to_string(rate_retries + 1) + " of " +
-        std::to_string(START_RATE_RETRIES + 1) + ")";
-    } else if (
-      error.category_ == atl::ErrorCategory::AUTHENTICATION && !budget.token_minute_code_.empty() &&
-      error.broker_code_ == budget.token_minute_code_
-    ) {
-      if (budget.token_waited_) {
-        return {std::move(answer), StartRead::TOKEN};
-      }
-      budget.token_waited_ = true;
-      wait = START_TOKEN_WAIT;
-      line = "cmdatl: " + std::string(budget.short_) +
-        " issues one access token a minute and refused this one; reading again in " + std::to_string(wait.count()) +
-        " s (Ctrl-C stops; nothing was sent)";
-    } else {
-      return {std::move(answer), StartRead::NONE};
+auto read_at_start(Read&& read, Clock& clock, Note&& note, StartBudget& budget, bool signal_ends = true) {
+  return atl::live::read_at_start(
+    std::forward<Read>(read), clock,
+    [&note, &budget](const atl::live::StartWait& wait) {
+      note(start_wait_line(wait, budget.short_));
+    },
+    budget, START_RETRIES,
+    [signal_ends] {
+      return signal_ends && interrupted();
     }
-    note(line);
-    clock.wait_for(wait);
-    if (signal_ends && interrupted()) {
-      return {std::move(answer), StartRead::INTERRUPTED};
-    }
-    answer = read();
-  }
-  return {std::move(answer), StartRead::NONE};
+  );
 }
 
 /**
@@ -451,12 +392,209 @@ struct counts_pricing_refusals<
   Strategy, std::void_t<decltype(std::declval<const Strategy&>().pricing_refusals().total())>
 > : std::true_type {};
 
+namespace live_detail {
+
+// Empties the run's readers when `trade` returns: its figures, then the boundary's sessions.
+class Detach {
+public:
+  Detach(const Wiring* wiring, bool session) : wiring_(wiring), session_(session) {}
+  Detach(const Detach&) = delete;
+  Detach& operator=(const Detach&) = delete;
+  ~Detach() {
+    if (wiring_->run_view_ != nullptr) {
+      *wiring_->run_view_ = RunView{};
+    }
+    if (session_ && wiring_->session_to_boundary_) {
+      wiring_->session_to_boundary_({}, {});
+    }
+  }
+
+private:
+  const Wiring* wiring_;
+  bool session_;
+};
+
+// The book counts by value, so the end and a pending `book_missing` outlive the source.
+class BookSync {
+public:
+  explicit BookSync(std::function<void()>* sync) : sync_(sync) {}
+  BookSync(const BookSync&) = delete;
+  BookSync& operator=(const BookSync&) = delete;
+  ~BookSync() {
+    if (sync_ != nullptr && *sync_) {
+      // The last copy is best effort: an allocation failing here leaves the counts of the slice before.
+      try {
+        (*sync_)();
+      } catch (...) {
+      }
+      *sync_ = {};
+    }
+  }
+
+private:
+  std::function<void()>* sync_;
+};
+
+// cmdatl's part of a run, between the library's steps (`live::trade`).
+template <typename Clock, typename Ready, typename Closed, typename Stream>
+struct RailHooks : atl::live::RunHooks {
+  const Wiring* wiring_;
+  Clock* clock_;
+  Ready* ready_;
+  Closed* closed_;
+  std::ostream* err_;
+  Stream* stream_;
+  Traded* traded_;
+  StartBudget* budget_;
+  // The instrument whose reference read a signal ended; empty for none.
+  std::string interrupted_;
+
+  template <typename Runner>
+  Detach bound(Runner& runner) {
+    const bool intraday = atl::bar_interval_length(wiring_->interval_) && wiring_->session_to_boundary_;
+    if (intraday) {
+      wiring_->session_to_boundary_(
+        [&runner]() {
+          return runner.batch_session();
+        },
+        [&runner]() {
+          return runner.session_now();
+        }
+      );
+    }
+    return Detach(wiring_, intraday);
+  }
+
+  template <typename Runner>
+  void recovered(Runner& runner, bool ok) {
+    *err_ << "recovery: " << runner.obligations().size() << " placement(s) owed after restore\n";
+    auto* view = wiring_->run_view_;
+    if (ok && view != nullptr && wiring_->limits_.run_budget_) {
+      view->summary_ = [&runner]() {
+        return runner.run_recovery();
+      };
+      view->cash_ = [&runner]() {
+        return runner.run_cash();
+      };
+      view->holding_ = [&runner](const atl::InstrumentId& id) {
+        return runner.run_holding(id);
+      };
+    }
+  }
+
+  // Lot size and price grid, once, read again after a rate or token refusal, within bounds.
+  template <typename MarketData>
+  auto reference(MarketData& market_data, const atl::InstrumentId& instrument) {
+    auto read = read_at_start(
+      [&market_data, &instrument]() {
+        return market_data.instrument(instrument);
+      },
+      *clock_,
+      [this](const std::string& line) {
+        if (wiring_->start_note_) {
+          wiring_->start_note_(line);
+        }
+      },
+      *budget_
+    );
+    if (read.refused_ == StartRead::INTERRUPTED) {
+      interrupted_ = instrument.symbol_;
+    } else if (!read.answer_) {
+      traded_->start_read_ = read.refused_;
+    }
+    return std::move(read.answer_);
+  }
+
+  template <typename Run>
+  auto source(Run& run) {
+    if constexpr (std::is_same<Stream, NoOrderStream>::value) {
+      return run.source();
+    } else {
+      return run.source(*stream_);
+    }
+  }
+
+  template <typename Source, typename Loop, typename Runner>
+  BookSync built(Source& source, Loop& loop, Runner&) {
+    if constexpr (Runner::takes_records) {
+      // The run's mock vendor: each value released at the first data poll at or after its time, stamped by the loop.
+      using Record = typename Runner::DataRecord;
+      std::vector<typename atl::mock::DataFeed<Record>::Entry> entries;
+      for (const auto& point : wiring_->data_) {
+        Record record;
+        record.name_ = point.name_;
+        record.instrument_ = point.instrument_;
+        record.value_ = point.value_;
+        entries.emplace_back(point.at_, record);
+      }
+      loop.set_data_poll(atl::mock::DataFeed<Record>(std::move(entries)));
+    }
+#if defined(CMDATL_DEPTH_STREAM)
+    if constexpr (atl::is_depth_stream<Stream>) {
+      if (wiring_->book_sync_ != nullptr && wiring_->book_counts_ != nullptr) {
+        *wiring_->book_sync_ = [&source, counts = wiring_->book_counts_]() {
+          counts->attached_ = source.tops_attached();
+          counts->missing_ = source.tops_missing();
+          if (!counts->first_missing_ && source.first_missing()) {
+            const auto& first = *source.first_missing();
+            counts->first_missing_ = std::make_pair(first.instrument_.symbol_, first.period_end_);
+          }
+        };
+        return BookSync(wiring_->book_sync_);
+      }
+    }
+#endif
+    static_cast<void>(source);
+    return BookSync(nullptr);
+  }
+
+  bool ready() {
+    return (*ready_)();
+  }
+
+  template <typename Runner>
+  void ran(Runner& runner, const atl::runner::LoopReport& report) {
+    if constexpr (counts_pricing_refusals<std::decay_t<decltype(runner.strategy())>>::value) {
+      traded_->pricing_refused_ = static_cast<std::size_t>(runner.strategy().pricing_refusals().total());
+    }
+    *err_
+      << "loop: " << report.iterations_ << " iteration(s), " << report.blocked_ << " blocked, "
+      << report.plans_withheld_ << " plan(s) withheld, " << report.orders_guard_refused_ << " refused by the guard, "
+      << report.orders_binding_refused_ << " refused before sending, final gate "
+      << (report.final_gate_ ? atl::strategy::halt_reason_name(*report.final_gate_) : std::string_view("none"))
+      << ", closing wait " << std::chrono::duration_cast<std::chrono::milliseconds>(report.closing_waited_).count()
+      << " ms" << (report.closing_wait_expired_ ? " (expired)" : "") << '\n';
+  }
+
+  template <typename Runner>
+  std::size_t others(Runner& runner) {
+    return others_of(runner.context().portfolio().working_, wiring_->withheld_);
+  }
+
+  void closed() {
+    (*closed_)();
+  }
+
+  template <typename Runner>
+  void confirmed(Runner& runner, int rounds) {
+    *err_ << "finalization: " << rounds << " round(s), " << runner.obligations().size() << " owed\n";
+  }
+
+  template <typename Runner>
+  void ended(Runner&, const atl::live::RunResult& result) {
+    if (result.end_ == atl::live::RunEnd::RECOVERY_HALTED) {
+      *err_ << "HALTED: " << result.detail_ << '\n';
+    } else if (outcome_of(result.end_) == Outcome::LOCAL_FAILURE) {
+      *err_ << "LOCAL FAILURE: " << result.detail_ << '\n';
+    }
+  }
+};
+
+} // namespace live_detail
+
 /**
- * @brief Trades a strategy on a session through its journal, in the order the runner requires: bind through the
- *   journal; refuse `on_fill`; recover; read each instrument's reference data; build the source on the journal with the
- *   bar query and the buying-power currencies; build and configure the loop; call `on_ready`; run; then finalize:
- *   close the session to placements and read holdings and the order list, one market minute apart, until the runner
- *   owes nothing, `nothing_rests` holds and no local failure stands; map the ending.
+ * @brief Trades a strategy on a session through its journal: the library's run (`live::trade`) with cmdatl's part
+ *   between its steps. A program with `on_fill` is refused before recovery.
  *
  * **This places orders**, through the session (the run's placement boundary).
  * Exceptions from the clock (the bound, a halted market) and the session propagate: the caller treats them as an
@@ -494,192 +632,32 @@ Traded trade_on_rails(
   atl::runner::StopSource& stop, Clock clock, Ready&& on_ready, Rests&& nothing_rests, Closed&& on_closed,
   std::ostream& err, Stream* stream = nullptr
 ) {
-  Traded traded;
-  // Through the journal: without it an order in flight when the process dies leaves no trace.
-  atl::live::LiveRun<Strategy, Session, MarketData, Journal, Clock> run(
-    session, market_data, journal, std::move(strategy), wiring, clock
-  );
-  auto& bound = run.bound_runner();
-  using Bound = std::decay_t<decltype(bound)>;
-  // A live runner never calls on_fill: such a program would silently skip its own logic. Refused before recovery,
-  // since binding sent nothing.
-  if constexpr (Bound::on_fill_never_fires) {
-    traded.outcome_ = Outcome::ON_FILL_UNSUPPORTED;
-    traded.detail_ = "the program defines on_fill, which a live runner never calls";
-    return traded;
-  }
-  struct TakeSessionBack {
-    const Wiring* wiring_;
-    ~TakeSessionBack() {
-      if (wiring_ != nullptr && wiring_->session_to_boundary_) {
-        wiring_->session_to_boundary_({}, {});
-      }
-    }
-  } take_session_back{nullptr};
-  if (atl::bar_interval_length(wiring.interval_) && wiring.session_to_boundary_) {
-    wiring.session_to_boundary_(
-      [&bound]() {
-        return bound.batch_session();
-      },
-      [&bound]() {
-        return bound.session_now();
-      }
-    );
-    take_session_back.wiring_ = &wiring;
-  }
-  // Whatever a previous process left owed is withheld until the broker's lists resolve it.
-  const bool recovered = run.recover();
-  err << "recovery: " << bound.obligations().size() << " placement(s) owed after restore\n";
-  if (!recovered) {
-    take_ending(traded, run.take_result());
-    if (traded.outcome_ == Outcome::RECOVERY_HALTED) {
-      err << "HALTED: " << traded.detail_ << '\n';
-    }
-    return traded;
-  }
-  struct Unview {
-    RunView* view_;
-    ~Unview() {
-      if (view_ != nullptr) {
-        *view_ = RunView{};
-      }
-    }
-  } unview{wiring.run_view_};
-  if (wiring.run_view_ != nullptr && wiring.limits_.run_budget_) {
-    wiring.run_view_->summary_ = [&bound]() {
-      return bound.run_recovery();
-    };
-    wiring.run_view_->cash_ = [&bound]() {
-      return bound.run_cash();
-    };
-    wiring.run_view_->holding_ = [&bound](const atl::InstrumentId& id) {
-      return bound.run_holding(id);
-    };
-  }
-  // Lot size and price grid, once: no order can be priced without them, and the loop does not poll them.
-  // Read again after a rate or token refusal, within bounds, before anything is started.
-  StartBudget own_budget;
-  auto& budget = wiring.start_budget_ != nullptr ? *wiring.start_budget_ : own_budget;
-  const auto note = [&wiring](const std::string& line) {
-    if (wiring.start_note_) {
-      wiring.start_note_(line);
-    }
-  };
-  for (const auto& instrument : wiring.universe_) {
-    auto reference = read_at_start(
-      [&market_data, &instrument]() {
-        return market_data.instrument(instrument);
-      },
-      clock, note, budget
-    );
-    if (reference.refused_ == StartRead::INTERRUPTED) {
-      traded.outcome_ = Outcome::INTERRUPTED;
-      traded.detail_ = "a signal arrived while reference data for " + instrument.symbol_ + " waited to be read again";
-      return traded;
-    }
-    if (!reference.answer_) {
-      traded.outcome_ = Outcome::REFERENCE_UNREADABLE;
-      traded.detail_ = "reference data for " + instrument.symbol_ + ": " + reference.answer_.error().message_;
-      traded.start_read_ = reference.refused_;
-      return traded;
-    }
-    if (!run.set_reference(instrument, std::move(reference.answer_.value()))) {
-      take_ending(traded, run.take_result());
-      return traded;
-    }
-  }
-  auto source = [&]() {
-    if constexpr (std::is_same<Stream, NoOrderStream>::value) {
-      static_cast<void>(stream);
-      return run.source();
-    } else {
-      return run.source(*stream);
-    }
-  }();
-#if defined(CMDATL_DEPTH_STREAM)
-  // The book counts by value, so the end and a pending `book_missing` outlive the source.
-  struct BookSync {
-    std::function<void()>* sync_;
-    ~BookSync() {
-      if (sync_ != nullptr && *sync_) {
-        // The last copy is best effort: an allocation failing here leaves the counts of the slice before.
-        try {
-          (*sync_)();
-        } catch (...) {
-        }
-        *sync_ = {};
-      }
-    }
-  } book_sync{nullptr};
-  if constexpr (atl::is_depth_stream<Stream>) {
-    if (wiring.book_sync_ != nullptr && wiring.book_counts_ != nullptr) {
-      *wiring.book_sync_ = [&source, counts = wiring.book_counts_]() {
-        counts->attached_ = source.tops_attached();
-        counts->missing_ = source.tops_missing();
-        if (!counts->first_missing_ && source.first_missing()) {
-          const auto& first = *source.first_missing();
-          counts->first_missing_ = std::make_pair(first.instrument_.symbol_, first.period_end_);
-        }
-      };
-      book_sync.sync_ = wiring.book_sync_;
-    }
-  }
-#endif
-  // No control file: the driver stops on a signal.
-  auto loop = run.loop(source);
-  if constexpr (Bound::takes_records) {
-    // The run's mock vendor: each value released at the first data poll at or after its time, stamped by the loop.
-    using Record = typename Bound::DataRecord;
-    std::vector<typename atl::mock::DataFeed<Record>::Entry> entries;
-    for (const auto& point : wiring.data_) {
-      Record record;
-      record.name_ = point.name_;
-      record.instrument_ = point.instrument_;
-      record.value_ = point.value_;
-      entries.emplace_back(point.at_, record);
-    }
-    loop.set_data_poll(atl::mock::DataFeed<Record>(std::move(entries)));
-  }
-  if (!on_ready()) {
-    traded.outcome_ = Outcome::NOT_STARTED;
-    traded.detail_ = "the run did not start";
-    return traded;
-  }
-  const auto& report = run.run(loop, stop);
-  if constexpr (counts_pricing_refusals<std::decay_t<decltype(bound.strategy())>>::value) {
-    traded.pricing_refused_ = static_cast<std::size_t>(bound.strategy().pricing_refusals().total());
-  }
-  err
-    << "loop: " << report.iterations_ << " iteration(s), " << report.blocked_ << " blocked, " << report.plans_withheld_
-    << " plan(s) withheld, " << report.orders_guard_refused_ << " refused by the guard, "
-    << report.orders_binding_refused_ << " refused before sending, final gate "
-    << (report.final_gate_ ? atl::strategy::halt_reason_name(*report.final_gate_) : std::string_view("none"))
-    << ", closing wait " << std::chrono::duration_cast<std::chrono::milliseconds>(report.closing_waited_).count()
-    << " ms" << (report.closing_wait_expired_ ? " (expired)" : "") << '\n';
-  const auto others = [&]() {
-    return others_of(bound.context().portfolio().working_, wiring.withheld_);
-  };
-  if (!run.ending(others)) {
-    take_ending(traded, run.take_result());
-    if (traded.outcome_ == Outcome::LOCAL_FAILURE) {
-      err << "LOCAL FAILURE: " << traded.detail_ << '\n';
-    }
-    return traded;
-  }
-  // Finalization: a closing pass sends its cancellations and confirms nothing, so the journal still owes a withdrawn
-  // order until the history is read. Nothing is placed from here on.
   static_assert(
     std::is_same<std::void_t<decltype(session.close())>, void>::value,
     "a run's session is its placement boundary: close() refuses every later placement"
   );
-  run.close();
-  on_closed();
-  const int rounds = run.confirm(source, nothing_rests);
-  err << "finalization: " << rounds << " round(s), " << bound.obligations().size() << " owed\n";
-  run.final_ending(nothing_rests);
-  take_ending(traded, run.take_result());
-  if (traded.outcome_ == Outcome::LOCAL_FAILURE) {
-    err << "LOCAL FAILURE: " << traded.detail_ << '\n';
+  Traded traded;
+  StartBudget own_budget;
+  live_detail::RailHooks<Clock, std::remove_reference_t<Ready>, std::remove_reference_t<Closed>, Stream> hooks;
+  hooks.wiring_ = &wiring;
+  hooks.clock_ = &clock;
+  hooks.ready_ = &on_ready;
+  hooks.closed_ = &on_closed;
+  hooks.err_ = &err;
+  hooks.stream_ = stream;
+  hooks.traded_ = &traded;
+  hooks.budget_ = wiring.start_budget_ != nullptr ? wiring.start_budget_ : &own_budget;
+  take_ending(
+    traded,
+    atl::live::trade(
+      session, market_data, journal, std::move(strategy), wiring, stop, clock, std::forward<Rests>(nothing_rests), hooks
+    )
+  );
+  if (traded.outcome_ == Outcome::ON_FILL_UNSUPPORTED) {
+    traded.detail_ = "the program defines on_fill, which a live runner never calls";
+  } else if (!hooks.interrupted_.empty()) {
+    traded.outcome_ = Outcome::INTERRUPTED;
+    traded.detail_ = "a signal arrived while reference data for " + hooks.interrupted_ + " waited to be read again";
   }
   return traded;
 }
