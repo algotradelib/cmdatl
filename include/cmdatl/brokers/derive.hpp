@@ -55,10 +55,9 @@ constexpr bool agrees_with_library(const builtin::Facts& row) {
     std::size_t found = 0;
     for (std::size_t i = 0; i < row.field_count_; ++i) {
       const auto& field = row.fields_[i];
-      found += field.json_ == stated.name_ && field.default_ == stated.default_ &&
-          (field.optional_ || !field.default_.empty()) == stated.optional_ ?
-        1 :
-        0;
+      const bool same = field.json_ == stated.name_ && field.default_ == stated.default_ &&
+        (field.optional_ || !field.default_.empty()) == stated.optional_;
+      found += same ? 1 : 0;
     }
     if (found != 1) {
       return false;
