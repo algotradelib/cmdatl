@@ -91,7 +91,7 @@ std::optional<std::string> read_builtin_logins(
   constexpr const auto& facts = brokers::facts_of<Client>();
   const bool demo = config.env_ == "demo";
   try {
-    trading.from_json_text(documents[0], "the stored login");
+    trading = algotradelib::krx::login_config<typename Traits::Config>(documents[0], "the stored login", true);
     if constexpr (!discovers) {
       account.from_json_text(documents[0], "the stored login");
     }
@@ -136,23 +136,19 @@ std::optional<std::string> read_builtin_logins(
     }
     effective.number_ = account_id;
   }
-  // One tape for every read, set on each config: bars never come from another book than the quotes.
-  algotradelib::krx::use_krx_tape(trading);
-  algotradelib::krx::assume_whole_holdings(trading);
   if constexpr (algotradelib::BrokerSetup<Traits>::demo_needs_real_market_data) {
     if (!demo) {
       return std::nullopt;
     }
     typename Traits::Config real;
     try {
-      real.from_json_text(documents[1], "the stored real login");
+      real = algotradelib::krx::login_config<typename Traits::Config>(documents[1], "the stored real login", false);
     } catch (const std::exception&) {
       return std::string("the stored real login could not be read; log in again");
     }
     if (algotradelib::is_demo_login(real)) {
       return "the login stored as " + std::string(facts.word_) + "/real is a demo login";
     }
-    algotradelib::krx::use_krx_tape(real);
     market = std::move(real);
   }
   return std::nullopt;
@@ -243,7 +239,7 @@ public:
    * @brief Binds the account's session: where the broker lists its accounts, to the one it lists as the operator file's
    *   number (one listing request, which changes nothing at the broker); else to the login's account, sending nothing.
    * @param number The operator file's account number, as the broker writes it.
-   * @return Confirmed, a mismatch, or an unanswered listing; the session is bound only when confirmed.
+   * @return Confirmed, a mismatch, or an unanswered listing; the session is used only when confirmed.
    */
   AccountCheck bind(const std::string& number) {
     if constexpr (algotradelib::BrokerCaps<Client>::has_account_discovery) {
@@ -280,11 +276,10 @@ private:
   AccountCheck listed_account(const std::string& number) {
     namespace atl = algotradelib;
     AccountCheck check;
-    auto resolved = atl::resolve_account(*client(), std::nullopt, number);
+    const auto resolved = sessions_.bind_resolved(std::nullopt, number, instruments_);
     // The library matches without separators; the number names the account's directory and journal, so only the
     // broker's own spelling is one account.
     if (resolved && resolved.value().display_number_ == number) {
-      sessions_.bind(std::move(resolved.value().selector_), instruments_);
       return check;
     }
     check.confirmed_ = false;

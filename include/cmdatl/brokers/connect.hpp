@@ -57,12 +57,10 @@ struct Connection {
 template <typename Client>
 Connection<Client> connect_bars(const std::string& login, const std::string& options) {
   using Traits = algotradelib::BrokerTraits<Client>;
-  typename Traits::Config config;
-  config.from_json_text(login, "the stored login");
+  auto config = algotradelib::krx::login_config<typename Traits::Config>(login, "the stored login", false);
   if (algotradelib::is_demo_login(config) != facts_of<Client>().demo_bars_ || options != "{}") {
     throw std::invalid_argument("a bar source reads the login its facts name and takes no options");
   }
-  algotradelib::krx::use_krx_tape(config);
   Connection<Client> out;
   if constexpr (HasNoAccount<Client>::value) {
     out.account_ = Traits::no_account();
