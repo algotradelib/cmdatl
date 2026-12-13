@@ -239,7 +239,7 @@ public:
    * @brief Binds the account's session: where the broker lists its accounts, to the one it lists as the operator file's
    *   number (one listing request, which changes nothing at the broker); else to the login's account, sending nothing.
    * @param number The operator file's account number, as the broker writes it.
-   * @return Confirmed, a mismatch, or an unanswered listing; the session is used only when confirmed.
+   * @return Confirmed, a mismatch, or an unanswered listing; the session is bound only when confirmed.
    */
   AccountCheck bind(const std::string& number) {
     if constexpr (algotradelib::BrokerCaps<Client>::has_account_discovery) {
@@ -276,10 +276,11 @@ private:
   AccountCheck listed_account(const std::string& number) {
     namespace atl = algotradelib;
     AccountCheck check;
-    const auto resolved = sessions_.bind_resolved(std::nullopt, number, instruments_);
+    auto resolved = atl::resolve_account(*client(), std::nullopt, number);
     // The library matches without separators; the number names the account's directory and journal, so only the
     // broker's own spelling is one account.
     if (resolved && resolved.value().display_number_ == number) {
+      sessions_.bind(std::move(resolved.value().selector_), instruments_);
       return check;
     }
     check.confirmed_ = false;
