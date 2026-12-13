@@ -204,33 +204,11 @@ private:
   std::function<void()> after_step_;
 };
 
-/** @brief A `WallClock`'s slice: the heartbeat and the guard, then a return at the first signal, once. */
-struct WakeOnce {
-  /** @brief Called after every slice; may be empty. */
-  std::function<void()> after_slice_;
-  /** @brief Whether a stop signal has arrived. */
-  std::function<bool()> signalled_;
-  /** @brief Whether a wait has returned early. */
-  bool woke_{false};
-
-  /** @brief One slice ended. @return Whether the wait returns now. */
-  bool operator()() {
-    if (after_slice_) {
-      after_slice_();
-    }
-    if (!woke_ && signalled_()) {
-      woke_ = true;
-      return true;
-    }
-    return false;
-  }
-};
-
 /**
  * @brief A run's clock on a broker's account: the wall clock in slices of at most one second, so the loop takes up a
  *   signal's stop within about a second; later waits (the closing wait, finalization) run their length.
  */
-class WallClock : public atl::runner::SlicedClock<WakeOnce> {
+class WallClock : public atl::runner::SlicedClock<atl::runner::WakeOnce<std::function<bool()>>> {
 public:
   /** @brief How long one slice of a wait sleeps at most. */
   static constexpr std::chrono::seconds SLICE{1};
@@ -241,12 +219,12 @@ public:
    */
   explicit WallClock(std::function<void()> after_slice)
   : SlicedClock(
-      WakeOnce{
+      slice_of(
         std::move(after_slice),
         [] {
           return interrupted();
         }
-      },
+      ),
       SLICE
     ) {}
 
@@ -264,9 +242,22 @@ public:
     std::function<void(std::chrono::nanoseconds)> sleep, std::function<bool()> signalled
   )
   : SlicedClock(
-      WakeOnce{std::move(after_slice), std::move(signalled)}, SLICE, std::move(now), std::move(monotonic),
+      slice_of(std::move(after_slice), std::move(signalled)), SLICE, std::move(now), std::move(monotonic),
       std::move(sleep)
     ) {}
+
+private:
+  // The heartbeat and the guard after every slice, then whether a signal arrived.
+  static atl::runner::WakeOnce<std::function<bool()>> slice_of(
+    std::function<void()> after_slice, std::function<bool()> signalled
+  ) {
+    return {[after = std::move(after_slice), signalled = std::move(signalled)] {
+      if (after) {
+        after();
+      }
+      return signalled();
+    }};
+  }
 };
 
 } // namespace driver

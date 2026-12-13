@@ -132,12 +132,6 @@ inline constexpr int FINAL_ROUNDS = 10;
 /** @brief How far the market moves between two finalization reads. */
 inline constexpr std::chrono::minutes FINAL_STEP{1};
 
-/** @brief How a read before the start is tried again: a rate refusal twice, after its `retry_after_` up to 61 s or 2 s;
- *  the token minute once a session, after 61 s. */
-inline constexpr atl::live::StartRetries START_RETRIES{
-  2, std::chrono::seconds(2), std::chrono::seconds(61), std::chrono::seconds(61)
-};
-
 /** @brief Which refusal ended a read before the start, so the reply can name the wait. */
 using StartRead = atl::live::StartRead;
 
@@ -169,7 +163,7 @@ inline std::string start_wait_line(const atl::live::StartWait& wait, std::string
 }
 
 /**
- * @brief `live::read_at_start` within `START_RETRIES`, for reads before a run's start and a run's last holdings read.
+ * @brief `live::read_at_start` with `StartRetries{}`, for reads before a run's start and its last holdings read.
  * @tparam Read A callable returning the library's `Result`.
  * @tparam Clock The clock: `wait_for(duration)`.
  * @tparam Note A callable taking the line, for the operator.
@@ -187,7 +181,7 @@ auto read_at_start(Read&& read, Clock& clock, Note&& note, StartBudget& budget, 
     [&note, &budget](const atl::live::StartWait& wait) {
       note(start_wait_line(wait, budget.short_));
     },
-    budget, START_RETRIES,
+    budget, atl::live::StartRetries{},
     [signal_ends] {
       return signal_ends && interrupted();
     }
@@ -436,10 +430,9 @@ private:
 };
 
 // cmdatl's part of a run, between the library's steps (`live::trade`).
-template <typename Clock, typename Ready, typename Closed, typename Stream>
+template <typename Ready, typename Closed, typename Stream>
 struct RailHooks : atl::live::RunHooks {
   const Wiring* wiring_;
-  Clock* clock_;
   Ready* ready_;
   Closed* closed_;
   std::ostream* err_;
@@ -483,13 +476,13 @@ struct RailHooks : atl::live::RunHooks {
   }
 
   // Lot size and price grid, once, read again after a rate or token refusal, within bounds.
-  template <typename MarketData>
-  auto reference(MarketData& market_data, const atl::InstrumentId& instrument) {
+  template <typename MarketData, typename Clock>
+  auto reference(MarketData& market_data, const atl::InstrumentId& instrument, Clock& clock) {
     auto read = read_at_start(
       [&market_data, &instrument]() {
         return market_data.instrument(instrument);
       },
-      *clock_,
+      clock,
       [this](const std::string& line) {
         if (wiring_->start_note_) {
           wiring_->start_note_(line);
@@ -593,10 +586,9 @@ struct RailHooks : atl::live::RunHooks {
 } // namespace live_detail
 
 /**
- * @brief Trades a strategy on a session through its journal: the library's run (`live::trade`) with cmdatl's part
- *   between its steps. A program with `on_fill` is refused before recovery.
+ * @brief Trades a strategy through its journal: `live::trade` with cmdatl's part between its steps.
  *
- * **This places orders**, through the session (the run's placement boundary).
+ * **This places orders**, through the session (the run's placement boundary). A program with `on_fill` is refused.
  * Exceptions from the clock (the bound, a halted market) and the session propagate: the caller treats them as an
  * unknown outcome.
  * @tparam Strategy The strategy type.
@@ -609,8 +601,7 @@ struct RailHooks : atl::live::RunHooks {
  * @tparam Closed A callable, called when the session has been closed to placements.
  * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @param session The session.
- * @param market_data The session reference data, quotes, bars and the calendar are read from: `session` itself, or one
- *   that cannot trade.
+ * @param market_data Where reference data, quotes, bars and the calendar are read: `session`, or one that cannot trade.
  * @param journal The run's journal, already opened as the process's one writer.
  * @param strategy The strategy, configured.
  * @param wiring The settings.
@@ -638,9 +629,8 @@ Traded trade_on_rails(
   );
   Traded traded;
   StartBudget own_budget;
-  live_detail::RailHooks<Clock, std::remove_reference_t<Ready>, std::remove_reference_t<Closed>, Stream> hooks;
+  live_detail::RailHooks<std::remove_reference_t<Ready>, std::remove_reference_t<Closed>, Stream> hooks;
   hooks.wiring_ = &wiring;
-  hooks.clock_ = &clock;
   hooks.ready_ = &on_ready;
   hooks.closed_ = &on_closed;
   hooks.err_ = &err;
