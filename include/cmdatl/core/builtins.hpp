@@ -124,7 +124,10 @@ inline constexpr std::array<Facts, 6> FACTS{{
     {{"ALPACA_KEY", "ALPACA_SECRET"}}, 2, "alpaca-iex", "", "us", "IEX", true, "", false, 0, false, 0},
   {"upbit", "upbit", "Upbit", "Upbit", "algotradelib::upbit::UpbitBlockingClient", true, false,
     {{{"access_key", "Access key: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
-    {{"UPBIT_ACCESS_KEY", "UPBIT_SECRET_KEY"}}, 2, "upbit", "", "crypto", "", false, "", false, 0, false, 0},
+    {{"UPBIT_ACCESS_KEY", "UPBIT_SECRET_KEY"}}, 2, "upbit", "", "crypto", "", false,
+    "Upbit takes five private stream connections per account pocket, counted across its keys: with five open "
+    "elsewhere, this run's stream is refused, also on a reconnect",
+    false, 0, false, 0},
   {"binance", "binance", "Binance Spot testnet", "Binance", "algotradelib::binance::Client<>", true, false,
     {{{"api_key", "API key: ", false, "", "", false},
       {"private_key_path", "Ed25519 private key file (absolute path): ", false, "", "", false}}},

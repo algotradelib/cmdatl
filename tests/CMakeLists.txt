@@ -150,12 +150,15 @@ target_compile_definitions(driver-alpaca PRIVATE
   TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="alpaca" CMDATL_ORDER_STREAM=1
 )
 target_link_libraries(driver-alpaca PRIVATE cmdatl_core)
-# An Upbit account's driver, polling only: run by a test only up to a spec refusal, before the operator file is read.
+# An Upbit account's driver, as a run's build compiles it with build.order_stream: run by a test only up to a spec
+# refusal, before the operator file is read.
 add_executable(driver-upbit ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-upbit PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/upbit
 )
-target_compile_definitions(driver-upbit PRIVATE TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="upbit")
+target_compile_definitions(driver-upbit PRIVATE
+  TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="upbit" CMDATL_ORDER_STREAM=1
+)
 target_link_libraries(driver-upbit PRIVATE cmdatl_core)
 # A Binance testnet account's driver, polling only: run by a test only up to a spec refusal, before the operator file is
 # read.
