@@ -21,8 +21,7 @@ static_assert(
 );
 
 #if defined(CMDATL_ORDER_STREAM) || defined(CMDATL_DEPTH_STREAM)
-// `build.order_stream` or `build.depth_stream`: the library's stream, masked, where the broker has one; else none
-// (Toss).
+// `build.order_stream` or `build.depth_stream`: the library's stream, masked, where the broker has one; else none.
 #include <cmdatl/driver/stream.hpp>
 
 namespace {

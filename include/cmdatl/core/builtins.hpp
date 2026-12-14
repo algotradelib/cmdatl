@@ -116,8 +116,8 @@ inline constexpr std::array<Facts, 6> FACTS{{
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false,
     {{{"client_id", "Client id: ", false, "", "", false}, {"client_secret", "Client secret: ", true, "", "", false}}},
     2, {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false,
-    "Toss keeps three stream connections per key and drops the oldest: other programs streaming on the same key can "
-    "drop this run's stream",
+    "Toss keeps two stream connections per account and closes the oldest when a third opens: another program "
+    "streaming on the same account can close this run's stream, and its reconnect can close the other's",
     false, 0, false, 0},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false,
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,

@@ -109,8 +109,8 @@ target_include_directories(driver-no-data-facts PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_compile_definitions(driver-no-data-facts PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
 # A KIS, Kiwoom or Toss account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes
-# (checked by a test); never run here (it would call the broker). KIS's and Kiwoom's as a run spec with
-# build.order_stream builds them, so their streams compile; Toss's without it, the path every run without the key takes.
+# (checked by a test); never run here (it would call the broker). Each as a run spec with build.order_stream builds
+# it, so its stream compiles.
 # Kiwoom's with build.trade_stream too, where the algotradelib has trade streams (`trade_stream_t`), as the driver's
 # own CMake checks.
 get_target_property(cmdatl_test_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
@@ -128,11 +128,8 @@ if(CMDATL_BUILD_DRIVER_CHECKS)
       ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/${broker}
     )
     target_compile_definitions(driver-${broker} PRIVATE
-      TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}"
+      TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}" CMDATL_ORDER_STREAM=1
     )
-    if(NOT broker STREQUAL "tossinvest")
-      target_compile_definitions(driver-${broker} PRIVATE CMDATL_ORDER_STREAM=1)
-    endif()
     if(broker STREQUAL "kiwoom" AND cmdatl_test_trades)
       target_compile_definitions(driver-${broker} PRIVATE CMDATL_TRADE_STREAM=1)
     endif()
