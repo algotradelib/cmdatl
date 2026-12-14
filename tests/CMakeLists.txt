@@ -160,14 +160,14 @@ target_compile_definitions(driver-upbit PRIVATE
   TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="upbit" CMDATL_ORDER_STREAM=1
 )
 target_link_libraries(driver-upbit PRIVATE cmdatl_core)
-# A Binance testnet account's driver, polling only: run by a test only up to a spec refusal, before the operator file is
-# read.
+# A Binance testnet account's driver, as a run's build compiles it with build.order_stream: run by a test only up to a
+# spec refusal, before the operator file is read.
 add_executable(driver-binance ${PROJECT_SOURCE_DIR}/driver/main.cpp)
 target_include_directories(driver-binance PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/builtin/binance
 )
 target_compile_definitions(driver-binance PRIVATE
-  TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="binance"
+  TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="binance" CMDATL_ORDER_STREAM=1
 )
 target_link_libraries(driver-binance PRIVATE cmdatl_core)
 # Each built-in broker's backtest driver, compiled as a backtest fetching its history compiles it (never run here: it
