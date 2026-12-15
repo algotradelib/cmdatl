@@ -117,7 +117,7 @@ public:
   }
 
   /**
-   * @brief Builds the sessions and trades: every client paced at one request a second, its tokens shared
+   * @brief Builds the sessions and trades: every client at the run's pace (`run_paced_client`), its tokens shared
    *   through `run_client_stores()`; where the broker lists its accounts, the session is bound to the one it lists as the
    *   operator file's number with one listing first, before the account's directory and lock; then the order stream,
    *   when asked.
@@ -131,7 +131,7 @@ public:
   int start(AccountRun& run, const OperatorConfig& effective, Program&& strategy) {
     set_token_minute<Client>(run);
     BuiltinSessions<Client> sessions(
-      std::move(trading_config_), std::move(account_), std::move(market_config_), effective
+      std::move(trading_config_), std::move(account_), std::move(market_config_), effective, true
     );
     const auto check = sessions.bind(effective.number_);
     if (!check.confirmed_) {

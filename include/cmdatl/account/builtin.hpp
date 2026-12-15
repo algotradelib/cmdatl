@@ -6,8 +6,9 @@
 //
 // Where the traits say a demo account's market data comes from the real login (KIS: a demo host refuses reference data
 // and the holiday calendar, `EGW02006`), it is read with the traits' `no_account()`, which cannot trade, as the
-// library's `example-live-program` does. Every client is paced at one request a second, the rate a KIS demo key is
-// refused above (`EGW00201`), and reads KRX's tape wherever its config chooses one (`krx::use_krx_tape`).
+// library's `example-live-program` does. A command's clients are paced at one request a second, the rate a KIS demo key
+// is refused above (`EGW00201`); a run's take the client's own pace where it has one (Alpaca, Upbit, Binance). Every
+// client reads KRX's tape wherever its config chooses one (`krx::use_krx_tape`).
 // A broker that lists its accounts (Alpaca, Kiwoom, Toss) has its number learned by `auth login` and stored in the
 // login (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the
 // broker and binds the account's session to the account the broker lists, before the account is opened. A broker whose
@@ -187,8 +188,9 @@ struct AccountCheck {
 };
 
 /**
- * @brief A built-in account's two sessions (the library's `live::BrokerSessions`) on cmdatl's stores, every client paced
- *   at one request a second. Constructing them sends nothing; the sessions exist only after `bind`.
+ * @brief A built-in account's two sessions (the library's `live::BrokerSessions`) on cmdatl's stores, paced by
+ *   `run_paced_client` for a run and at one request a second for a command. Constructing them sends nothing; the
+ *   sessions exist only after `bind`.
  * @tparam Client The broker's blocking client.
  */
 template <typename Client>
@@ -211,14 +213,12 @@ public:
    * @param account The login's account; unused where the broker lists its accounts.
    * @param market The real login's config on demo, or nothing (the account's session reads the market data).
    * @param config The operator's file: the account's market and symbols.
+   * @param run Whether the sessions serve a run.
    */
-  BuiltinSessions(Config trading, Account account, std::optional<Config> market, const OperatorConfig& config)
+  BuiltinSessions(Config trading, Account account, std::optional<Config> market, const OperatorConfig& config, bool run)
   : tls_(algotradelib::network::verified_tls()),
     stores_(run_client_stores()),
-    sessions_(
-      paced_client<Client>(*tls_, std::move(trading), stores_),
-      market ? paced_client<Client>(*tls_, std::move(*market), stores_) : nullptr
-    ),
+    sessions_(paced(std::move(trading), run), market ? paced(std::move(*market), run) : nullptr),
     account_(std::move(account)) {
     for (const auto& symbol : config.limits_.symbols_) {
       instruments_.push_back(instrument_of(account_market(config), symbol));
@@ -307,6 +307,18 @@ private:
       }
     }
     return check;
+  }
+
+  /**
+   * @brief Builds a client at a run's pace or a command's.
+   * @param config The login's config.
+   * @param run Whether it serves a run.
+   * @return The client.
+   */
+  std::shared_ptr<Client> paced(Config config, bool run) {
+    return run ?
+      run_paced_client<Client>(*tls_, std::move(config), stores_) :
+      paced_client<Client>(*tls_, std::move(config), stores_);
   }
 
   // First, so the clients that borrow it are destroyed before it.

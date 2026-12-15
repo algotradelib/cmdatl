@@ -12,6 +12,7 @@
 namespace cmdatl {
 
 using algotradelib::network::paced_client;
+using algotradelib::network::run_paced_client;
 
 /**
  * @brief The stores a built-in client is constructed with: `network::file_stores` on `token_folder()` and
