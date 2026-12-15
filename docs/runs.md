@@ -243,7 +243,7 @@ cmdatl auth login --broker upbit --account-name main # the access key and the se
 - Upbit has no day order: a limit rests until it fills or is cancelled.
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it in Upbit.
 - Targets are whole units, as on the other accounts; a symbol the account holds a fraction of (bought by hand, or the rest of a fee) is refused by the order commands (`refused.fractional_holding`, exit 3), and the operator settles it in the app.
-- A run sends up to six requests a second, two of a burst kept for orders; a command one request a second.
+- A run sends up to six requests a second sustained per client, after a burst of six with two kept for orders; a command one request a second.
 - Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
   So a run's buys need `[orders] type = "limit"` in its spec.
 - A backtest on Upbit's candles (`1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h` or `1d`) replays them as `replay.market = "crypto"` ([Run settings](run-spec.md)).
