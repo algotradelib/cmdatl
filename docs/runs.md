@@ -210,6 +210,7 @@ cmdatl auth login --broker alpaca --env demo # the paper keys: the API key ID an
 - `buying_power` and `cash` are `null`.
 - An order cmdatl lets through is also refused by Alpaca's adapter while Alpaca's clock does not say the regular session (Alpaca's `market_closed`: nothing sent, exit 3 `refused.withheld`); a sell takes three reads (the asset, the position, the clock) before it is sent, at one request a second per host, so a few seconds.
   An order that reaches Alpaca after the regular close (16:00, earlier on an early close) is queued by Alpaca for the next trading day: the clock is read in those seconds before it, which bounds the window.
+- A run sends at one request a second per host, with one more of a burst kept for orders; a command at one request a second.
 - A run reads Alpaca's IEX bars (`1m` to `1h`, or `1d`), one request per symbol each read whatever the warm-up, up to 9,998 bars of warm-up (a read is at most 9,999 bars).
   Its intraday bars include pre- and post-market trades: under the default `limits.phases` only bars that began in the regular session send, so the 09:29 pre-market bar read at 09:30 does not.
 
@@ -242,6 +243,7 @@ cmdatl auth login --broker upbit --account-name main # the access key and the se
 - Upbit has no day order: a limit rests until it fills or is cancelled.
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it in Upbit.
 - Targets are whole units, as on the other accounts; a symbol the account holds a fraction of (bought by hand, or the rest of a fee) is refused by the order commands (`refused.fractional_holding`, exit 3), and the operator settles it in the app.
+- A run sends up to six requests a second, two of a burst kept for orders; a command one request a second.
 - Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
   So a run's buys need `[orders] type = "limit"` in its spec.
 - A backtest on Upbit's candles (`1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h` or `1d`) replays them as `replay.market = "crypto"` ([Run settings](run-spec.md)).
@@ -273,6 +275,7 @@ cmdatl auth login --broker binance --env demo --account-name main # the API key 
 - A backtest with `bars.source = "binance"` reads the demo login and writes the store's `source=binance-testnet`, which replays as `replay.market = "crypto-usdt"` (USDT, 100000 opening cash by default) ([Run settings](run-spec.md)).
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
   The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
+- A run sends up to eight reads back to back, two more kept for orders, then one request a second; a command one request a second.
 - Binance has no day order: a limit is sent good till cancelled.
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on the testnet.
 - Targets are whole units, as on the other accounts (`BTCUSDT` moves in whole bitcoins).
