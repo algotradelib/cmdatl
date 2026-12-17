@@ -130,9 +130,9 @@ inline constexpr std::array<Facts, 6> FACTS{{
     false, 0, false, 0},
   {"binance", "binance", "Binance Spot testnet", "Binance", "algotradelib::binance::Client<>", true, false,
     {{{"api_key", "API key: ", false, "", "", false},
-      {"private_key_path", "Ed25519 private key file (absolute path): ", false, "", "", false}}},
-    2, {{"BINANCE_API_KEY", "BINANCE_PRIVATE_KEY_PATH"}}, 2, "binance-testnet", "", "crypto-usdt", "", true, "", false,
-    0, false, 0},
+      {"secret_key", "Secret key (the Ed25519 private key's PEM, or its one base64 line): ", true, "", "", false}}},
+    2, {{"BINANCE_API_KEY", "BINANCE_SECRET_KEY"}}, 2, "binance-testnet", "", "crypto-usdt", "", true, "", false, 0,
+    false, 0},
 }};
 
 /**

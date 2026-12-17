@@ -159,7 +159,7 @@ inline std::vector<Command> command_list() {
       "broker's fields (KIS: app key, app secret, account number, product code, and an HTS ID for the order\n"
       "stream, which Enter leaves out; Kiwoom: app key, secret key;\n"
       "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key, and the\n"
-      "account's name; Binance (testnet only): API key, the absolute path of its Ed25519 private key file, and the\n"
+      "account's name; Binance (testnet only): API key, secret key (its Ed25519 private key), and the\n"
       "account's name), secrets without echo. --with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"

@@ -1937,10 +1937,10 @@ TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") 
 }
 
 TEST_CASE("a Binance testnet account is its key and its name, and its run trades the USDT market") {
-  // Fake values: nothing here connects, and the key file is never opened (the config checks only that its path is
-  // absolute).
+  // Nothing here connects; the key is Binance's published example, as its one base64 line.
   const std::string login =
-    R"({"api_key":"fake-key","private_key_path":"/nonexistent/fake.pem","demo":true,"account_number":"main"})";
+    R"({"api_key":"fake-key","secret_key":"MC4CAQAwBQYDK2VwBCIEIIJEYWtGBrhACmb9Dvy+qa8WEf0lQOl1s4CLIAB9m89u",)"
+    R"("demo":true,"account_number":"main"})";
   using Client = atl::binance::Client<>;
   CHECK(cmdatl::brokers::read_login<Client>(login, "a test").empty());
   cmdatl::OperatorConfig config;

@@ -10,7 +10,7 @@ cmdatl auth status # the stored logins, masked
 cmdatl auth logout --broker kis --env demo
 ```
 
-- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom, Alpaca, whose paper trading is its demo, and Binance, whose Spot testnet is its demo and its only environment; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key, secret key and the account's name; Binance: API key, the absolute path of its Ed25519 private key file and the account's name).
+- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom, Alpaca, whose paper trading is its demo, and Binance, whose Spot testnet is its demo and its only environment; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key, secret key and the account's name; Binance: API key, secret key (the Ed25519 private key's PEM, or its one base64 line) and the account's name).
 - KIS's HTS ID is read without echo, and Enter leaves it out: only a run with the [order stream](runs.md#the-order-stream) uses it, and on demo it is the demo login's.
   `auth status` shows it masked under `hts_id` (`null` without one).
   Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
@@ -50,7 +50,7 @@ It is off by default, and the Homebrew build never has it.
 | Toss | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` |
 | Alpaca | `ALPACA_KEY`, `ALPACA_SECRET` |
 | Upbit | `UPBIT_ACCESS_KEY`, `UPBIT_SECRET_KEY`, `UPBIT_ACCOUNT_NAME` (the account's name) |
-| Binance | `BINANCE_API_KEY`, `BINANCE_PRIVATE_KEY_PATH` (the absolute path of the Ed25519 private key file), `BINANCE_ACCOUNT_NAME` (the account's name) |
+| Binance | `BINANCE_API_KEY`, `BINANCE_SECRET_KEY` (the Ed25519 private key's PEM, or its one base64 line), `BINANCE_ACCOUNT_NAME` (the account's name) |
 
 - The variables are the fields `auth login` asks for, and Upbit's and Binance's account names; an empty one counts as unset.
   Binance's hold testnet values: Binance is the Spot testnet only, so they make a `binance/demo` login and no real one.
