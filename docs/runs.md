@@ -270,7 +270,8 @@ daily_orders = 3 # per UTC date
 cmdatl auth login --broker binance --env demo --account-name main # the API key and its Ed25519 private key
 ```
 
-- The login holds the testnet API key and its Ed25519 private key: the key's PEM, or its one base64 line, which a terminal's one-line prompt takes.
+- The login holds the testnet API key and its Ed25519 private key.
+  The prompt takes the key's whole base64 body if it fits on one line; otherwise its full PEM text goes through `--with-secret` or `BINANCE_SECRET_KEY` ([Logins](logins.md)).
   Binance names no account number, so the login takes the account's name (`--account-name`), as Upbit's does: its folder is `binance-demo-main`.
 - A backtest with `bars.source = "binance"` reads the demo login and writes the store's `source=binance-testnet`, which replays as `replay.market = "crypto-usdt"` (USDT, 100000 opening cash by default) ([Run settings](run-spec.md)).
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
