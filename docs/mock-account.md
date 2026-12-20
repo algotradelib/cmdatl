@@ -28,6 +28,7 @@ start = "2024-03-25T16:00" # KST, at or after the first date's close
 - Every key is checked: an unknown key, a value of another type or out of range is refused with the file, the line and the column (`config.invalid`); `cmdatl env` shows what was read.
 - Optional keys, with their defaults:
   - `atlc`: none (`CMDATL_ATLC`, then `PATH`).
+  - `atlbroker`: none (`CMDATL_ATLBROKER`, then `PATH`), for a broker named by its [spec](brokers.md#a-broker-named-by-its-spec).
   - `account.env`: `"mock"`, the only value with the mock broker.
   - `limits.order_type`: `"limit"`, the only order type.
   - `limits.collar`: 0.05, how far a limit may sit from the last price, as a fraction (above 0, at most 0.30).

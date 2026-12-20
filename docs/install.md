@@ -10,3 +10,4 @@ A changed `Eigen3_ROOT` builds the program in a new cache entry, and `cmdatl cac
 atlc only translates a program to C++; cmdatl builds that once per program, keeps the build, and replays it.
 A backtest that reads a Parquet store also needs DuckDB's C library, named by the `[build]` table's `duckdb` or by `DUCKDB_ROOT`.
 `cmdatl strategy reference` needs atlc only; `cmdatl strategy new` needs neither.
+A broker named by an [atlbroker spec](brokers.md#a-broker-named-by-its-spec) also needs [atlbroker](https://github.com/algotradelib/atlbroker), on `PATH`, named by `CMDATL_ATLBROKER`, or by the operator's file's `atlbroker` key.

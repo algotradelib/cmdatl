@@ -19,6 +19,7 @@ cmdatl auth logout --broker kis --env demo
   A login replaces a stored one only when you answer yes, or with `--force`.
 - The document is checked with algotradelib's loaders, not with the broker: `auth status` shows `checked: false` until a run first uses the key.
 - A broker or vendor cmdatl was not built for is a [broker folder](brokers.md): `--adapter PATH` names it, its `broker.toml` says what is asked, and the login is stored unchecked, bound to that folder's path, for the adapter to read at a backtest or a run that names the same folder.
+  `--adapter` also takes an [atlbroker spec](brokers.md#a-broker-named-by-its-spec), a `.toml` file: the spec's fields are asked, and the login is bound to the spec's path.
   On a terminal without `--broker`, only the built-in brokers are offered.
 - A built-in broker as a backtest's bar source (`bars.source = "kis"`) reads that broker's real login (Alpaca's paper login, `alpaca/demo`, whose keys read the same bars and cannot spend real money; Binance's testnet login, `binance/demo`), a trading login, on the same descriptor-3 path a broker folder's fetch uses, into a driver that also compiles the C++ a run spec names (its `header` and market-price rule): run only specs you trust.
 - No command prints a secret.

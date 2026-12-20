@@ -2,6 +2,7 @@
 
 A broker or data vendor cmdatl was not built for is a broker folder, kept where you like: in your project beside your strategies, or in a git submodule of it.
 You name the folder by its path: `bars.adapter` in a run spec, `account.adapter` in the operator's file, and `--adapter` for `auth login`.
+The same keys take an [atlbroker spec](#a-broker-named-by-its-spec), a `.toml` file cmdatl generates the adapter from.
 The folder holds `broker.toml`, what `auth login` asks and which options the adapter takes, and `adapter.hpp`, an algotradelib broker adapter cmdatl compiles into a run's or a backtest's driver, with the headers it includes by a relative path inside the folder.
 
 ```text
@@ -146,3 +147,32 @@ cmdatl strategy backtest daily.toml bars.options.exchange=KO # the Korean listin
 - A run's driver reads the operator's file again and refuses it when it names another folder than the one the driver was built from.
 - An adapter's error text and exception text are never shown (a vendor may put its token in a URL): a reply gives the error's category, HTTP status and code.
 - A folder's adapter gives no order stream: `order_stream = true` in a run spec's `[build]` on its account starts the run, which polls and says `order_stream: "none"` ([The order stream](runs.md#the-order-stream)).
+
+## A broker named by its spec
+
+A file whose name ends in `.toml` is an [atlbroker](https://github.com/algotradelib/atlbroker) spec: the broker's hosts, calls and fields in TOML, with no C++ of your own.
+cmdatl runs `atlbroker build --cmdatl --info` on the spec in its own cache and compiles the header atlbroker writes as a folder's `adapter.hpp`.
+
+```toml
+# the operator's file
+[account]
+broker = "kisgen" # any name that is not built in
+adapter = "brokers/kis.toml" # atlbroker's examples/kis.toml, relative to this file
+env = "real"
+```
+
+```sh
+cmdatl auth login --broker kisgen --env real --adapter brokers/kis.toml
+```
+
+- What a folder's `broker.toml` says comes from atlbroker's `info`: the login's fields (each asked by its name), the options, the environments and the market.
+- cmdatl finds atlbroker as it finds atlc: `CMDATL_ATLBROKER`, else the operator's file's `atlbroker` key, else `atlbroker` on `PATH`; `cmdatl env` shows the one found.
+- A spec atlbroker refuses is `adapter.invalid`, with atlbroker's diagnostics in `stderr`; nothing is built and no login is read.
+- The login is bound to the spec's path, one per environment the spec declares; a spec with a demo only (Binance's testnet) takes demo, and real is refused.
+- A fetch reads the real login where the spec has a real environment, else the demo one.
+- The account is the login's `account_number`; for a spec whose login has none (Upbit's), the name given at `auth login --account-name NAME`.
+- A run trades a spec's account only on KRX's market (`kr`), and not on a demo whose spec reads market data with a real login (KIS's): trade its real account.
+- A run takes over no order resting on the account at its start, an earlier run's included, since the client cancels only the orders it placed: such a start is refused (`refused.orders_resting`).
+- A fetch's `[replay] market` must be the spec's market.
+  A fetch by count may return one session only, where the broker pages that interval by day.
+- A spec's run has no order stream (`order_stream: "none"`).

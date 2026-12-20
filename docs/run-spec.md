@@ -165,13 +165,14 @@ A stamp is `open` or `close`, and a series' bars share one stamp.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `bars.adapter` | path | required | the broker folder, relative to the run spec; in the spec file only, never on the command line |
+| `bars.adapter` | path | required | the broker folder, or an [atlbroker spec](brokers.md#a-broker-named-by-its-spec) (a `.toml` file), relative to the run spec; in the spec file only, never on the command line |
 | `bars.count` | whole number, 1 to 100000 | required | the last bars of each symbol fetched (an adapter may refuse more than its broker serves; fewer may come back) |
 | `bars.interval` | as for `"csv"` | `"1d"` | the bars' interval |
 | `bars.store_root` | path | required | the store the bars are written into, as for `"store"` |
 | `bars.options.NAME` | as the folder's `broker.toml` declares | required if declared so | an option the adapter takes, in `[bars.options]`; on the command line typed by its declaration (`docs/brokers.md`, "Options") |
 
 - `replay.market` is required: it gives the instruments' country, which the adapter is asked for.
+  For a spec it must be the spec's market.
 - The symbols come from `[instruments]`; a symbol holding `/`, `\`, `=`, `,`, a glob character (`*?[]{}`), a control character or a space at either end, or being `.` or `..`, is refused before anything is fetched.
 - The store is written in its own layout and by its own rule: `source=NAME`, every version kept, a bar appended only when it is new or changed, under the series directory's `.lock`.
 - The replay is exactly the bars this fetch received (a later fetch by another writer and an older history already in the store are left out); `replay.from` and `replay.to` narrow it further, and a symbol answered with no bars is refused (`fetch.failed`).
