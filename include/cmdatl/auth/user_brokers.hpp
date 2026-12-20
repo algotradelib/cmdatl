@@ -21,6 +21,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -74,6 +75,7 @@ struct AdapterSnapshot {
   std::string folder_;
   /** @brief Each file's path relative to the folder, and its bytes, sorted by path. */
   std::vector<std::pair<std::string, std::string>> files_;
+  bool spec_{false};
 };
 
 /** @brief A broker folder, read. */
@@ -88,7 +90,12 @@ struct UserBroker {
   AdapterSnapshot snapshot_;
   /** @brief The options its adapter takes (`[[options]]`). */
   std::vector<options::Declared> options_;
+  std::string market_;
+  bool demo_needs_real_market_data_{false};
 };
+
+using SpecReader =
+  std::function<std::optional<Reply>(const std::string& written, const std::string& bytes, UserBroker& out)>;
 
 /** @brief A broker found by name and, for a broker folder, its path. */
 struct BrokerLookup {
@@ -100,6 +107,7 @@ struct BrokerLookup {
   std::optional<UserBroker> folder_;
   /** @brief Why not, for `NOT_FOUND`, `INVALID` and `UNSAFE`: a path and a rule, never a file's content. */
   std::string problem_;
+  std::optional<Reply> refusal_;
 
   /**
    * @brief The broker's entry.
@@ -510,6 +518,70 @@ inline BrokerFound read_folder(const std::filesystem::path& folder, AdapterSnaps
 #endif
 }
 
+#if !defined(_WIN32)
+/** @brief Reads an atlbroker spec, checked as a folder's files are; the login is bound to its canonical path. */
+inline BrokerLookup lookup_spec(
+  const std::string& name, const std::filesystem::path& given, const SpecReader& read_spec
+) {
+  BrokerLookup found;
+  struct stat info{};
+  if (::lstat(given.c_str(), &info) != 0) {
+    found.problem_ = "no spec " + given.string();
+    return found;
+  }
+  found.found_ = BrokerFound::INVALID;
+  std::error_code ec;
+  const auto file = std::filesystem::canonical(given, ec);
+  if (ec) {
+    found.problem_ = given.string() + " cannot be resolved";
+    return found;
+  }
+  for (const auto& path : {given, file}) {
+    if (auto reason = unsafe_way(path)) {
+      found.found_ = BrokerFound::UNSAFE;
+      found.problem_ = std::move(*reason);
+      return found;
+    }
+  }
+  ScopedFd fd(open_lifted(given.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
+  if (fd.get() < 0 || ::fstat(fd.get(), &info) != 0) {
+    found.problem_ = given.string() + " cannot be opened as a file (links are not followed)";
+    return found;
+  }
+  if (auto reason = untrusted(given, info, false)) {
+    found.found_ = BrokerFound::UNSAFE;
+    found.problem_ = std::move(*reason);
+    return found;
+  }
+  std::string bytes;
+  const auto read = read_whole(fd.get(), MAX_BROKER_TOML_BYTES, bytes);
+  if (read.status_ != FileRead::Status::OK) {
+    found.problem_ = given.string() + " was not read: " + read.text(MAX_BROKER_TOML_BYTES);
+    return found;
+  }
+  if (!read_spec) {
+    found.problem_ = given.string() + " is an atlbroker spec, which this command does not read";
+    return found;
+  }
+  UserBroker broker;
+  broker.entry_.name_ = name;
+  if (auto refused = read_spec(given.string(), bytes, broker)) {
+    found.problem_ = std::string(refused->body_["error"].as_object()["message"].as_string());
+    found.refusal_ = std::move(refused);
+    return found;
+  }
+  broker.folder_ = file;
+  broker.snapshot_.name_ = name;
+  broker.snapshot_.folder_ = file.string();
+  broker.snapshot_.spec_ = true;
+  broker.snapshot_.files_.emplace_back("spec.toml", std::move(bytes));
+  std::sort(broker.snapshot_.files_.begin(), broker.snapshot_.files_.end());
+  found.found_ = BrokerFound::FOLDER;
+  found.folder_ = std::move(broker);
+  return found;
+}
+#endif
+
 /**
  * @brief Finds a broker: a built-in one by name, else the broker folder at a path, checked (the directories on the way
  *   to it, then the folder's tree) and read once: `broker.toml` is read from the same snapshot that is compiled.
@@ -517,7 +589,9 @@ inline BrokerFound read_folder(const std::filesystem::path& folder, AdapterSnaps
  * @param adapter The folder's path, absolute and as written, for a name that is not built-in; empty for a built-in one.
  * @return What was found.
  */
-inline BrokerLookup lookup_broker(const std::string& name, const std::string& adapter) {
+inline BrokerLookup lookup_broker(
+  const std::string& name, const std::string& adapter, const SpecReader& read_spec = {}
+) {
   BrokerLookup found;
   if (const auto* built_in = find_broker(name)) {
     if (!adapter.empty()) {
@@ -538,6 +612,7 @@ inline BrokerLookup lookup_broker(const std::string& name, const std::string& ad
     return found;
   }
 #if defined(_WIN32)
+  (void)read_spec;
   found.problem_ = "broker folders are read on macOS and Linux only in this version";
   return found;
 #else
@@ -547,7 +622,11 @@ inline BrokerLookup lookup_broker(const std::string& name, const std::string& ad
   }
   const std::filesystem::path given(written);
   struct stat info{};
-  if (::lstat(given.c_str(), &info) != 0) {
+  const bool listed = ::lstat(given.c_str(), &info) == 0;
+  if (given.extension() == ".toml" && !(listed && S_ISDIR(info.st_mode))) {
+    return lookup_spec(name, given, read_spec);
+  }
+  if (!listed) {
     found.problem_ = "no broker folder " + given.string();
     return found;
   }
@@ -619,6 +698,9 @@ inline BrokerLookup lookup_broker(const std::string& name, const std::string& ad
  * @return `adapter.not_found`, `adapter.invalid` or `adapter.unsafe` (exit 1).
  */
 inline Reply broker_refusal(const BrokerLookup& found) {
+  if (found.refusal_) {
+    return *found.refusal_;
+  }
   switch (found.found_) {
     case BrokerFound::INVALID:
       return error_reply(Exit::FAILED, "adapter.invalid", found.problem_, "the operator fixes the broker folder");

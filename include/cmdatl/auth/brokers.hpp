@@ -36,6 +36,8 @@ struct Broker {
   std::string display_;
   /** @brief Whether it has a demo environment (모의투자); without one, a login is real only. */
   bool has_demo_{false};
+  /** @brief Whether it has a real environment: an atlbroker spec may have a demo only. */
+  bool has_real_{true};
   /** @brief The fields login asks for, in order. */
   std::vector<BrokerField> fields_;
   /** @brief The variable each field is read from in a build with `CMDATL_AUTH_ENV`, in `fields_` order. */
