@@ -259,7 +259,18 @@ public:
       );
     }
     try {
+#if defined(CMDATL_ADAPTER_SPEC)
+      connection_.emplace(cmdatl_adapter::connect(documents[0], options::text_of(config.options_), config.env_));
+      // atlbroker's adapter names no account: the login's account number does.
+      if (connection_->account_id_.empty()) {
+        const auto login = json::parse(documents[0]).as_object();
+        if (const auto* number = login.if_contains(brokers::ACCOUNT_NUMBER_KEY); number && number->is_string()) {
+          connection_->account_id_ = std::string(number->as_string());
+        }
+      }
+#else
       connection_.emplace(cmdatl_adapter::connect(documents[0], options::text_of(config.options_)));
+#endif
     } catch (...) {
       // The adapter's text is not cmdatl's: it could quote the login.
       return run_error(
@@ -312,6 +323,9 @@ public:
   template <typename Program>
   int start(AccountRun& run, const OperatorConfig& effective, Program&& strategy) {
     run.opaque_errors_ = true;
+#if defined(CMDATL_ADAPTER_SPEC)
+    run.adopts_orders_ = false;
+#endif
     // An adapter gives nothing to build a stream from.
     if (order_stream_) {
       run.order_stream_ = "none";

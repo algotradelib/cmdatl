@@ -139,11 +139,11 @@ inline std::optional<Reply> generate_spec(
 #else
   const auto root = cache_folder("specs");
   if (!root || make_private_folders(*root) != 0) {
-    return error_reply(Exit::FAILED, "file.unwritable", "cmdatl's cache folder for specs cannot be made");
+    return error_reply(Exit::FAILED, "cache.unavailable", "cmdatl's cache folder for specs cannot be made");
   }
   std::string pattern = *root + "/spec-XXXXXX";
   if (::mkdtemp(pattern.data()) == nullptr) {
-    return error_reply(Exit::FAILED, "file.unwritable", "a folder cannot be made in " + *root);
+    return error_reply(Exit::FAILED, "cache.unavailable", "a folder cannot be made in " + *root);
   }
   struct Removed {
     std::filesystem::path dir_;
@@ -159,7 +159,7 @@ inline std::optional<Reply> generate_spec(
     ScopedFd fd(open_lifted(at("spec.toml").c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
     std::size_t done = 0;
     if (fd.get() < 0 || write_whole(fd.get(), bytes.data(), bytes.size(), done) != 0) {
-      return error_reply(Exit::FAILED, "file.unwritable", at("spec.toml") + " cannot be written");
+      return error_reply(Exit::FAILED, "cache.unavailable", at("spec.toml") + " cannot be written");
     }
   }
   const auto ran = run_child(

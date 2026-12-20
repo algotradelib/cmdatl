@@ -371,6 +371,8 @@ struct AccountRun {
    *   its text could carry a credential (its errors' text is replaced before the run sees it, `user_account.hpp`).
    */
   bool opaque_errors_{false};
+  /** @brief False through a client that cancels only the orders it placed (a spec's `BasicBroker`). */
+  bool adopts_orders_{true};
   /** @brief How a budgeted run takes up the account's run: `new`, `wait` or `resume` (`run.opening`). */
   std::string opening_{"new"};
   /** @brief `build.order_stream`: empty when not asked, `starting` or `none`. */
@@ -794,7 +796,9 @@ int run_account(
         replay, at_start.owed_, run.ids_, trading_market, today, orders.value().orders_, accepted.orders_,
         dated_orders(inner, orders.value().orders_, trading_market.window_.local_date(started))
       );
-      const auto unowned = static_cast<std::size_t>(std::count(owners.begin(), owners.end(), std::string()));
+      const auto unowned = run.adopts_orders_ ?
+        static_cast<std::size_t>(std::count(owners.begin(), owners.end(), std::string())) :
+        owners.size();
       if (unowned > 0) {
         return run_error(
           base, Exit::REFUSED, "refused.orders_resting",

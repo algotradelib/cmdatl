@@ -129,6 +129,16 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
       "start the run again"
     );
   }
+#if defined(CMDATL_ADAPTER_SPEC)
+  if (args.env_ && *args.env_ != config.env_) {
+    return run_error(
+      base, Exit::FAILED, "config.invalid",
+      "the operator's file changed after cmdatl run checked it: its account.env is not the one checked; nothing was "
+      "read or sent",
+      "start the run again"
+    );
+  }
+#endif
   base["env"] = broker.name() + "-" + config.env_;
   if constexpr (!Broker::STATES_BUYING_POWER) {
     if (config.limits_.budget_.empty()) {

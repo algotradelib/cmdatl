@@ -19,6 +19,7 @@
 #include "../system/credential_pipe.hpp"
 #include "../system/files.hpp"
 #include "../system/process.hpp"
+#include "./atlbroker.hpp"
 #include "./atlc.hpp"
 #include "./build.hpp"
 #include "./settings.hpp"
@@ -125,7 +126,8 @@ private:
 
 /**
  * @brief Why a run on a broker's account is refused before any login is read: no such broker, a data vendor's folder,
- *   or a demo account its broker does not have.
+ *   an environment its broker does not have, a spec's market other than `kr`, or a spec's demo that reads market data
+ *   with a real login.
  * @param config The operator's file, for a broker's account.
  * @param found The broker, found once from the operator's file.
  * @return The refusal, or nothing.
@@ -149,6 +151,29 @@ inline std::optional<Reply> run_login_refusal(const OperatorConfig& config, cons
       config.broker_ + " has no demo environment" + (found.folder_ ? " (its broker.toml says so)" : "") +
         ": the operator file's account.env must be real",
       "the operator writes env = \"real\" in [account], or trades another account"
+    );
+  }
+  if (!demo && !broker->has_real_) {
+    return error_reply(
+      Exit::FAILED, "config.invalid",
+      config.broker_ + " has no real environment (its spec says so): the operator file's account.env must be demo",
+      "the operator writes env = \"demo\" in [account], or trades another account"
+    );
+  }
+  if (found.folder_ && found.folder_->snapshot_.spec_ && found.folder_->market_ != "kr") {
+    return error_reply(
+      Exit::FAILED, "unsupported.broker",
+      "the spec " + config.adapter_ + " trades another market than KRX's (kr), the only one a spec's run trades",
+      "use the spec for a backtest's bars (bars.adapter)"
+    );
+  }
+  if (demo && found.folder_ && found.folder_->demo_needs_real_market_data_) {
+    return error_reply(
+      Exit::FAILED, "unsupported.broker",
+      "the spec " + config.adapter_ +
+        " says its demo reads market data with a real login, which a run on a spec "
+        "does not read",
+      "the operator trades its real account (env = \"real\" in [account])"
     );
   }
   return std::nullopt;
@@ -329,12 +354,15 @@ inline std::optional<Reply> account_options(
  * @return The arguments.
  */
 inline std::vector<std::string> driver_args(
-  const std::string& driver, const std::string& id, bool broker, const std::string& options,
+  const std::string& driver, const std::string& id, bool broker, const std::string& options, const std::string& env,
   const std::vector<std::string>& args, const std::string& opening = "new", bool record_depth = false
 ) {
   std::vector<std::string> out{driver, "run.id=" + id};
   if (broker) {
     out.push_back("run.options=" + options);
+    if (!env.empty()) {
+      out.push_back("run.env=" + env);
+    }
   }
   if (opening != "new") {
     out.push_back("run.opening=" + opening);
@@ -548,7 +576,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     auth::BrokerLookup found;
     std::string options_text;
     if (broker) {
-      found = auth::lookup_broker(config.broker_, config.adapter_);
+      found = auth::lookup_broker(config.broker_, config.adapter_, spec_reader(&snapshot));
       if (auto refused = account_options(config, found, options_text)) {
         return std::move(*refused);
       }
@@ -613,7 +641,10 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       }
     }
     const auto driver = (dir / "driver").string();
-    auto argv_owned = driver_args(driver, *id, broker, options_text, args, opening, broker && resolved.record_depth_);
+    auto argv_owned = driver_args(
+      driver, *id, broker, options_text, found.folder_ && found.folder_->snapshot_.spec_ ? config.env_ : "", args,
+      opening, broker && resolved.record_depth_
+    );
     std::vector<std::string> envp_owned;
     for (auto& entry : build::own_environment()) {
       if (entry.rfind("CMDATL_CONFIG=", 0) != 0) {

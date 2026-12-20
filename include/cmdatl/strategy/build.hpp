@@ -577,7 +577,7 @@ inline std::string program_header(const Request& request) {
       std::snprintf(escaped, sizeof(escaped), "\\%03o", c);
       out += escaped;
     }
-    out += "\"\n\n";
+    out += "\"\n" + std::string(request.adapter_->spec_ ? "#define CMDATL_ADAPTER_SPEC 1\n" : "") + "\n";
   }
   out += "// The fill model, with the run's market-price rule when it has one.\n";
   out +=

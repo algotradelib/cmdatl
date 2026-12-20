@@ -145,6 +145,7 @@ struct RunArgs {
   std::vector<std::string> atlc_;
   /** @brief A broker account's options as `cmdatl run` checked them (`run.options`), a JSON object's text, or none. */
   std::optional<std::string> options_;
+  std::optional<std::string> env_;
   /**
    * @brief How a budgeted run takes up the account's run (`run.opening`): `new` (the default, the old run's open
    *   orders cancelled first), `wait` (a new run after the old run's open orders end) or `resume`.
@@ -155,8 +156,8 @@ struct RunArgs {
 };
 
 /**
- * @brief Reads the command line: `run.id=ID` exactly once, `run.options=JSON`, `run.opening=new|wait|resume` and
- *   `run.record_depth=true` at most once each, then the replay's arguments; a `paper.*` key, another `run.*` key, a
+ * @brief Reads the command line: `run.id=ID` exactly once, `run.options=JSON`, `run.env=demo|real`,
+ *   `run.opening=new|wait|resume` and `run.record_depth=true` at most once each, then the replay's arguments; a `paper.*` key, another `run.*` key, a
  *   missing id, or an argument without `=` is refused.
  * @param argc The count.
  * @param argv The arguments.
@@ -185,6 +186,8 @@ inline std::optional<std::string> read_args(int argc, char** argv, RunArgs& args
       args.id_ = value;
     } else if (key == "run.options" && !args.options_) {
       args.options_ = value;
+    } else if (key == "run.env" && !args.env_ && (value == "demo" || value == "real")) {
+      args.env_ = value;
     } else if (key == "run.opening" && !opening_seen && (value == "new" || value == "wait" || value == "resume")) {
       opening_seen = true;
       args.opening_ = value;
@@ -192,8 +195,8 @@ inline std::optional<std::string> read_args(int argc, char** argv, RunArgs& args
       args.record_depth_ = true;
     } else if (key.rfind("run.", 0) == 0) {
       const std::string keys =
-        "the run.* keys are run.id, run.options, run.opening (new, wait or resume) and run.record_depth (true), each "
-        "once (";
+        "the run.* keys are run.id, run.options, run.env (demo or real), run.opening (new, wait or resume) and "
+        "run.record_depth (true), each once (";
       return keys + key + ")";
     } else {
       args.atlc_.push_back(arg);

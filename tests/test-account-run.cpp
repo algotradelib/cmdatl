@@ -2904,11 +2904,12 @@ TEST_CASE("a broker folder's driver connects only with the options cmdatl run ch
   CHECK(std::string(reply.at("error").at("message").as_string()).find("no run.options") != std::string::npos);
   // What cmdatl run hands the driver: the options on a broker's account only, before the settings.
   CHECK(
-    cmdatl::runs::driver_args("d", "r1", true, R"({"a":1})", {"x=y"}) ==
-    std::vector<std::string>{"d", "run.id=r1", R"(run.options={"a":1})", "x=y"}
+    cmdatl::runs::driver_args("d", "r1", true, R"({"a":1})", "demo", {"x=y"}) ==
+    std::vector<std::string>{"d", "run.id=r1", R"(run.options={"a":1})", "run.env=demo", "x=y"}
   );
   CHECK(
-    cmdatl::runs::driver_args("d", "r1", false, "{}", {"x=y"}) == std::vector<std::string>{"d", "run.id=r1", "x=y"}
+    cmdatl::runs::driver_args("d", "r1", false, "{}", "demo", {"x=y"}) ==
+    std::vector<std::string>{"d", "run.id=r1", "x=y"}
   );
   // Given twice: a usage error.
   std::tie(exit, reply) =
