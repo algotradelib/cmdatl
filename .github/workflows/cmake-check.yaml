@@ -52,6 +52,15 @@ jobs:
       - id: atlc
         uses: algotradelib/.github/actions/setup-atlc@main
 
+      # atlbroker and its examples from one commit, built here: its package carries no examples, and its tag can lag.
+      - uses: actions/checkout@v7
+        with:
+          repository: algotradelib/atlbroker
+          path: atlbroker-src
+
+      - name: atlbroker
+        run: cargo build --release --locked --manifest-path atlbroker-src/Cargo.toml
+
       - name: OpenSSL (macOS)
         if: runner.os == 'macOS'
         run: echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
@@ -90,6 +99,8 @@ jobs:
         env:
           CMDATL_TEST_ATLC: ${{ steps.atlc.outputs.atlc }}
           CMDATL_TEST_PREFIX: ${{ steps.atl.outputs.path }}
+          CMDATL_TEST_ATLBROKER: ${{ github.workspace }}/atlbroker-src/target/release/atlbroker
+          CMDATL_TEST_ATLBROKER_EXAMPLES: ${{ github.workspace }}/atlbroker-src/examples
         with:
           test-dir: build
           args: -E ^test-acceptance$
@@ -99,4 +110,6 @@ jobs:
         env:
           CMDATL_TEST_ATLC: ${{ steps.atlc.outputs.atlc }}
           CMDATL_TEST_PREFIX: ${{ steps.atl.outputs.path }}
+          CMDATL_TEST_ATLBROKER: ${{ github.workspace }}/atlbroker-src/target/release/atlbroker
+          CMDATL_TEST_ATLBROKER_EXAMPLES: ${{ github.workspace }}/atlbroker-src/examples
         run: .github/scripts/acceptance.sh build/tests/test-cli "$RUNNER_TEMP/acceptance.xml"
