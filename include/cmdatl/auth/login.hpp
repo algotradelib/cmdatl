@@ -51,6 +51,7 @@ struct LoginRequest {
    *   (`account_discoverer`). The tests give one that sends nothing.
    */
   std::function<std::string(const std::string& login)> discover_;
+  SpecReader read_spec_;
 };
 
 /**
@@ -430,7 +431,7 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     }
     std::error_code ec;
     const auto folder = request.adapter_ ? std::filesystem::absolute(*request.adapter_, ec) : std::filesystem::path();
-    named = lookup_broker(*request.broker_, folder.string());
+    named = lookup_broker(*request.broker_, folder.string(), request.read_spec_);
     if (named->found_ == BrokerFound::NOT_FOUND) {
       return error_reply(Exit::USAGE, "usage.bad_value", named->problem_, brokers_hint());
     }
@@ -451,6 +452,12 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     return error_reply(
       Exit::USAGE, "usage.bad_value", *request.broker_ + " has no demo environment; its logins are real",
       "leave out --env, or give --env real"
+    );
+  }
+  if (named && request.env_ && *request.env_ == "real" && !named->broker()->has_real_) {
+    return error_reply(
+      Exit::USAGE, "usage.bad_value", *request.broker_ + " has no real environment; its logins are demo",
+      "leave out --env, or give --env demo"
     );
   }
   if (store == nullptr) {
@@ -492,6 +499,8 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
         "leave out --env, or give --env real"
       );
     }
+  } else if (!broker->has_real_) {
+    demo = true;
   } else if (request.env_) {
     demo = *request.env_ == "demo";
   } else if (terminal) {
@@ -658,7 +667,9 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
   // A broker whose login names no account: the operator's name for it is its number.
   if (broker->names_account_) {
     canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = account_name;
-    text = json::serialize(canonical);
+    text = named && named->folder_ ?
+      folder_login_text(named->folder_->folder_.string(), canonical) :
+      json::serialize(canonical);
   }
   if (interrupted()) {
     return interrupted_auth();
@@ -894,8 +905,9 @@ inline constexpr int STANDARD_INPUT = 0;
  * @param output Where questions and the reply go.
  * @return The reply.
  */
-inline Reply login_command(const Invocation& invocation, Output& output) {
+inline Reply login_command(const Invocation& invocation, Output& output, SpecReader read_spec) {
   LoginRequest request;
+  request.read_spec_ = std::move(read_spec);
   request.broker_ = option_of(invocation, "broker");
   request.env_ = option_of(invocation, "env");
   request.adapter_ = option_of(invocation, "adapter");

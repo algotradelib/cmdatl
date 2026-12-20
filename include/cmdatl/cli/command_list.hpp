@@ -4,6 +4,7 @@
 #include "../auth/login.hpp"
 #include "../core/table.hpp"
 #include "../orders/orders.hpp"
+#include "../strategy/atlbroker.hpp"
 #include "../strategy/backtest.hpp"
 #include "../strategy/cache.hpp"
 #include "../strategy/evaluate.hpp"
@@ -175,13 +176,17 @@ inline std::vector<Command> command_list() {
       "is asked. A macOS keychain dialog is the system's: a signal does not dismiss it.\n"
       "A broker or data vendor cmdatl was not built for is a broker folder, named by its path with --adapter: its\n"
       "broker.toml says what is asked, and its document is stored unchecked, bound to the folder's path, and read\n"
-      "by the folder's adapter at a run or a backtest that names the same folder."
+      "by the folder's adapter at a run or a backtest that names the same folder. An atlbroker spec (a .toml path)\n"
+      "is named the same way: atlbroker's info says what is asked."
     )
     .option(
       "broker", "NAME",
       "kis, kiwoom, toss, alpaca, upbit, binance or a broker folder's name; asked on a terminal when not given"
     )
-    .option("adapter", "PATH", "the broker folder of a broker that is not built in, against the working directory")
+    .option(
+      "adapter", "PATH",
+      "the broker folder, or atlbroker spec (.toml), of a broker that is not built in, against the working directory"
+    )
     .option("env", "ENV", "demo or real, for a broker with a demo; asked on a terminal when not given")
     .flag("with-secret", "read the broker's credential document as JSON from standard input")
     .option(
@@ -214,9 +219,13 @@ inline std::vector<Command> command_list() {
     .error("auth.no_answer")
     .error("adapter.invalid")
     .error("adapter.unsafe")
+    .error("atlbroker.missing")
+    .error("atlbroker.failed")
+    .error("config.missing")
+    .error("config.invalid")
     .error("interrupted")
     .runs([](const Invocation& invocation, const Table&, Output& output) {
-      return auth::login_command(invocation, output);
+      return auth::login_command(invocation, output, spec_reader());
     }));
   add(make_command({"auth", "status"}, "Broker logins", "the stored logins, masked; sends nothing")
     .example("cmdatl auth status")
