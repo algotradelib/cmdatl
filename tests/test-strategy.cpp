@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <set>
 #include <sstream>
 #include <string>
@@ -323,6 +324,32 @@ TEST_CASE("a backtest on toss asks for the stored real login toss/real before th
   CHECK(error.at("message").as_string() == "no login toss/real in the credential store: the backtest fetches with it");
   CHECK(error.at("next").as_string() == "the operator runs cmdatl auth login --broker toss");
   CHECK(fake.args("driver").empty());
+}
+
+TEST_CASE("a backtest fetching through a spec keeps its market, and hands the driver its login and environment") {
+  const FakeAtlc fake("check out " + INFO_OK + "\nbuild generate\ndriver args\ndriver out " + REPORT + "\n");
+  spit(fake.dir() / "script.header", "// generated\n");
+  spit(fake.dir() / "script.info", KIS_SPEC_INFO);
+  const ScopedVariable atlbroker("CMDATL_ATLBROKER", std::string(CMDATL_FAKE_ATLC));
+  const ScopedVariable cache("XDG_CACHE_HOME", (fake.dir() / "cache").string());
+  spit("kis.toml", "name = 'kis'\n");
+  const std::string bars =
+    "strategy = 'dip.atls'\n[bars]\nsource = 'kisgen'\nadapter = 'kis.toml'\ncount = 5\nstore_root = 'store'\n";
+  spit("us.toml", bars + "[replay]\nmarket = 'us'\n");
+  const auto us = run({"strategy", "backtest", "us.toml"});
+  CHECK(code_of(us.out_) == "spec.invalid");
+  const auto message = std::string(reply_of(us.out_).at("error").at("message").as_string());
+  CHECK(message.find("quotes \"kr\"") != std::string::npos);
+  // The login as auth login stores it, bound to the spec: the real one, KIS's spec having both.
+  const auto login = fake.dir() / "login.json";
+  const auto document =
+    boost::json::parse(R"({"app_key":"k","app_secret":"s","account_number":"50000000"})").as_object();
+  spit(login, cmdatl::auth::folder_login_text(std::filesystem::canonical("kis.toml").string(), document));
+  const ScopedVariable stored("CMDATL_TEST_FETCH_LOGIN", login.string());
+  spit("kr.toml", bars + "[replay]\nmarket = 'kr'\n");
+  run({"strategy", "backtest", "kr.toml"});
+  const auto args = fake.args("driver");
+  CHECK(std::find(args.begin(), args.end(), "fetch.env=real") != args.end());
 }
 
 TEST_CASE("a fetching backtest or evaluation whose compiled program reads the book is program.book_unavailable") {

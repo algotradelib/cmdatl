@@ -2873,6 +2873,34 @@ TEST_CASE("a broker folder's driver refuses a client that states none of what a 
   CHECK(json::serialize(reply).find("SECRET-TOKEN-123") == std::string::npos);
 }
 
+TEST_CASE("a spec's driver connects in the environment cmdatl run checked, and its account is the login's number") {
+  PaperFixture fixture;
+  fixture.write_config(folder_config("specbroker", "", CMDATL_SPEC_SPECBROKER));
+  const auto code = [](const json::object& reply) {
+    return std::string(reply.at("error").at("code").as_string());
+  };
+  const auto message = [](const json::object& reply) {
+    return std::string(reply.at("error").at("message").as_string());
+  };
+  // Without run.env the driver connects in account.env; the fixture throws on a login of another environment.
+  const std::string real = R"({"env":"real","account_number":"acct-1"})";
+  auto [exit, reply] = driver_child(fixture, CMDATL_DRIVER_SPEC, R"({"env":"demo","account_number":"acct-1"})");
+  CHECK(message(reply).find("could not use the stored login") != std::string::npos);
+  std::tie(exit, reply) = driver_child(fixture, CMDATL_DRIVER_SPEC, real, {"run.options={}", "run.env=demo"});
+  CHECK(code(reply) == "config.invalid");
+  CHECK(message(reply).find("account.env") != std::string::npos);
+  // The login's number is the account: its state directory, and the operator file's pin checked against it.
+  std::tie(exit, reply) = driver_child(
+    fixture, CMDATL_DRIVER_SPEC, real, {"run.options={}", "run.env=real", "instrument.x=005930", "orders.type=limit"}
+  );
+  CHECK(code(reply) == "refused.not_armed");
+  CHECK(std::filesystem::is_directory(fixture.dir() / "state" / "cmdatl" / "accounts" / "specbroker-real-acct-1"));
+  fixture.write_config(folder_config("specbroker", "acct-2", CMDATL_SPEC_SPECBROKER));
+  std::tie(exit, reply) = driver_child(fixture, CMDATL_DRIVER_SPEC, real);
+  CHECK(code(reply) == "auth.account_mismatch");
+  CHECK(message(reply).find("account.number acct-2") != std::string::npos);
+}
+
 TEST_CASE("a broker folder's driver connects only with the options cmdatl run checked, read again from the file") {
   PaperFixture fixture;
   fixture.arm();

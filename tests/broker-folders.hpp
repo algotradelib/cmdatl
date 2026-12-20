@@ -3,9 +3,12 @@
 // Broker folders for tests: a scratch project directory, private to the user, holding `adapters/<name>/` folders
 // written private to the user, as a user keeps them beside their strategies.
 
+#include "paper-support.hpp"
 #include "support.hpp"
 
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #if !defined(_WIN32)
@@ -62,8 +65,47 @@ public:
     ::chmod(path.c_str(), 0600);
   }
 
+  /** @brief Writes an atlbroker spec `brokers/<file>` 0600 and returns its canonical path. */
+  std::filesystem::path spec(const std::string& file, const std::string& text = "name = \"spec\"\n") const {
+    const auto path = dir_.path() / "brokers" / file;
+    std::filesystem::create_directories(path.parent_path());
+    ::chmod(path.parent_path().c_str(), 0700);
+    BrokerFolders::file(path, text);
+    return path;
+  }
+
 private:
   ScratchDir dir_;
+};
+
+/** @brief The fake atlc standing in for atlbroker while it lives, with cmdatl's cache in `dir`. */
+class FakeAtlbroker {
+public:
+  FakeAtlbroker(
+    const std::filesystem::path& dir, const std::string& info, const std::string& steps = "build args\nbuild generate\n"
+  )
+  : script_(dir / "atlbroker-script"), cache_("XDG_CACHE_HOME", (dir / "cache").string()) {
+    spit(script_, "version out atlbroker 0.0.0-9000\n" + steps);
+    header("// generated\n");
+    spit(script_.string() + ".info", info);
+  }
+
+  void header(const std::string& text) const {
+    spit(script_.string() + ".header", text);
+  }
+
+  std::string args() const {
+    std::ifstream in(script_.string() + ".build.args");
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+  }
+
+private:
+  std::filesystem::path script_;
+  ScopedVariable tool_{"CMDATL_ATLBROKER", std::string(CMDATL_FAKE_ATLC)};
+  ScopedVariable script_var_{"FAKE_ATLC_SCRIPT", script_.string()};
+  ScopedVariable cache_;
 };
 
 /** @brief A token-only vendor's `broker.toml`: one secret field, no demo. */

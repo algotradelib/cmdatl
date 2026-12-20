@@ -517,6 +517,24 @@ inline const std::string INFO_OK =
   R"({"atlc_info":1,"status":"ok","atlc":"0.0.0-9000","program":{"path":"@DIR@/dip.atls","struct":"Dip",)"
   R"("mode":"single","instruments":[],"session":false,"params":[{"name":"lookback","type":"int"}]},"diagnostics":[]})";
 
+/** @brief atlbroker's `info` of its KIS example. */
+inline const std::string KIS_SPEC_INFO =
+  R"({"atlbroker":"0.0.0-9000","name":"kis","environments":["real","demo"],"demo_needs_real_market_data":true,)"
+  R"("login":[{"name":"app_key","secret":false,"optional":false},)"
+  R"({"name":"app_secret","secret":true,"optional":false},{"name":"account_number","secret":false,"optional":false,)"
+  R"("prompt":"Account number (8 digits): "},{"name":"account_product_code","secret":false,"optional":true,)"
+  R"("default":"01","prompt":"Account product code: "}],"options":[{"name":"market_tape","type":"string",)"
+  R"("required":false,"default":"J","choices":["J","NX","UN"]}],"market":{"country":"KR","venue":"COMBINED",)"
+  R"("currency":"KRW","open":"09:00","close":"15:30","utc_offset":"+09:00"},"intervals":["1m","1d"]})";
+
+/** @brief atlbroker's `info` of its Upbit example: real only, a login naming no account. */
+inline const std::string UPBIT_SPEC_INFO =
+  R"({"atlbroker":"0.0.0-9000","name":"upbit","environments":["real"],"demo_needs_real_market_data":false,)"
+  R"("login":[{"name":"access_key","secret":false,"optional":false},)"
+  R"({"name":"secret_key","secret":true,"optional":false}],"options":[],"market":{"country":"KR",)"
+  R"("venue":"unspecified","currency":"KRW","open":"00:00","close":"24:00","utc_offset":"+00:00"},)"
+  R"("intervals":["1m","3m","5m","10m","15m","30m","1h","4h","1d"]})";
+
 /** @brief The run spec the fake writes beside its script, `s.toml`: wide closes for `dip.atls`. */
 inline const std::string FAKE_SPEC = "strategy = 'dip.atls'\n\n[bars]\nfile = 'bars.csv'\n";
 

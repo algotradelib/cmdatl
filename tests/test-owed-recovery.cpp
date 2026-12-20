@@ -373,6 +373,9 @@ std::string status_name(atl::OrderStatus status) {
   }
 }
 
+/** @brief Whether the next `owed_run` can adopt an earlier run's order, as every run but a spec's can. */
+bool adopts_orders = true;
+
 /**
  * @brief Runs `run_account` on 005930 in a child, on a fresh mock market of 005930 and 000660 from 09:30 KST of the
  *   third day of bars, after `before` played the earlier run on it.
@@ -449,6 +452,7 @@ Ran owed_run(
     run.ids_ = {series.instrument_};
     run.warmup_ = runtest::script().warmup_;
     run.account_dir_ = account_dir;
+    run.adopts_orders_ = adopts_orders;
     const auto stop_at = market.now() + stop_after;
     bool raised = false;
     const auto make_clock = [&](std::function<void()> after_slice) {
@@ -711,6 +715,17 @@ TEST_CASE("a run settles an earlier run's working order on its symbol: withdrawn
   REQUIRE(!again.events_.empty());
   CHECK(again.events_.front().at("owed_at_start").as_array().empty());
   CHECK(events_of(again, "ended").empty());
+
+  // A run on a spec's broker adopts none: the same order refuses its start, and nothing is sent.
+  PaperFixture spec;
+  spec.write_config(kis_config());
+  spec.arm();
+  script_target(1);
+  adopts_orders = false;
+  const auto refused = owed_run(spec, earlier, true);
+  adopts_orders = true;
+  CHECK(code_of(refused) == "refused.orders_resting");
+  sent_nothing(refused, 1);
 }
 
 TEST_CASE("a run settles an earlier run's order that filled from the holdings, and one cancelled from the history") {

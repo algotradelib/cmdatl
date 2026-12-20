@@ -17,6 +17,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -84,6 +85,19 @@ private:
 /** @brief Says why the acceptance cases cannot run here. */
 const char* const UNEQUIPPED =
   "CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX name no atlc and algotradelib prefix: the acceptance cases did not run";
+
+/** @brief `CMDATL_TEST_ATLBROKER` and `CMDATL_TEST_ATLBROKER_EXAMPLES`, or nothing when either is unset. */
+std::optional<std::pair<std::string, std::filesystem::path>> atlbroker_examples() {
+  const auto atlbroker = cmdatl::variable("CMDATL_TEST_ATLBROKER");
+  const auto examples = cmdatl::variable("CMDATL_TEST_ATLBROKER_EXAMPLES");
+  if (!atlbroker || !examples) {
+    return std::nullopt;
+  }
+  return std::make_pair(*atlbroker, std::filesystem::path(*examples));
+}
+
+const char* const NO_ATLBROKER =
+  "CMDATL_TEST_ATLBROKER and CMDATL_TEST_ATLBROKER_EXAMPLES name no atlbroker and examples: the spec cases did not run";
 
 /**
  * @brief The date `days` after 1970-01-01, as `YYYY-MM-DD` (the civil calendar).
@@ -963,6 +977,70 @@ TEST_CASE(
   CHECK(code_of(backtest({at("vendor.toml"), "bars.count=0"}).out_) == "spec.invalid");
   std::filesystem::remove(at("login.json"));
   CHECK(code_of(backtest({at("vendor.toml")}).out_) == "auth.not_found");
+}
+#endif
+
+TEST_CASE(
+  "a real run on atlbroker's KIS example builds its driver from the generated header before any login", "[acceptance]"
+) {
+  const auto equip = equipment();
+  const auto examples = atlbroker_examples();
+  if (!equip || !examples) {
+    SKIP((!equip ? UNEQUIPPED : NO_ATLBROKER));
+  }
+  const PaperFixture fixture;
+  const Equipped equipped(*equip);
+  const ScopedVariable atlbroker("CMDATL_ATLBROKER", examples->first);
+  const BrokerFolders project;
+  const auto spec = project.spec("kis.toml", slurp(examples->second / "kis.toml"));
+  fixture.write_config(
+    "[account]\nbroker = \"kisgen\"\nadapter = \"" + spec.string() +
+    "\"\nenv = \"real\"\n\n[limits]\n"
+    "symbols = [\"005930\"]\nposition = { \"005930\" = 1 }\norder_value = 1000000\ndaily_orders = 3\n"
+  );
+  fixture.arm();
+  REQUIRE(run({"strategy", "new", "dip", "--dir", fixture.dir().string()}).exit_ == 0);
+  spit(
+    fixture.dir() / "k.toml",
+    "strategy = 'dip.atls'\n[instruments]\nstock = '005930'\n[replay]\nmarket = 'kr'\n[orders]\ntype = 'limit'\n"
+    "offset = 0.01\n"
+  );
+  const ScopedVariable no_store("CMDATL_TEST_NO_STORE", "1");
+  const auto ran = fixture.json({"run", (fixture.dir() / "k.toml").string()});
+  INFO(ran.out_ << "\n" << ran.err_);
+  CHECK(code_of(ran.out_) == "test.store_opened");
+  CHECK(ran.err_.find("cmdatl: compiling the broker folder " + spec.string()) != std::string::npos);
+}
+
+#if defined(CMDATL_TEST_DUCKDB)
+TEST_CASE(
+  "a backtest fetching through atlbroker's Upbit example builds its driver, then asks the login", "[acceptance]"
+) {
+  const auto equip = equipment();
+  const auto examples = atlbroker_examples();
+  if (!equip || !examples) {
+    SKIP((!equip ? UNEQUIPPED : NO_ATLBROKER));
+  }
+  const Equipped equipped(*equip);
+  const ScopedVariable atlbroker("CMDATL_ATLBROKER", examples->first);
+  const ScopedVariable root("DUCKDB_ROOT", std::string(CMDATL_TEST_DUCKDB));
+  const BrokerFolders project;
+  const auto spec = project.spec("upbit.toml", slurp(examples->second / "upbit.toml"));
+  const ScratchDir dir;
+  REQUIRE(run({"strategy", "new", "dip", "--dir", dir.path().string()}).exit_ == 0);
+  const auto at = [&dir](const std::string& file) {
+    return (dir.path() / file).string();
+  };
+  spit(
+    at("upbit.toml"),
+    "strategy = 'dip.atls'\n[bars]\nsource = 'upbitgen'\nadapter = '" + spec.string() +
+      "'\ncount = 5\nstore_root = 'store'\n[instruments]\nstock = 'KRW-BTC'\n[replay]\nmarket = 'crypto'\n"
+  );
+  const ScopedVariable login("CMDATL_TEST_FETCH_LOGIN", at("no-login.json"));
+  const auto ran = backtest({at("upbit.toml")});
+  INFO(ran.out_ << "\n" << ran.err_);
+  CHECK(code_of(ran.out_) == "auth.not_found");
+  CHECK(ran.err_.find("cmdatl: building the backtest's driver for ") != std::string::npos);
 }
 #endif
 

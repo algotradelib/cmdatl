@@ -1,7 +1,9 @@
 // A stand-in for atlc in cmdatl's tests, and for a backtest driver in the test builds that name it so. What it does is
 // read from the file FAKE_ATLC_SCRIPT names: one step per line, `WHEN ACTION [TEXT]`, where WHEN is the command it was
 // called as (`version` for `--version`, `check`, `build`, `reference`, or `driver` when its first argument is a
-// `key=value` setting) or `any`; the steps of other commands are skipped. It exits 0 after the last step.
+// `key=value` setting) or `any`; the steps of other commands are skipped. It exits 0 after the last step. As atlbroker,
+// `build generate` copies the files `SCRIPT.header` and `SCRIPT.info` to the paths after `-o` and `--info` when the
+// build names `--cmdatl`.
 
 #include <fcntl.h>
 #include <signal.h>
@@ -182,6 +184,19 @@ int main(int argc, char** argv) {
     } else if (action == "args") {
       for (int i = mode == "driver" ? 1 : 2; i < argc; ++i) {
         append(base + "." + mode + ".args", argv[i]);
+      }
+    } else if (action == "generate") {
+      // Only atlbroker's build names --cmdatl; atlc's build is left alone.
+      bool cmdatl = false;
+      for (int i = 2; i < argc; ++i) {
+        cmdatl = cmdatl || std::strcmp(argv[i], "--cmdatl") == 0;
+      }
+      for (int i = 2; cmdatl && i + 1 < argc; ++i) {
+        const std::string flag = argv[i];
+        if (flag == "-o" || flag == "--info") {
+          std::ifstream from(base + (flag == "-o" ? ".header" : ".info"), std::ios::binary);
+          std::ofstream(argv[i + 1], std::ios::binary) << from.rdbuf();
+        }
       }
     } else if (action == "close") {
       ::close(STDOUT_FILENO);

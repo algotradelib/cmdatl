@@ -1,6 +1,9 @@
 // Broker folders: finding one by its path, the trust checks, `broker.toml`, and the auth commands on a folder's login,
-// bound to the folder.
+// bound to the folder; and atlbroker specs, read through the fake atlc standing in for atlbroker.
 #include <cmdatl/auth/login.hpp>
+#include <cmdatl/strategy/atlbroker.hpp>
+#include <cmdatl/strategy/build.hpp>
+#include <cmdatl/strategy/runs.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -117,13 +120,18 @@ std::string code(const Reply& reply) {
  * @param env The environment, or empty.
  * @param document The document.
  * @param adapter The folder, or empty.
+ * @param account_name `--account-name`, or empty.
  * @return The reply.
  */
 Reply login_with(
   Store& store, const std::string& broker, const std::string& env, const std::string& document,
-  const std::string& adapter = ""
+  const std::string& adapter = "", const std::string& account_name = ""
 ) {
   auth::LoginRequest request;
+  request.read_spec_ = cmdatl::spec_reader();
+  if (!account_name.empty()) {
+    request.account_name_ = account_name;
+  }
   request.broker_ = broker;
   if (!env.empty()) {
     request.env_ = env;
@@ -177,6 +185,7 @@ TEST_CASE("a broker folder is named by its path, and a built-in name is never on
   // A trailing separator is the same folder; a path through `..` is resolved by the system, never simplified first.
   CHECK(auth::lookup_broker("eodhd", folder.string() + "/").folder_->folder_ == folder);
   CHECK(found_at("eodhd", folder / ".." / "vendor") == auth::BrokerFound::FOLDER);
+  CHECK(found_at("eodhd", project.folder("vendor.toml", VENDOR_TOML)) == auth::BrokerFound::FOLDER);
 
   // A built-in name is never a folder, and a folder is named only for a name that is not built in.
   const auto kis = auth::lookup_broker("kis", "");
@@ -512,6 +521,17 @@ TEST_CASE("auth login binds a broker folder's login to the folder, stores it unc
   CHECK(rows[0].at("broker").as_string() == "acme");
   CHECK(rows[0].at("adapter").is_null());
   CHECK_FALSE(rows[0].as_object().contains("key"));
+
+  // A spec whose login names no account: the operator's name is stored inside the envelope, and reaches the adapter.
+  const auto spec = project.spec("upbit.toml");
+  const FakeAtlbroker atlbroker(project.root(), UPBIT_SPEC_INFO);
+  const auto document = R"({"access_key":")" + KEY + R"(","secret_key":")" + SECRET + R"("})";
+  REQUIRE(login_with(store, "upbitgen", "", document, spec.string(), "main").exit_ == Exit::OK);
+  const auto found = auth::lookup_broker("upbitgen", spec.string(), cmdatl::spec_reader());
+  REQUIRE(found.folder_);
+  std::string login;
+  CHECK_FALSE(auth::folder_login(store.items_.at("upbitgen/real"), "upbitgen/real", *found.folder_, false, login));
+  CHECK(json::parse(login).at("account_number").as_string() == "main");
 }
 
 TEST_CASE("a broker folder's login reaches the adapter only for the folder it is bound to") {
@@ -585,5 +605,80 @@ TEST_CASE("a broker folder's login outlives its folder and its binding: status s
   removed = auth::logout({std::string("acme"), std::nullopt}, none.fd(), prompts, &store);
   REQUIRE(removed.exit_ == Exit::OK);
   CHECK(store.items_.empty());
+}
+TEST_CASE("an atlbroker spec is read once through atlbroker, and its info makes the broker") {
+  const BrokerFolders project;
+  const auto spec = project.spec("kis.toml");
+  const FakeAtlbroker atlbroker(project.root(), KIS_SPEC_INFO);
+  const auto found = auth::lookup_broker("kisgen", spec.string(), cmdatl::spec_reader());
+  REQUIRE(found.found_ == auth::BrokerFound::FOLDER);
+  const auto& read = *found.folder_;
+  CHECK(read.folder_ == spec);
+  CHECK(read.market_ == "kr");
+  CHECK(read.demo_needs_real_market_data_);
+  const auto& entry = read.entry_;
+  CHECK(entry.display_ == "kis");
+  CHECK((entry.has_demo_ && entry.has_real_ && !entry.real_market_data_on_demo_ && !entry.names_account_));
+  REQUIRE(entry.fields_.size() == 4);
+  CHECK(entry.fields_[0].prompt_ == "app_key: ");
+  CHECK(entry.fields_[1].secret_);
+  CHECK(entry.fields_[3].default_ == std::optional<std::string>("01"));
+  REQUIRE(read.options_.size() == 1);
+  CHECK(read.options_[0].choices_.size() == 3);
+  // The header and the bytes read are the snapshot compiled.
+  const auto& snapshot = read.snapshot_;
+  CHECK(snapshot.spec_);
+  REQUIRE(snapshot.files_.size() == 2);
+  CHECK(snapshot.files_[0] == std::make_pair(std::string("adapter.hpp"), std::string("// generated\n")));
+  CHECK(snapshot.files_[1] == std::make_pair(std::string("spec.toml"), std::string("name = \"spec\"\n")));
+  cmdatl::build::Request request;
+  request.adapter_ = snapshot;
+  CHECK(cmdatl::build::program_header(request).find("#define CMDATL_ADAPTER_SPEC 1\n") != std::string::npos);
+  // One call, its diagnostics naming the user's file; its folder removed after.
+  const auto args = atlbroker.args();
+  CHECK(args.rfind("--cmdatl\n--namespace\ncmdatl_generated\n--info\n", 0) == 0);
+  CHECK(args.find("--source-name\n" + spec.string() + "\n-o\n") != std::string::npos);
+  CHECK(std::filesystem::is_empty(project.root() / "cache" / "cmdatl" / "specs"));
+  // Another header from the same spec is another build.
+  atlbroker.header("// generated again\n");
+  const auto again = auth::lookup_broker("kisgen", spec.string(), cmdatl::spec_reader());
+  REQUIRE(again.folder_);
+  CHECK(cmdatl::build::adapter_digest(again.folder_->snapshot_) != cmdatl::build::adapter_digest(snapshot));
+}
+
+TEST_CASE("a spec atlbroker refuses, or with no atlbroker, is refused; a run on its market or demo before any login") {
+  const BrokerFolders project;
+  const auto spec = project.spec("kis.toml").string();
+  const auto lookup = [&project, &spec](const std::string& info, const std::string& steps = "build generate\n") {
+    const FakeAtlbroker atlbroker(project.root(), info, steps);
+    return auth::lookup_broker("kisgen", spec, cmdatl::spec_reader());
+  };
+  const auto refused = lookup(KIS_SPEC_INFO, "build err " + spec + ":3:1: error: no host\nbuild exit 1\n");
+  const auto reply = auth::broker_refusal(refused);
+  CHECK(code(reply) == "adapter.invalid");
+  CHECK(reply.body_.at("stderr").as_array().at(0).as_string() == spec + ":3:1: error: no host");
+  {
+    const FakeAtlbroker atlbroker(project.root(), KIS_SPEC_INFO);
+    const ScopedVariable missing("CMDATL_ATLBROKER", "/nonexistent/atlbroker");
+    CHECK(
+      code(auth::broker_refusal(auth::lookup_broker("kisgen", spec, cmdatl::spec_reader()))) == "atlbroker.missing"
+    );
+  }
+  cmdatl::OperatorConfig config;
+  config.broker_ = "kisgen";
+  config.adapter_ = spec;
+  config.env_ = "demo";
+  const auto run_code = [&config](const auth::BrokerLookup& found) {
+    const auto refused = cmdatl::runs::run_login_refusal(config, found);
+    return refused ? code(*refused) : std::string();
+  };
+  CHECK(run_code(lookup(KIS_SPEC_INFO)) == "unsupported.broker");
+  config.env_ = "real";
+  CHECK(run_code(lookup(KIS_SPEC_INFO)).empty());
+  CHECK(run_code(lookup(UPBIT_SPEC_INFO)) == "unsupported.broker");
+  const std::string number = R"("account_number","secret":false)";
+  auto secret = KIS_SPEC_INFO;
+  secret.replace(secret.find(number), number.size(), R"("account_number","secret":true)");
+  CHECK(code(auth::broker_refusal(lookup(secret))) == "adapter.invalid");
 }
 #endif

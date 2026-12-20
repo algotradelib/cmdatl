@@ -194,13 +194,24 @@ foreach(adapter IN ITEMS mockbroker limited)
   )
   target_link_libraries(driver-adapter-${adapter} PRIVATE cmdatl_core)
 endforeach()
+# A spec's account driver, from a header with atlbroker's contract; the spec is the path the driver checks.
+file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/specbroker/spec.toml" spec_specbroker)
+add_executable(driver-adapter-spec ${PROJECT_SOURCE_DIR}/driver/main.cpp)
+target_include_directories(driver-adapter-spec PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/no-data-facts ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/specbroker
+)
+target_compile_definitions(driver-adapter-spec PRIVATE
+  TOML_HEADER_ONLY=1 CMDATL_DRIVER_USER=1 CMDATL_ADAPTER_NAME="specbroker" CMDATL_ADAPTER_FOLDER="${spec_specbroker}"
+  CMDATL_ADAPTER_SPEC=1
+)
+target_link_libraries(driver-adapter-spec PRIVATE cmdatl_core)
 file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/mockbroker/adapter" folder_mockbroker)
 add_executable(test-runs test-runs.cpp test-account-run.cpp test-owed-recovery.cpp)
 target_include_directories(test-runs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/adapters/mockbroker)
 target_link_libraries(test-runs PRIVATE cmdatl_builtins Catch2::Catch2WithMain)
 add_dependencies(
-  test-runs cmdatl fake-atlc hold-lock driver-adapter-limited driver-adapter-mockbroker driver-alpaca driver-upbit
-  driver-binance
+  test-runs cmdatl fake-atlc hold-lock driver-adapter-limited driver-adapter-mockbroker driver-adapter-spec
+  driver-alpaca driver-upbit driver-binance
 )
 target_compile_definitions(test-runs PRIVATE
   CMDATL_RUN_TEST_HOOKS
@@ -208,6 +219,8 @@ target_compile_definitions(test-runs PRIVATE
   CMDATL_ADAPTER_FOLDER="${folder_mockbroker}"
   CMDATL_DRIVER_LIMITED="$<TARGET_FILE:driver-adapter-limited>"
   CMDATL_DRIVER_MOCKBROKER="$<TARGET_FILE:driver-adapter-mockbroker>"
+  CMDATL_DRIVER_SPEC="$<TARGET_FILE:driver-adapter-spec>"
+  CMDATL_SPEC_SPECBROKER="${spec_specbroker}"
   CMDATL_DRIVER_ALPACA="$<TARGET_FILE:driver-alpaca>"
   CMDATL_DRIVER_UPBIT="$<TARGET_FILE:driver-upbit>"
   CMDATL_DRIVER_BINANCE="$<TARGET_FILE:driver-binance>"
