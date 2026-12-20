@@ -10,10 +10,12 @@
 #include "../system/credential_pipe.hpp"
 #include "../system/files.hpp"
 #include "../system/process.hpp"
+#include "./atlbroker.hpp"
 #include "./build.hpp"
 #include "./settings.hpp"
 #include "./strategy.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -215,6 +217,7 @@ struct Fetch {
   std::vector<std::string> args_;
   /** @brief The broker folder found, the login checked against it (its files moved to `adapter_`); none for a built-in. */
   std::optional<auth::UserBroker> folder_;
+  bool demo_{false};
   /** @brief The login's name in the store. */
   std::string name_;
   /** @brief The command that stores it, for a hint. */
@@ -251,7 +254,7 @@ inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const Chec
     fetch.args_.push_back("fetch.store_source=" + std::string(built_in->store_source_));
     return std::nullopt;
   }
-  auto found = auth::lookup_broker(fetching, checked.resolved_.fetch_adapter_);
+  auto found = auth::lookup_broker(fetching, checked.resolved_.fetch_adapter_, spec_reader());
   if (found.found_ != auth::BrokerFound::FOLDER) {
     return auth::broker_refusal(found);
   }
@@ -259,9 +262,33 @@ inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const Chec
   if (!errors.empty()) {
     return settings_refusal(errors, given.spec_);
   }
-  fetch.name_ = auth::login_name(found.folder_->entry_, false);
+  const auto& entry = found.folder_->entry_;
+  const bool spec = found.folder_->snapshot_.spec_;
+  if (spec) {
+    // The bars are quoted in the spec's market: a replay in another would date and price them wrongly.
+    const auto& args = checked.resolved_.args_;
+    const auto market = std::find_if(args.begin(), args.end(), [](const auto& arg) {
+      return arg.first == "replay.market";
+    });
+    const auto& quoted = found.folder_->market_;
+    if (market == args.end() || quoted.empty() || market->second != quoted) {
+      const auto says = quoted.empty() ? std::string("none of cmdatl's markets") : "\"" + quoted + "\"";
+      return settings_refusal(
+        {spec::Error::nowhere("`replay.market`: the spec " + checked.resolved_.fetch_adapter_ + " quotes " + says)},
+        given.spec_
+      );
+    }
+    fetch.demo_ = !entry.has_real_;
+  }
+  fetch.name_ = auth::login_name(entry, fetch.demo_);
+  if (spec && entry.has_demo_) {
+    fetch.login_command_ += fetch.demo_ ? " --env demo" : " --env real";
+  }
   fetch.login_command_ += " --adapter " + found.folder_->folder_.string();
   fetch.args_ = {"fetch.source=" + fetching, "fetch.options=" + options};
+  if (spec) {
+    fetch.args_.push_back(std::string("fetch.env=") + (fetch.demo_ ? "demo" : "real"));
+  }
   fetch.adapter_ = std::move(found.folder_->snapshot_);
   fetch.folder_ = std::move(found.folder_);
   return std::nullopt;
@@ -318,7 +345,7 @@ inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
   if (!fetch.folder_ || !fetch.adapter_) {
     return error_reply(Exit::FAILED, "internal.error", "the fetch names neither a built-in broker nor a broker folder");
   }
-  if (auto refused = auth::folder_login(answer.value_, name, *fetch.folder_, false, fetch.login_)) {
+  if (auto refused = auth::folder_login(answer.value_, name, *fetch.folder_, fetch.demo_, fetch.login_)) {
     return refused;
   }
   output.progress(

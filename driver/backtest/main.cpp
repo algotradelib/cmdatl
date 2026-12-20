@@ -49,10 +49,14 @@ int main(int argc, char** argv) {
   }
   return cmdatl::replay::fetch_main<Program>(
     argc, argv, program_fills, program_measures,
-    [](const std::string& document, const std::string& options) {
-#if defined(CMDATL_FETCH_ADAPTER)
+    [](const std::string& document, const std::string& options, const std::string& env) {
+#if defined(CMDATL_FETCH_ADAPTER) && defined(CMDATL_ADAPTER_SPEC)
+      return cmdatl_adapter::connect(document, options, env);
+#elif defined(CMDATL_FETCH_ADAPTER)
+      (void)env;
       return cmdatl_adapter::connect(document, options);
 #else
+      (void)env;
       return cmdatl::brokers::connect_bars<BuiltinClient>(document, options);
 #endif
     },

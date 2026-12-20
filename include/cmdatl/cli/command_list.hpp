@@ -223,6 +223,7 @@ inline std::vector<Command> command_list() {
     .error("atlbroker.failed")
     .error("config.missing")
     .error("config.invalid")
+    .error("cache.unavailable")
     .error("interrupted")
     .runs([](const Invocation& invocation, const Table&, Output& output) {
       return auth::login_command(invocation, output, spec_reader());
@@ -452,6 +453,8 @@ inline std::vector<Command> command_list() {
     .error("atlc.missing")
     .error("atlc.unsupported")
     .error("atlc.failed")
+    .error("atlbroker.missing")
+    .error("atlbroker.failed")
     .error("program.invalid")
     .error("program.flow_unavailable")
     .error("program.book_unavailable")
@@ -556,6 +559,8 @@ inline std::vector<Command> command_list() {
     .error("atlc.missing")
     .error("atlc.unsupported")
     .error("atlc.failed")
+    .error("atlbroker.missing")
+    .error("atlbroker.failed")
     .error("program.invalid")
     .error("program.flow_unavailable")
     .error("program.book_unavailable")
