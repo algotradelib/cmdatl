@@ -125,12 +125,16 @@ inline std::vector<Command> command_list() {
     .error("usage.bad_value")
     .on_broker()
     .on_account(AccountKind::QUOTE, check_symbols));
-  add(make_command({"env"}, "Read", "configuration: cmdatl, algotradelib, atlc, the operator's file (no secrets)")
+  add(
+    make_command(
+      {"env"}, "Read", "configuration: cmdatl, algotradelib, atlc, atlbroker, the operator's file (no secrets)"
+    )
     .example("cmdatl env")
     .example("cmdatl env --value atlc.ok")
     .returns("cmdatl", "cmdatl's version")
     .returns("algotradelib", "the library's version")
     .returns("atlc", "requested, path, source, version, minimum, ok, and error when the operator's file was not read")
+    .returns("atlbroker", "the same fields for atlbroker, which reads a broker's spec")
     .returns("config", "the operator's file: path, exists, state (unset, missing, invalid, ok), and error")
     .returns("account", "broker, env and number, or null")
     .returns(

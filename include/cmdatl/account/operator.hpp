@@ -122,6 +122,8 @@ struct OperatorConfig {
   std::string dir_;
   /** @brief The `atlc` key, absolute, or empty. */
   std::string atlc_;
+  /** @brief The `atlbroker` key, absolute, or empty. */
+  std::string atlbroker_;
   /** @brief The broker: `mock`, `kis` or a broker folder's name. */
   std::string broker_;
   /** @brief A broker folder's path (`account.adapter`), absolute as written, or empty for a built-in broker. */
@@ -513,18 +515,22 @@ inline std::optional<Refusal> validate(const toml::table& root, OperatorConfig& 
     // The account an earlier cmdatl called paper is the mock account.
     return refuse(node->source(), "[paper] is now [mock]: the operator renames the table");
   }
-  if (auto bad = only_keys(root, "", {"account", "atlc", "limits", "mock"})) {
+  if (auto bad = only_keys(root, "", {"account", "atlbroker", "atlc", "limits", "mock"})) {
     return bad;
   }
   std::optional<std::string> text;
-  if (auto bad = string_of(root, "atlc", "atlc", text)) {
-    return bad;
-  }
-  if (text) {
-    if (text->empty()) {
-      return refuse(root.get("atlc")->source(), "atlc must name a file");
+  const std::pair<const char*, std::string*> tools[] = {{"atlc", &config.atlc_}, {"atlbroker", &config.atlbroker_}};
+  for (const auto& [key, out] : tools) {
+    text = std::nullopt;
+    if (auto bad = string_of(root, key, key, text)) {
+      return bad;
     }
-    config.atlc_ = resolved(*text, config.dir_);
+    if (text) {
+      if (text->empty()) {
+        return refuse(root.get(key)->source(), std::string(key) + " must name a file");
+      }
+      *out = resolved(*text, config.dir_);
+    }
   }
 
   const toml::table* account = nullptr;

@@ -36,7 +36,7 @@ inline bool regular_file(const std::string& path) {
 /**
  * @brief `cmdatl env`: what cmdatl found, without secrets or the process environment.
  *
- * The operator's file is read once, and atlc is looked up in that same reading; always exit 0.
+ * The operator's file is read once, and atlc and atlbroker are looked up in that same reading; always exit 0.
  * @return The reply.
  */
 inline Reply env_reply() {
@@ -56,17 +56,21 @@ inline Reply env_reply() {
       {"column", error.column_ == 0 ? json::value(nullptr) : json::value(error.column_)},
     };
   };
-  json::object found;
-  found["requested"] = or_null(atlc.requested_);
-  found["path"] = or_null(atlc.path_);
-  found["source"] = or_null(atlc.source_);
-  found["version"] = or_null(atlc.version_);
-  found["minimum"] = MINIMUM_ATLC;
-  found["ok"] = !atlc.version_.empty() && at_least(atlc.version_, MINIMUM_ATLC);
-  if (atlc.config_error_) {
-    found["error"] = error_json(*atlc.config_error_);
-  }
-  reply.body_["atlc"] = std::move(found);
+  const auto shown = [&or_null, &error_json](const Tool& tool, const char* minimum) {
+    json::object found;
+    found["requested"] = or_null(tool.requested_);
+    found["path"] = or_null(tool.path_);
+    found["source"] = or_null(tool.source_);
+    found["version"] = or_null(tool.version_);
+    found["minimum"] = minimum;
+    found["ok"] = !tool.version_.empty() && at_least(tool.version_, minimum);
+    if (tool.config_error_) {
+      found["error"] = error_json(*tool.config_error_);
+    }
+    return found;
+  };
+  reply.body_["atlc"] = shown(atlc, MINIMUM_ATLC);
+  reply.body_["atlbroker"] = shown(find_atlbroker(&snapshot), MINIMUM_ATLBROKER);
   json::object config;
   config["path"] = or_null(snapshot.path_);
   config["exists"] = regular_file(snapshot.path_);

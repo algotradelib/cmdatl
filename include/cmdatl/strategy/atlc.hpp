@@ -14,24 +14,77 @@ namespace cmdatl {
 /** @brief The oldest atlc whose generated code and run spec cmdatl reads. */
 inline constexpr const char* MINIMUM_ATLC = "0.0.0";
 
-/** @brief Where cmdatl found atlc, and its version. */
-struct Atlc {
-  /** @brief What `CMDATL_ATLC` named, as written, or empty. */
+inline constexpr const char* MINIMUM_ATLBROKER = "0.0.0";
+
+/** @brief Where cmdatl found a tool it runs (atlc, atlbroker), and its version. */
+struct Tool {
+  /** @brief What its variable or the operator's file named, as written, or empty. */
   std::string requested_;
   /** @brief The executable, or empty when none was found. */
   std::string path_;
-  /** @brief Where the path came from: `CMDATL_ATLC`, `config` (the operator's file), `PATH`, or empty. */
+  /** @brief Where the path came from: the variable's name, `config` (the operator's file), `PATH`, or empty. */
   std::string source_;
-  /** @brief What `atlc --version` printed after the name, or empty. */
+  /** @brief What `--version` printed after the name, or empty. */
   std::string version_;
-  /**
-   * @brief When `CMDATL_ATLC` is unset and the operator's file was named but not read: `config.missing` or
-   *   `config.invalid` and why.
-   *
-   * No atlc is looked for then: one the person did not choose is never run.
-   */
+  /** @brief Set when the operator's file was named but not read; no tool is looked for then. */
   std::optional<ConfigError> config_error_;
 };
+
+using Atlc = Tool;
+
+/** @brief Finds a tool: its variable, else the operator's file's key, else `name` on `PATH`; then its version. */
+inline Tool find_tool(
+  const char* name, const char* override_name, std::string OperatorConfig::* key, const ConfigSnapshot* snapshot
+) {
+  Tool tool;
+  const auto version_of = [&tool] {
+    if (const auto printed = capture({tool.path_, "--version"})) {
+      // `atlc 0.0.0-9000`
+      const auto line = printed->substr(0, printed->find('\n'));
+      const auto space = line.find(' ');
+      tool.version_ = space == std::string::npos ? line : line.substr(space + 1);
+    }
+  };
+  const auto set = variable(override_name);
+  if (!set && snapshot != nullptr) {
+    if (snapshot->state_ == ConfigSnapshot::State::MISSING || snapshot->state_ == ConfigSnapshot::State::INVALID) {
+      // The person named a file: falling through to PATH would run a tool they did not choose.
+      const auto code = snapshot->state_ == ConfigSnapshot::State::MISSING ? "config.missing" : "config.invalid";
+      tool.config_error_ =
+        ConfigError{code, snapshot->error_.message_, snapshot->error_.line_, snapshot->error_.column_};
+      return tool;
+    }
+    if (snapshot->state_ == ConfigSnapshot::State::OK && !((*snapshot->config_).*key).empty()) {
+      // A path that does not run stays unresolved: reported, never replaced by another.
+      tool.requested_ = (*snapshot->config_).*key;
+      tool.path_ = tool.requested_;
+      tool.source_ = "config";
+      version_of();
+      return tool;
+    }
+  }
+  if (set) {
+    // A path is used as given; a bare name is looked up on PATH only, never in the current directory. An override
+    // that resolves to nothing stays unresolved: it is reported, never replaced by another.
+    tool.requested_ = *set;
+    tool.source_ = override_name;
+    const bool bare_name = set->find('/') == std::string::npos && set->find('\\') == std::string::npos;
+    if (!bare_name) {
+      tool.path_ = *set;
+    } else if (const auto found = find_on_path(*set)) {
+      tool.path_ = *found;
+    } else {
+      return tool;
+    }
+  } else if (const auto found = find_on_path(name)) {
+    tool.path_ = *found;
+    tool.source_ = "PATH";
+  } else {
+    return tool;
+  }
+  version_of();
+  return tool;
+}
 
 /**
  * @brief Finds atlc: `CMDATL_ATLC`, else the operator's file's `atlc` key, else `atlc` on `PATH`; then asks it for
@@ -40,56 +93,12 @@ struct Atlc {
  *   or a caller that does not consult it); consulted only when `CMDATL_ATLC` is unset.
  * @return What was found.
  */
-inline Atlc find_atlc(const ConfigSnapshot* snapshot = nullptr) {
-  Atlc atlc;
-  const bool overridden = variable("CMDATL_ATLC").has_value();
-  if (!overridden && snapshot != nullptr) {
-    if (snapshot->state_ == ConfigSnapshot::State::MISSING || snapshot->state_ == ConfigSnapshot::State::INVALID) {
-      // The person named a file: falling through to PATH would run an atlc they did not choose.
-      const auto code = snapshot->state_ == ConfigSnapshot::State::MISSING ? "config.missing" : "config.invalid";
-      atlc.config_error_ =
-        ConfigError{code, snapshot->error_.message_, snapshot->error_.line_, snapshot->error_.column_};
-      return atlc;
-    }
-    if (snapshot->state_ == ConfigSnapshot::State::OK && !snapshot->config_->atlc_.empty()) {
-      // A path that does not run stays unresolved: reported, never replaced by another atlc.
-      atlc.requested_ = snapshot->config_->atlc_;
-      atlc.path_ = snapshot->config_->atlc_;
-      atlc.source_ = "config";
-      if (const auto printed = capture({atlc.path_, "--version"})) {
-        const auto line = printed->substr(0, printed->find('\n'));
-        const auto space = line.find(' ');
-        atlc.version_ = space == std::string::npos ? line : line.substr(space + 1);
-      }
-      return atlc;
-    }
-  }
-  if (const auto set = variable("CMDATL_ATLC")) {
-    // A path is used as given; a bare name is looked up on PATH only, never in the current directory. An override
-    // that resolves to nothing stays unresolved: it is reported, never replaced by another atlc.
-    atlc.requested_ = *set;
-    atlc.source_ = "CMDATL_ATLC";
-    const bool bare_name = set->find('/') == std::string::npos && set->find('\\') == std::string::npos;
-    if (!bare_name) {
-      atlc.path_ = *set;
-    } else if (const auto found = find_on_path(*set)) {
-      atlc.path_ = *found;
-    } else {
-      return atlc;
-    }
-  } else if (const auto found = find_on_path("atlc")) {
-    atlc.path_ = *found;
-    atlc.source_ = "PATH";
-  } else {
-    return atlc;
-  }
-  if (const auto printed = capture({atlc.path_, "--version"})) {
-    // `atlc 0.0.0-9000`
-    const auto line = printed->substr(0, printed->find('\n'));
-    const auto space = line.find(' ');
-    atlc.version_ = space == std::string::npos ? line : line.substr(space + 1);
-  }
-  return atlc;
+inline Tool find_atlc(const ConfigSnapshot* snapshot = nullptr) {
+  return find_tool("atlc", "CMDATL_ATLC", &OperatorConfig::atlc_, snapshot);
+}
+
+inline Tool find_atlbroker(const ConfigSnapshot* snapshot = nullptr) {
+  return find_tool("atlbroker", "CMDATL_ATLBROKER", &OperatorConfig::atlbroker_, snapshot);
 }
 
 /**
