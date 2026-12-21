@@ -1,0 +1,30 @@
+# Copies the skills to algotradelib/skills, the marketplace users install them from.
+# The token must be able to push to it.
+
+name: skills
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'skills/**'
+      - '.github/workflows/skills.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      # main, not the event's commit: a run repeated later copies the skills as they are then.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: algotradelib/.github/actions/update-skills@main
+        with:
+          skills: |
+            cmdatl-agent
+            cmdatl-strategy
+          token: ${{ secrets.ALGOTRADELIB_PAGE_PAT }}
