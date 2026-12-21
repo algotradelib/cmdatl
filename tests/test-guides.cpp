@@ -1,6 +1,5 @@
-// The guides and skills: `cmdatl guide`, the skills' files and the plugin's manifests, the words they share with the
-// help and the docs, the agent guide's session run as written on a mock account, and its KIS procedure on the stand-in
-// for a broker's account.
+// The guides and skills: `cmdatl guide`, the skills' files, the words they share with the help and the docs, the agent
+// guide's session run as written on a mock account, and its KIS procedure on the stand-in for a broker's account.
 
 #include "./broker-support.hpp"
 #include "./order-support.hpp"
@@ -187,27 +186,6 @@ TEST_CASE("each skill's frontmatter is the open format's and its body is short a
     ++folders;
   }
   CHECK(folders == GUIDES.size());
-}
-
-TEST_CASE("the plugin's manifests name cmdatl and its root holds nothing a plugin would load by itself") {
-  const auto plugin = boost::json::parse(slurp(ROOT / ".claude-plugin" / "plugin.json")).as_object();
-  CHECK(plugin.at("name").as_string() == "cmdatl");
-  if (const auto* version = plugin.if_contains("version")) {
-    CHECK(std::string(CMDATL_VERSION).rfind(std::string(version->as_string()).substr(0, 5), 0) == 0);
-  }
-  const auto market = boost::json::parse(slurp(ROOT / ".claude-plugin" / "marketplace.json")).as_object();
-  CHECK(market.at("name").as_string() == "cmdatl");
-  CHECK(!market.at("owner").as_object().at("name").as_string().empty());
-  const auto& plugins = market.at("plugins").as_array();
-  REQUIRE(plugins.size() == 1);
-  CHECK(plugins[0].as_object().at("name").as_string() == "cmdatl");
-  CHECK(plugins[0].as_object().at("source").as_string() == "./");
-  for (
-    const auto* path : {"bin", "commands", "agents", "hooks", ".mcp.json", ".lsp.json", "output-styles", "monitors"}
-  ) {
-    INFO(path);
-    CHECK(!std::filesystem::exists(ROOT / path));
-  }
 }
 
 TEST_CASE("no skill names a command that is not built and every error code the docs name exists") {

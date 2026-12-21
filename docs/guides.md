@@ -8,5 +8,5 @@ cmdatl guide strategy --format text # bare text, also through a pipe
 ```
 
 - They are the same text as the Agent Skills in `skills/` (`cmdatl-agent` and `cmdatl-strategy`), built into the binary from those files.
-- The repository is a Claude Code plugin: `claude --plugin-dir /path/to/cmdatl` loads both skills from a clone.
+- Claude Code and Codex install them as the plugin `cmdatl` of [algotradelib/skills](https://github.com/algotradelib/skills), whose README has the commands.
 - For tools that read a project's `.agents/skills/`, copy the two folders from `skills/`, or from `share/cmdatl/skills` where cmdatl is installed.
