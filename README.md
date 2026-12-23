@@ -1,6 +1,7 @@
 # cmdatl
 
 <!-- badges: start -->
+[![Release](https://img.shields.io/github/v/release/algotradelib/cmdatl)](https://github.com/algotradelib/cmdatl/releases/latest)
 [![cmake-check](https://github.com/algotradelib/cmdatl/actions/workflows/cmake-check.yaml/badge.svg?branch=main)](https://github.com/algotradelib/cmdatl/actions/workflows/cmake-check.yaml?query=branch%3Amain)
 [![codecov](https://codecov.io/gh/algotradelib/cmdatl/graph/badge.svg)](https://codecov.io/gh/algotradelib/cmdatl)
 <!-- badges: end -->
