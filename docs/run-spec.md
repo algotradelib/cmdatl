@@ -128,7 +128,7 @@ A row is a bar with open, high and low equal to its close, unless `bars.open_poi
 | `bars.symbol_column` | string | | instead: the column naming each row's symbol |
 | `bars.layout` | `"long"` or `"wide"` | `"long"` | `long`: rows of OHLCV; `wide`: a time column, then a column of closes per symbol (its header names the symbols) |
 | `bars.time` | string | `"ts"` | the time column |
-| `bars.time_format` | `"unix"`, `"unix_ms"`, `"yyyymmdd"` or `"iso"` | `"unix"` | seconds or milliseconds since 1970, a yyyymmdd date, or `YYYY-MM-DD` with an optional `HH:MM[:SS]` after `T` or a space and an optional `Z` or `+HH:MM`; a date that does not exist, a field out of range or anything after the time is refused |
+| `bars.time_format` | `"unix"`, `"unix_ms"`, `"unix_us"`, `"yyyymmdd"` or `"iso"` | `"unix"` | seconds, milliseconds or microseconds since 1970, a yyyymmdd date, or `YYYY-MM-DD` with an optional `HH:MM[:SS]` after `T` or a space and an optional `Z` or `+HH:MM`; a date that does not exist, a field out of range or anything after the time is refused |
 | `bars.timezone` | `"UTC"`, `"Z"` or `"+HH:MM"` | `"UTC"` | the fixed offset of `yyyymmdd` times and of `iso` times that name none (a time's own `Z` or `+HH:MM` wins); a named zone (`Asia/Seoul`) is not read |
 | `bars.stamp` | string | the `stamp` column if there is one, else `"close"` | `"open"` or `"close"` (bars stamped at their start or end), or a column holding one of them per row; a symbol's rows must share one stamp |
 | `bars.interval` | a number of up to six digits and one of `s`, `m`, `h`, `d`, `w`, `mo` and `y`, such as `"45m"` | `"1d"` | the bars' interval; bars of several days, weeks, months or years are stamped at their close (`bars.stamp = "close"`) |

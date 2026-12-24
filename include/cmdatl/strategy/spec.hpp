@@ -151,7 +151,7 @@ inline const std::vector<Key>& keys() {
     {"bars.symbol_column", Kind::TEXT, long_csv, {}},
     {"bars.layout", Kind::CHOICE, long_csv, {"long", "wide"}},
     {"bars.time", Kind::TEXT, long_csv, {}},
-    {"bars.time_format", Kind::CHOICE, long_csv, {"unix", "unix_ms", "yyyymmdd", "iso"}},
+    {"bars.time_format", Kind::CHOICE, long_csv, {"unix", "unix_ms", "unix_us", "yyyymmdd", "iso"}},
     {"bars.timezone", Kind::OFFSET, long_csv, {}},
     {"bars.stamp", Kind::TEXT, long_csv, {}},
     {"bars.interval", Kind::INTERVAL, csv_or_folder, {}},
@@ -223,7 +223,7 @@ inline const std::vector<Key>& data_keys() {
     {"column", Kind::TEXT, {}, {}},
     {"symbol_column", Kind::TEXT, {}, {}},
     {"time", Kind::TEXT, {}, {}},
-    {"time_format", Kind::CHOICE, {}, {"unix", "unix_ms", "yyyymmdd", "iso"}},
+    {"time_format", Kind::CHOICE, {}, {"unix", "unix_ms", "unix_us", "yyyymmdd", "iso"}},
     {"timezone", Kind::OFFSET, {}, {}},
   };
   return table;

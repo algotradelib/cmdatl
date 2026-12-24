@@ -186,7 +186,7 @@ private:
 inline void append_csv(std::string& csv, const atl::BarSeries& series) {
   const char* stamp = series.stamp_ == atl::BarStamp::CLOSE ? "close" : "open";
   for (const auto& bar : series.bars_) {
-    const auto ts = std::chrono::duration_cast<std::chrono::seconds>(bar.timestamp_.time_since_epoch()).count();
+    const auto ts = std::chrono::duration_cast<std::chrono::microseconds>(bar.timestamp_.time_since_epoch()).count();
     csv += series.instrument_.symbol_ + "," + std::to_string(ts) + "," + stamp + "," +
       (bar.open_ ? bar.open_->str() : std::string()) + "," + bar.high_.str() + "," + bar.low_.str() + "," +
       bar.close_.str() + "," + bar.volume_.str() + "\n";
@@ -420,6 +420,7 @@ int fetch_main(
   args.push_back("bars.source=csv");
   args.push_back("bars.file=" + csv.string());
   args.push_back("bars.symbol_column=symbol");
+  args.push_back("bars.time_format=unix_us");
   args.push_back("bars.interval=" + interval);
   std::vector<std::string> owned{"driver"};
   owned.insert(owned.end(), args.begin(), args.end());

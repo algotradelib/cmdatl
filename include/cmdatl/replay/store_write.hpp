@@ -194,7 +194,8 @@ inline StoredSeries store_series(
     }
   };
   for (const auto& bar : series.bars_) {
-    const auto ts = std::chrono::duration_cast<std::chrono::seconds>(bar.timestamp_.time_since_epoch()).count();
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(bar.timestamp_.time_since_epoch()).count();
+    const auto ts = us / 1000000;
     if (!bar.open_) {
       throw std::invalid_argument(
         symbol + ": a bar without an open price cannot be stored (the store's reader needs one)"
@@ -213,7 +214,7 @@ inline StoredSeries store_series(
     }
     out.last_ = ts;
     values += std::string(pending == 0 ? "" : ", ") + "(" + duck::literal(source) + ", " + duck::literal(interval) +
-      ", " + duck::literal(symbol) + ", to_timestamp(" + std::to_string(ts) + "), '" + stamp + "', " +
+      ", " + duck::literal(symbol) + ", make_timestamp(" + std::to_string(us) + ")::TIMESTAMPTZ, '" + stamp + "', " +
       bar.open_->str() + ", " + bar.high_.str() + ", " + bar.low_.str() + ", " + bar.close_.str() + ", " +
       bar.volume_.str() + ", NULL, " + duck::literal(currency) + ", 'raw', " + fetched + ")";
     if (++pending == 500) {

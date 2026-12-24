@@ -142,6 +142,23 @@ inline std::chrono::system_clock::time_point epoch_plus(long long secs, const st
 }
 
 /**
+ * @brief The instant a count of parts of a second after the Unix epoch.
+ * @param value The count.
+ * @param per_second The parts in a second, up to a million.
+ * @param where What is read, for errors.
+ * @return The instant.
+ */
+inline std::chrono::system_clock::time_point epoch_plus_parts(
+  long long value, long long per_second, const std::string& where
+) {
+  // Floor division keeps the range check exact for times before 1970.
+  const bool borrows = value % per_second < 0;
+  const long long secs = value / per_second - (borrows ? 1 : 0);
+  const std::chrono::microseconds rest((value % per_second + (borrows ? per_second : 0)) * (1000000 / per_second));
+  return epoch_plus(secs, where) + std::chrono::duration_cast<std::chrono::system_clock::duration>(rest);
+}
+
+/**
  * @brief Seconds from the Unix epoch to midnight UTC of a yyyymmdd date; a date that does not exist is refused.
  *
  * The day count is Howard Hinnant's `days_from_civil`, from "chrono-Compatible Low-Level Date Algorithms"
@@ -587,7 +604,7 @@ inline std::chrono::system_clock::time_point iso_of(const std::string& cell, lon
 /**
  * @brief A time cell as an instant.
  * @param cell The cell.
- * @param format `unix` (seconds), `unix_ms`, `yyyymmdd`, or `iso` (see iso_of()).
+ * @param format `unix` (seconds), `unix_ms`, `unix_us`, `yyyymmdd`, or `iso` (see iso_of()).
  * @param offset Seconds east of UTC of the local times (`yyyymmdd`, and `iso` cells that name no offset).
  * @param where The file and line, for errors.
  * @return The instant.
@@ -599,11 +616,10 @@ inline std::chrono::system_clock::time_point time_of(
     return epoch_plus(whole_of(cell, where), where);
   }
   if (format == "unix_ms") {
-    const long long ms = whole_of(cell, where);
-    // Floor division keeps the range check exact for times before 1970.
-    const long long secs = ms / 1000 - (ms % 1000 < 0 ? 1 : 0);
-    return epoch_plus(secs, where) +
-      std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::milliseconds(ms - secs * 1000));
+    return epoch_plus_parts(whole_of(cell, where), 1000, where);
+  }
+  if (format == "unix_us") {
+    return epoch_plus_parts(whole_of(cell, where), 1000000, where);
   }
   if (format == "yyyymmdd") {
     return epoch_plus(day_seconds(date_of(cell, where)) - offset, where);
@@ -611,7 +627,7 @@ inline std::chrono::system_clock::time_point time_of(
   if (format == "iso") {
     return iso_of(cell, offset, where);
   }
-  throw std::invalid_argument("bars.time_format is unix, unix_ms, yyyymmdd or iso, not '" + format + "'");
+  throw std::invalid_argument("bars.time_format is unix, unix_ms, unix_us, yyyymmdd or iso, not '" + format + "'");
 }
 
 /**
@@ -1044,7 +1060,7 @@ inline std::vector<BarSeries> load_store_source(const Settings& s) {
     const std::string cutoff =
       as_of ? " WHERE fetched_at <= " + duck::literal(*as_of) + "::TIMESTAMPTZ" : std::string();
     const auto rows = con.rows(
-      "SELECT epoch(ts)::BIGINT::VARCHAR, stamp::VARCHAR, open::VARCHAR, high::VARCHAR, low::VARCHAR, close::VARCHAR, "
+      "SELECT epoch_us(ts)::VARCHAR, stamp::VARCHAR, open::VARCHAR, high::VARCHAR, low::VARCHAR, close::VARCHAR, "
       "volume::VARCHAR FROM (SELECT *, row_number() OVER (PARTITION BY ts ORDER BY fetched_at DESC) AS rn FROM read_parquet(" +
       duck::literal(path) + ", hive_partitioning = false)" + cutoff + ") WHERE rn = 1 ORDER BY ts"
     );
@@ -1055,7 +1071,7 @@ inline std::vector<BarSeries> load_store_source(const Settings& s) {
       const auto& cells = rows[row];
       const auto where = coordinate + " row " + std::to_string(row + 1);
       atl::Bar bar;
-      bar.timestamp_ = epoch_plus(whole_of(cells[0], where), where);
+      bar.timestamp_ = epoch_plus_parts(whole_of(cells[0], where), 1000000, where);
       if (!in_range(s, bar.timestamp_)) {
         continue;
       }

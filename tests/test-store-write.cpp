@@ -202,9 +202,11 @@ TEST_CASE("the store keeps 8 decimals of prices and units, and reads a 4-decimal
   coin.bars_[0].high_ = atl::Decimal64::parse("0.0002");
   coin.bars_[0].low_ = atl::Decimal64::parse("0.0001");
   coin.bars_[0].volume_ = atl::Decimal64::parse("938.04526102");
+  coin.bars_[0].timestamp_ += std::chrono::milliseconds(250);
   CHECK(replay::store_series(root.str(), "vendor", "1d", coin, T0).new_rows_ == 1);
   const auto stored = load("KRW-XYZ");
   REQUIRE(stored.at(0).bars_.size() == 1);
+  CHECK(stored.at(0).bars_[0].timestamp_ == coin.bars_[0].timestamp_);
   CHECK(stored.at(0).bars_[0].close_.str() == "0.00012345");
   CHECK(stored.at(0).bars_[0].volume_.str() == "938.04526102");
   // A 4-decimal file reads as it was, and a new version widens it to 8 decimals.

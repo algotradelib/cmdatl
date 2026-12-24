@@ -1252,7 +1252,7 @@ TEST_CASE("replay sweep: generated settings and files are read or refused with a
     {"bars.source", {"csv", "wide", "store", "junk"}},
     {"bars.layout", {"long", "wide", "x"}},
     {"bars.time", {"ts", "date", "nope"}},
-    {"bars.time_format", {"unix", "unix_ms", "yyyymmdd", "iso", "x"}},
+    {"bars.time_format", {"unix", "unix_ms", "unix_us", "yyyymmdd", "iso", "x"}},
     {"bars.timezone", {"UTC", "Z", "+09:00", "-05:30", "+9:00", "", "+-1:00", "+99:99", "x"}},
     {"bars.interval", {"1m", "45m", "2h", "1d", "1w", "1mo", "2d", "2x"}},
     {"bars.stamp", {"open", "close", "stamp", "date", "nope"}},
@@ -1279,7 +1279,7 @@ TEST_CASE("replay sweep: generated settings and files are read or refused with a
     {"data.x.column", {"close", "x", "AAA", "nope"}},
     {"data.x.symbol_column", {"symbol", "AAA", "nope"}},
     {"data.x.time", {"ts", "date", "nope"}},
-    {"data.x.time_format", {"unix", "unix_ms", "yyyymmdd", "iso", "x"}},
+    {"data.x.time_format", {"unix", "unix_ms", "unix_us", "yyyymmdd", "iso", "x"}},
     {"data.x.timezone", {"UTC", "+09:00", "+99:99", "x"}},
   };
   std::size_t read = 0;
