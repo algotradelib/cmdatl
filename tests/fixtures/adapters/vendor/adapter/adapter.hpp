@@ -76,7 +76,7 @@ struct algotradelib::BrokerTraits<fixture_vendor::Client> : algotradelib::DataOn
    * @return Whether it is daily.
    */
   static constexpr bool supports_interval(BarInterval interval) {
-    return interval == BarInterval::ONE_DAY;
+    return interval == BarInterval{1, BarUnit::DAY};
   }
 
   /**

@@ -61,7 +61,7 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
 - The account is the login's (one login per broker and environment); a `number` in `[account]` pins it, and a login for another account is then refused before anything connects.
 - The logins are read from the keychain (in a build with `CMDATL_AUTH_ENV`, from the environment variables cmdatl took at start) by `cmdatl` and handed to the run on a pipe, never on its command line or in its environment.
 - The run spec names the symbols in `[instruments]`, and of `[bars]` takes only `interval`: the bars come from the broker, one more than the program's warm-up each read.
-  `interval` is `1d` (the default) or `1m` on KIS and Kiwoom; `1m`, `5m`, `15m`, `30m`, `1h` or `1d` on Alpaca; another is refused before any login is read (`spec.invalid`, `key: bars.interval`), and so are `1w` and `1mo` on any broker, since a week or a month cannot be told finished while it is read; for a broker folder, what its adapter serves is checked by the run's driver, after the build and before its login is used.
+  `interval` is `1d` (the default) or `1m` on KIS and Kiwoom; `1m`, `5m`, `15m`, `30m`, `1h` or `1d` on Alpaca; another is refused before any login is read (`spec.invalid`, `key: bars.interval`), and so is any but `1m` to `4h` and `1d` on every broker: a run reads bars too seldom for seconds, and a bar of a week or longer cannot be told finished while it is read; for a broker folder, the run's driver checks what its adapter serves, after the build and before its login is used.
   Daily bars are read once a minute, intraday bars about every ten seconds: a symbol's newest intraday bar is used only once it ended before the read began, so with short reads a minute's bar reaches the program up to about 25 seconds after the minute ends (a slower read adds its own length); the `start` event's `interval` names it.
 - On intraday bars a decision belongs to its session: a bar the run reads only sends when it began in the phase the market is in now, on the same day, and that phase is in `limits.phases`; a decision refused for the phase, or still waiting when the phase changes (for fresh holdings, the broker's rate limit), is dropped, reducing ones included, not placed in the next session.
   With the default `limits.phases = ["open"]` that is the regular session only. `limits.phases` decides what cmdatl lets through; adding `"pre_open"` or `"post_close"` lets decisions on bars outside the regular session reach the broker, but the brokers still refuse them there: KIS takes cmdatl's regular-session limit orders only in the regular session, and Alpaca's adapter refuses an order while Alpaca's clock does not say the regular session (`market_closed`).
@@ -246,7 +246,7 @@ cmdatl auth login --broker upbit --account-name main # the access key and the se
 - A run sends up to six requests a second sustained per client, after a burst of six with two kept for orders; a command one request a second.
 - Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
   So a run's buys need `[orders] type = "limit"` in its spec.
-- A backtest on Upbit's candles (`1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h` or `1d`) replays them as `replay.market = "crypto"` ([Run settings](run-spec.md)).
+- A backtest on Upbit's candles (`1s`, `1m`, `3m`, `5m`, `10m`, `15m`, `30m`, `1h`, `4h` or `1d`) replays them as `replay.market = "crypto"` ([Run settings](run-spec.md)).
 
 ### A Binance account
 
@@ -274,8 +274,10 @@ cmdatl auth login --broker binance --env demo --account-name main # the API key 
   The prompt takes the key's whole base64 body if it fits on one line; otherwise its full PEM text goes through `--with-secret` or `BINANCE_SECRET_KEY` ([Logins](logins.md)).
   Binance names no account number, so the login takes the account's name (`--account-name`), as Upbit's does: its folder is `binance-demo-main`.
 - A backtest with `bars.source = "binance"` reads the demo login and writes the store's `source=binance-testnet`, which replays as `replay.market = "crypto-usdt"` (USDT, 100000 opening cash by default) ([Run settings](run-spec.md)).
+  It also takes `1s`, `6h`, `8h`, `12h`, `3d`, `1w` and `1mo` bars, which a run does not trade.
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
   The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
+  A run does not act on the day's last intraday bar, which ends at 00:00 UTC, in the next day: one in six of `4h` bars.
 - A run sends up to eight reads back to back, two more kept for orders, then one request a second; a command one request a second.
 - Binance has no day order: a limit is sent good till cancelled.
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on the testnet.

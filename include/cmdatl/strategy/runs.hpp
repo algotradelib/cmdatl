@@ -492,13 +492,17 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = refusal->first;
       return reply;
     }
-    // The interval against what a built-in broker serves, before any login is read; a broker folder's driver checks
-    // its own.
+    // The interval, before any login is read; what a broker folder serves its driver checks.
     if (broker) {
       const auto* entry = brokers::find_entry(config.broker_);
-      if (const auto refusal = interval_refusal(args, entry != nullptr ? entry->intervals_ : RUN_INTERVALS)) {
-        auto reply = error_reply(Exit::USAGE, "spec.invalid", refusal->second, "fix the run spec");
-        reply.body_["key"] = refusal->first;
+      const auto interval = atlc_value(args, "bars.interval").value_or("1d");
+      const auto serves = [entry](algotradelib::BarInterval one) {
+        return entry == nullptr ||
+          std::count(entry->intervals_.begin(), entry->intervals_.end(), algotradelib::bar_interval_name(one)) != 0;
+      };
+      if (const auto refusal = brokers::interval_refusal(interval, serves)) {
+        auto reply = error_reply(Exit::USAGE, "spec.invalid", *refusal, "fix the run spec");
+        reply.body_["key"] = "bars.interval";
         return reply;
       }
     }

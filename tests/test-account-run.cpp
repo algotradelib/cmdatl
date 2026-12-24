@@ -194,7 +194,7 @@ struct ReadHooked : atl::BlockingSession<atl::mock::MockClient> {
 atl::BarSeries minute_bars(const std::string& symbol, int from = 0) {
   atl::BarSeries series;
   series.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
-  series.interval_ = atl::BarInterval::ONE_MINUTE;
+  series.interval_ = atl::BarInterval{1, atl::BarUnit::MINUTE};
   series.stamp_ = atl::BarStamp::OPEN;
   series.currency_ = atl::Currency::krw();
   for (int k = 0; k < 30; ++k) {
@@ -466,11 +466,13 @@ Ran run_account_child(
     ::dup2(err, STDERR_FILENO);
     ::close(err);
     cmdatl::handle_signals();
-    const auto series =
-      minutes ? minute_bars("005930", minutes_from) : runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
+    const auto series = minutes ?
+      minute_bars("005930", minutes_from) :
+      runtest::bars_of("005930", 10, atl::BarInterval{1, atl::BarUnit::DAY});
     // Another symbol of the account, outside the run: an order or a holding the run must leave alone.
-    const auto other =
-      minutes ? minute_bars("000660", minutes_from) : runtest::bars_of("000660", 10, atl::BarInterval::ONE_DAY);
+    const auto other = minutes ?
+      minute_bars("000660", minutes_from) :
+      runtest::bars_of("000660", 10, atl::BarInterval{1, atl::BarUnit::DAY});
     std::vector<atl::Instrument> instruments;
     for (const auto* listed : {&series, &other}) {
       atl::Instrument instrument;
@@ -503,7 +505,7 @@ Ran run_account_child(
     run.symbols_ = {"005930"};
     run.ids_ = {series.instrument_};
     run.warmup_ = runtest::script().warmup_;
-    run.interval_ = minutes ? atl::BarInterval::ONE_MINUTE : atl::BarInterval::ONE_DAY;
+    run.interval_ = minutes ? atl::BarInterval{1, atl::BarUnit::MINUTE} : atl::BarInterval{1, atl::BarUnit::DAY};
     run.account_dir_ = *cmdatl::account_dir(*snapshot.config_);
     cmdatl::driver::set_token_minute<atl::kis::KisBlockingClient>(run);
     bool raised = false;
@@ -692,7 +694,7 @@ json::object identify_child(const PaperFixture& fixture, const std::string& logi
     const int fd = ::open(out.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     ::dup2(fd, STDOUT_FILENO);
     ::close(fd);
-    const auto series = runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
+    const auto series = runtest::bars_of("005930", 10, atl::BarInterval{1, atl::BarUnit::DAY});
     atl::mock::MarketSettings settings;
     atl::mock::Market market({series}, settings);
     cmdatl_adapter::market() = &market;
@@ -1874,7 +1876,7 @@ TEST_CASE("an Alpaca account's number comes from its login, its paper keys save 
   // A fetch's query for a US symbol is one Alpaca's client takes (no venue), before anything is sent.
   atl::BarQuery query;
   query.instrument_ = cmdatl::replay::instrument_of("SPY", "us").id_;
-  query.interval_ = atl::BarInterval::ONE_DAY;
+  query.interval_ = atl::BarInterval{1, atl::BarUnit::DAY};
   query.count_ = 5;
   CHECK(!atl::BrokerTraits<atl::alpaca::AlpacaBlockingClient>::validate_bars(query));
   // A backtest's fetch reads the paper keys, never the live ones; the client's stores go under a scratch cache.
@@ -1924,7 +1926,7 @@ TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") 
   // A fetch's query for a KRW market is one Upbit's client takes, before anything is sent.
   atl::BarQuery query;
   query.instrument_ = cmdatl::replay::instrument_of("KRW-ETH", "crypto").id_;
-  query.interval_ = atl::BarInterval::FOUR_HOURS;
+  query.interval_ = atl::BarInterval{4, atl::BarUnit::HOUR};
   query.count_ = 5;
   CHECK(!atl::BrokerTraits<atl::upbit::UpbitBlockingClient>::validate_bars(query));
   // The built driver takes the row's market, as every built-in's: another is refused before the operator file is read.
@@ -2429,7 +2431,7 @@ TEST_CASE("the account and order commands refuse a KIS account, and the reply na
 
 TEST_CASE("once a stop is latched, the boundary refuses every placement before the broker sees it") {
   PaperFixture fixture;
-  const auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
+  const auto series = runtest::bars_of("005930", 5, atl::BarInterval{1, atl::BarUnit::DAY});
   atl::Instrument instrument;
   instrument.id_ = series.instrument_;
   instrument.currency_ = atl::Currency::krw();
@@ -2470,7 +2472,7 @@ TEST_CASE("once a stop is latched, the boundary refuses every placement before t
 
 TEST_CASE("the boundary cancels only an order recorded today under its whole reference and the rule owns") {
   PaperFixture fixture;
-  const auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
+  const auto series = runtest::bars_of("005930", 5, atl::BarInterval{1, atl::BarUnit::DAY});
   atl::Instrument instrument;
   instrument.id_ = series.instrument_;
   instrument.currency_ = atl::Currency::krw();
@@ -3066,7 +3068,7 @@ TEST_CASE("a signal during an iteration is taken at its next broker call, before
 }
 
 TEST_CASE("a run's last holdings read is read again after a rate refusal, a signal noted, and names why it failed") {
-  const auto series = runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
+  const auto series = runtest::bars_of("005930", 10, atl::BarInterval{1, atl::BarUnit::DAY});
   atl::mock::MarketSettings settings;
   settings.start_ = series.bars_.at(2).timestamp_ + std::chrono::minutes(30);
   atl::mock::Market market({series}, settings);

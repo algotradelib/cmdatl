@@ -275,16 +275,12 @@ TEST_CASE("the built-in catalog reads the library's traits and auth lists the br
   const std::vector<bool> demo{true, true, false, true, false, true};
   REQUIRE(catalog.size() == 6);
   REQUIRE(listed.size() == 6);
-  // The intervals each serves, of cmdatl's words (never 1y, which no replay reads).
+  // The intervals each serves.
   const std::vector<std::vector<std::string>> intervals{
-    {"1m", "1d", "1w", "1mo"}, {"1m", "1d", "1w", "1mo"}, {"1m", "1d"}, {"1m", "5m", "15m", "30m", "1h", "1d"},
-    {"1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d"},
-    {"1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1mo"}
+    {"1m", "1d", "1w", "1mo", "1y"}, {"1m", "1d", "1w", "1mo", "1y"}, {"1m", "1d"},
+    {"1m", "5m", "15m", "30m", "1h", "1d"}, {"1s", "1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d"},
+    {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1mo"}
   };
-  CHECK(
-    std::vector<std::string>(cmdatl::brokers::INTERVAL_WORDS.begin(), cmdatl::brokers::INTERVAL_WORDS.end()) ==
-    cmdatl::spec::INTERVALS
-  );
   for (std::size_t i = 0; i < 6; ++i) {
     CHECK(catalog[i].intervals_ == intervals[i]);
     CHECK(catalog[i].facts_ == &cmdatl::builtin::FACTS[i]);

@@ -146,7 +146,7 @@ TEST_CASE("replay store: the latest version of each bar") {
   REQUIRE(data.series_.size() == 1);
   const auto& series = data.series_[0];
   CHECK(series.symbol_ == "AAA");
-  CHECK(series.interval_ == algotradelib::BarInterval::ONE_DAY);
+  CHECK(series.interval_ == algotradelib::BarInterval{1, algotradelib::BarUnit::DAY});
   CHECK(series.stamp_ == algotradelib::BarStamp::CLOSE);
   REQUIRE(series.bars_.size() == 11);
   CHECK(replay::iso(series.bars_.back().timestamp_) == "2020-01-11T00:00:00Z");
@@ -155,6 +155,11 @@ TEST_CASE("replay store: the latest version of each bar") {
   CHECK(series.bars_[4].close_ == algotradelib::Decimal64::parse("105"));
   CHECK(series.bars_[5].close_ == algotradelib::Decimal64::parse("108"));
   CHECK(data.symbols_ == std::vector<std::string>{"AAA"});
+  // Another of the library's intervals, by its folder's name.
+  const auto bars = std::filesystem::path(store.root()) / "bars" / "source=test";
+  std::filesystem::rename(bars / "interval=1d", bars / "interval=2h");
+  const auto hours = replay::load(settings({"bars.store=test/2h/AAA", "bars.store_root=" + store.root()}), {});
+  CHECK(hours.series_.at(0).interval_ == algotradelib::BarInterval{2, algotradelib::BarUnit::HOUR});
   // A store coordinate is read as `store` unless a source is named, and a source starting with kis is Korean.
   CHECK(replay::market_of(s) == "us");
   CHECK(replay::market_of(settings({"bars.store=kis/1d/005930"})) == "kr");

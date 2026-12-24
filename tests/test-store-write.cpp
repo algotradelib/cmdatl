@@ -64,7 +64,7 @@ private:
 atl::BarSeries series_of(int first, const std::vector<std::string>& closes) {
   atl::BarSeries series;
   series.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, "005930"};
-  series.interval_ = atl::BarInterval::ONE_DAY;
+  series.interval_ = atl::BarInterval{1, atl::BarUnit::DAY};
   series.stamp_ = atl::BarStamp::OPEN;
   series.adjusted_ = false;
   series.currency_ = atl::Currency("KRW");

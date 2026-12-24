@@ -8,9 +8,12 @@
 #include "../core/builtins.hpp"
 
 #include <algotradelib/broker>
+#include <algotradelib/live>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -20,11 +23,6 @@
 
 namespace cmdatl {
 namespace brokers {
-
-/** @brief cmdatl's interval words (`spec::INTERVALS`), of which a built-in's served intervals are taken. */
-inline constexpr std::array<std::string_view, 11> INTERVAL_WORDS{
-  "1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d", "1w", "1mo"
-};
 
 /**
  * @brief The venue cmdatl names on an order: KRX for a built-in that requires one named (checked against the client in
@@ -198,8 +196,8 @@ inline std::string account_name_variable(std::string_view word) {
 }
 
 /**
- * @brief A built-in broker: cmdatl's facts, whether its config has a demo, its login's loader (`read_login`), of
- *   cmdatl's interval words those its traits serve (`supports_interval`), whether it states buying power, and whether
+ * @brief A built-in broker: cmdatl's facts, whether its config has a demo, its login's loader (`read_login`), the
+ *   intervals its traits list (`served_intervals`), whether it states buying power, and whether
  *   it saves an access token, whether it lists its accounts and is traded as one (its login then stores the number
  *   `auth login` learns), whether its login names no account (`names_account`), its depth stream's lane rule
  *   (`DepthLanes`), or null, and whether a demo account reads market data with the real login.
@@ -218,21 +216,22 @@ struct Entry {
 };
 
 /**
- * @brief Of cmdatl's interval words, those a client serves (`supports_interval`).
- * @tparam Caps The client's `algotradelib::BrokerCaps`.
- * @return The words, in `INTERVAL_WORDS` order.
+ * @brief Why a run on a broker's account refuses its spec's `bars.interval`, or nothing.
+ * @param interval The value (default `1d`).
+ * @param serves Whether the broker serves an interval.
+ * @return Why, or nothing.
  */
-template <typename Caps>
-std::vector<std::string> served_intervals() {
-  std::vector<std::string> out;
-  for (const auto word : INTERVAL_WORDS) {
-    for (const auto interval : algotradelib::all_bar_intervals) {
-      if (algotradelib::bar_interval_name(interval) == word && Caps::supports_interval(interval)) {
-        out.emplace_back(word);
-      }
-    }
+template <typename Serves>
+std::optional<std::string> interval_refusal(const std::string& interval, Serves serves) {
+  const auto named = algotradelib::bar_interval_named(interval);
+  if (!named || !algotradelib::live::trades_interval(*named)) {
+    return "bars.interval = \"" + interval + "\": a run trades bars of " +
+      std::string(algotradelib::live::traded_intervals);
   }
-  return out;
+  if (!serves(*named)) {
+    return "bars.interval = \"" + interval + "\": this account's broker does not serve it";
+  }
+  return std::nullopt;
 }
 
 /**
@@ -250,7 +249,9 @@ Entry entry() {
   // Only an account cmdatl trades needs its number: a bar source's login (Kiwoom, Toss) is stored as typed.
   out.discovers_ = algotradelib::BrokerCaps<Client>::has_account_discovery && facts_of<Client>().account_;
   out.names_account_ = names_account<Client>();
-  out.intervals_ = served_intervals<algotradelib::BrokerCaps<Client>>();
+  for (const auto interval : algotradelib::BrokerTraits<Client>::served_intervals) {
+    out.intervals_.push_back(algotradelib::bar_interval_name(interval));
+  }
   out.accepts_ = DepthLanes<algotradelib::BrokerTraits<Client>>::accepts;
   out.real_market_data_on_demo_ =
     algotradelib::BrokerSetup<algotradelib::BrokerTraits<Client>>::demo_needs_real_market_data;

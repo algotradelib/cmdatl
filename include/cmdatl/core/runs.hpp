@@ -211,43 +211,6 @@ inline std::optional<std::pair<std::string, std::string>> spec_refusal(
 }
 
 /**
- * @brief The intervals a run on a broker's account may trade: minutes to an hour, and a day (not a week or a month,
- *   which cannot be told finished while it is read).
- */
-inline const std::vector<std::string> RUN_INTERVALS{"1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d"};
-
-/**
- * @brief Why a run on a broker's account refuses its spec's `bars.interval`, or nothing: the value (default `1d`) must
- *   be one the broker serves and one a run trades (`RUN_INTERVALS`).
- * @param args atlc's arguments.
- * @param served The intervals the broker's client serves, as `bars.interval` words.
- * @return The key and why, or nothing.
- */
-inline std::optional<std::pair<std::string, std::string>> interval_refusal(
-  const std::vector<std::string>& args, const std::vector<std::string>& served
-) {
-  const auto interval = atlc_value(args, "bars.interval").value_or("1d");
-  std::string runs;
-  for (const auto& one : RUN_INTERVALS) {
-    if (std::find(served.begin(), served.end(), one) != served.end()) {
-      runs += (runs.empty() ? "" : ", ") + one;
-    }
-  }
-  const bool trades = std::find(RUN_INTERVALS.begin(), RUN_INTERVALS.end(), interval) != RUN_INTERVALS.end();
-  if (trades && std::find(served.begin(), served.end(), interval) != served.end()) {
-    return std::nullopt;
-  }
-  std::string offered = "a run on this account trades " + runs;
-  if (runs.empty()) {
-    offered = "this account's broker serves no interval a run trades";
-  }
-  return std::make_pair(
-    std::string("bars.interval"),
-    "bars.interval = \"" + interval + "\": " + offered + " (a week or a month cannot be told finished while it is read)"
-  );
-}
-
-/**
  * @brief Why a run refuses a flow program or `build.trade_stream`, or nothing: the program's flow needs the key; the key
  *   needs a broker whose signed trade feed cmdatl supports (`builtin::Facts::trade_stream_`), one-minute bars, and no
  *   more symbols than the feed takes.

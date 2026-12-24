@@ -97,6 +97,12 @@ inline std::optional<std::string> fetched_problem(
   if (series.adjusted_) {
     return who + " answered adjusted prices; raw ones were asked";
   }
+  // Only their source knows when bars of several days or longer ended.
+  if (
+    series.interval_.count() > 1 && !atl::bar_interval_length(series.interval_) && series.stamp_ != atl::BarStamp::CLOSE
+  ) {
+    return who + "'s " + atl::bar_interval_name(series.interval_) + " bars are not stamped at their close";
+  }
   for (std::size_t k = 1; k < series.bars_.size(); ++k) {
     if (!(series.bars_[k - 1].timestamp_ < series.bars_[k].timestamp_)) {
       return who + "'s bars are not in ascending time, each once";
@@ -108,7 +114,8 @@ inline std::optional<std::string> fetched_problem(
 /**
  * @brief The bars of a series that were finished when the fetch began: an intraday bar that ended by then (its stamp
  *   for `close`, its stamp plus the interval for `open`); a daily bar of an earlier market date (the extended sessions
- *   can still change today's); a week whose date plus six days, or a month whose last day, is before the fetch's date.
+ *   can still change today's); a week whose date plus six days, or a month or a year whose last day, is before the
+ *   fetch's date; one of several, stamped at its close, that closed by then.
  * @param series The series.
  * @param fetched_at When the fetch began.
  * @param market The market (`kr`, `us`), whose session dates the bars.
@@ -129,15 +136,21 @@ inline atl::BarSeries finished_bars(
       const bool open = series.stamp_ != atl::BarStamp::CLOSE;
       return bar.timestamp_ + (open ? *length : std::chrono::seconds(0)) > fetched_at;
     }
-    const auto date = date_of(market_noon(bar.timestamp_, session));
-    if (series.interval_ == atl::BarInterval::ONE_DAY || series.interval_ == atl::BarInterval::ONE_WEEK) {
-      return date + (series.interval_ == atl::BarInterval::ONE_WEEK ? 6 : 0) >= today;
+    if (series.interval_.count() > 1) {
+      return bar.timestamp_ > fetched_at;
     }
-    // A month: the day before the next month's first, from the year and month (never an invalid date).
+    const auto date = date_of(market_noon(bar.timestamp_, session));
+    if (
+      series.interval_ == atl::BarInterval{1, atl::BarUnit::DAY} ||
+      series.interval_ == atl::BarInterval{1, atl::BarUnit::WEEK}
+    ) {
+      return date + (series.interval_ == atl::BarInterval{1, atl::BarUnit::WEEK} ? 6 : 0) >= today;
+    }
+    // A month or a year: the day before the next one's first, from the year and month (never an invalid date).
     const std::time_t at = static_cast<std::time_t>(date * 86400);
     std::tm parts{};
     ::gmtime_r(&at, &parts);
-    const int next = parts.tm_mon == 11 ?
+    const int next = parts.tm_mon == 11 || series.interval_ == atl::BarInterval{1, atl::BarUnit::YEAR} ?
       (parts.tm_year + 1901) * 10000 + 101 :
       (parts.tm_year + 1900) * 10000 + (parts.tm_mon + 2) * 100 + 1;
     return day_seconds(next) / 86400 - 1 >= today;

@@ -14,6 +14,7 @@
 
 #include <boost/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -80,19 +81,16 @@ TEST_CASE("the market settings a run refuses before anything is built") {
   CHECK(!cmdatl::spec_refusal({"replay.market=kr", "replay.fill=next-open"}, "kr"));
   // The last value wins, as atlc's settings read it.
   CHECK(!cmdatl::spec_refusal({"replay.market=us", "replay.market=kr"}, "kr"));
-  // A run on a broker's account trades an interval its broker serves, minutes to an hour or a day; a day by default.
-  const std::vector<std::string> kis{"1m", "1d", "1w", "1mo"};
-  const std::vector<std::string> alpaca{"1m", "5m", "15m", "30m", "1h", "1d"};
-  CHECK(!cmdatl::interval_refusal({}, kis));
-  CHECK(!cmdatl::interval_refusal({"bars.interval=1m"}, kis));
-  CHECK(!cmdatl::interval_refusal({"bars.interval=5m"}, alpaca));
-  const auto five = cmdatl::interval_refusal({"bars.interval=5m"}, kis);
-  REQUIRE(five);
-  CHECK(five->first == "bars.interval");
-  CHECK(five->second.find("trades 1m, 1d (") != std::string::npos);
+  // A run on a broker's account trades an interval its broker serves, minutes to 4 hours or a day.
+  using cmdatl::brokers::interval_refusal;
+  const auto kis = [](algotradelib::BarInterval interval) {
+    const auto& served = cmdatl::brokers::find_entry("kis")->intervals_;
+    return std::count(served.begin(), served.end(), algotradelib::bar_interval_name(interval)) != 0;
+  };
+  CHECK(!interval_refusal("1d", kis));
+  CHECK(interval_refusal("5m", kis) == "bars.interval = \"5m\": this account's broker does not serve it");
   // Served, but a week cannot be told finished while it is read.
-  CHECK(cmdatl::interval_refusal({"bars.interval=1w"}, kis));
-  CHECK(cmdatl::interval_refusal({"bars.interval=1d"}, {"1m"}));
+  CHECK(interval_refusal("1w", kis) == "bars.interval = \"1w\": a run trades bars of 1m to 4h and 1d");
   // Flow: the key, then a broker with a signed feed (none yet), one-minute bars, the feed's symbol cap.
   auto feed = *cmdatl::builtin::from_word("kiwoom");
   feed.trade_stream_ = true;

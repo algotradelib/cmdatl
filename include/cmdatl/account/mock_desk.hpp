@@ -100,7 +100,7 @@ inline atl::BarSeries mock_series(const std::string& symbol, const std::vector<D
   };
   atl::BarSeries series;
   series.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::COMBINED, symbol};
-  series.interval_ = atl::BarInterval::ONE_DAY;
+  series.interval_ = atl::BarInterval{1, atl::BarUnit::DAY};
   series.stamp_ = atl::BarStamp::CLOSE;
   series.currency_ = atl::Currency::krw();
   for (const auto& day : bars) {

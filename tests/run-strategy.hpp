@@ -88,7 +88,7 @@ struct Data {
   /** @brief How many weekdays of bars, from 2024-03-25. */
   int days_{10};
   /** @brief The bars' interval. */
-  atl::BarInterval interval_{atl::BarInterval::ONE_DAY};
+  atl::BarInterval interval_{1, atl::BarUnit::DAY};
   /** @brief The opening cash. */
   std::string cash_{"100000000"};
   /** @brief The commission rate. */

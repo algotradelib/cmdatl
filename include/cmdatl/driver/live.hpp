@@ -75,6 +75,7 @@ inline Outcome outcome_of(atl::live::RunEnd end) {
     case End::REFERENCE_UNREADABLE:
       return Outcome::REFERENCE_UNREADABLE;
     case End::NOT_FINISHED:
+    case End::INTERVAL_UNSUPPORTED: // refused before the run is set up (brokers::interval_refusal)
     case End::LOCAL_FAILURE:
       return Outcome::LOCAL_FAILURE;
     case End::LOOP_ABANDONED:
@@ -276,7 +277,7 @@ struct DataPoint {
 struct Wiring : atl::live::RunSettings {
   /** @brief States every library setting, so that no default of the library's reaches a run. */
   Wiring() {
-    interval_ = atl::BarInterval::ONE_DAY;
+    interval_ = atl::BarInterval{1, atl::BarUnit::DAY};
     bar_count_ = 1;
     maximum_portfolio_age_ = std::chrono::seconds(30);
     maximum_price_limits_age_ = std::nullopt;

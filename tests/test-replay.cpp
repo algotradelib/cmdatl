@@ -633,7 +633,7 @@ TEST_CASE("replay wide tables: dates must increase and the fill reads them") {
   const auto split = replay::events(full, "us", true);
   REQUIRE(split.size() == 8);
   CHECK(split[0].bar_.timestamp_ == replay::day_of(20200101) + std::chrono::hours(14) + std::chrono::minutes(30));
-  CHECK(split[0].interval_ == algotradelib::BarInterval::ONE_DAY);
+  CHECK(split[0].interval_ == algotradelib::BarInterval{1, algotradelib::BarUnit::DAY});
   CHECK(split[0].stamp_ == algotradelib::BarStamp::CLOSE);
   CHECK(split[1].bar_.timestamp_ == replay::day_of(20200101) + std::chrono::hours(21));
   CHECK(split[4].bar_.timestamp_ == replay::day_of(20200103) + std::chrono::hours(14) + std::chrono::minutes(30));
@@ -1254,7 +1254,7 @@ TEST_CASE("replay sweep: generated settings and files are read or refused with a
     {"bars.time", {"ts", "date", "nope"}},
     {"bars.time_format", {"unix", "unix_ms", "yyyymmdd", "iso", "x"}},
     {"bars.timezone", {"UTC", "Z", "+09:00", "-05:30", "+9:00", "", "+-1:00", "+99:99", "x"}},
-    {"bars.interval", {"1m", "5m", "1h", "1d", "1w", "1mo", "2d"}},
+    {"bars.interval", {"1m", "45m", "2h", "1d", "1w", "1mo", "2d", "2x"}},
     {"bars.stamp", {"open", "close", "stamp", "date", "nope"}},
     {"bars.symbol", {"AAA", "BBB", ""}},
     {"bars.symbols", {"AAA", "AAA,BBB", ""}},
@@ -1441,6 +1441,7 @@ TEST_CASE("a fetch keeps only the bars finished when it began") {
   namespace rp = cmdatl::replay;
   using atl::BarInterval;
   using atl::BarStamp;
+  using atl::BarUnit;
   const auto utc = [](int yyyymmdd, int hour, int minute = 0) {
     return rp::day_of(yyyymmdd) + std::chrono::hours(hour) + std::chrono::minutes(minute);
   };
@@ -1459,13 +1460,31 @@ TEST_CASE("a fetch keeps only the bars finished when it began") {
       return rp::finished_bars(series, fetched, "kr").bars_.size();
     };
   // Minutes: open-stamped, ended by then; close-stamped, stamped by then.
-  CHECK(kept(BarInterval::ONE_MINUTE, BarStamp::OPEN, {utc(20240314, 12, 58), utc(20240314, 12, 59), fetched}) == 2);
-  CHECK(kept(BarInterval::ONE_MINUTE, BarStamp::CLOSE, {fetched, utc(20240314, 13, 1)}) == 1);
+  CHECK(
+    kept(BarInterval{1, BarUnit::MINUTE}, BarStamp::OPEN, {utc(20240314, 12, 58), utc(20240314, 12, 59), fetched}) == 2
+  );
+  CHECK(kept(BarInterval{1, BarUnit::MINUTE}, BarStamp::CLOSE, {fetched, utc(20240314, 13, 1)}) == 1);
   // Days stamped 00:00 KST: the 13th's kept, the 14th's dropped, though its session closed at 15:30.
-  CHECK(kept(BarInterval::ONE_DAY, BarStamp::OPEN, {utc(20240312, 15), utc(20240313, 15)}) == 1);
+  CHECK(kept(BarInterval{1, BarUnit::DAY}, BarStamp::OPEN, {utc(20240312, 15), utc(20240313, 15)}) == 1);
   // Weeks from Monday 4 March (ended) and 11 March (not); months December 2023 and February 2024 (leap; ended), March.
-  CHECK(kept(BarInterval::ONE_WEEK, BarStamp::OPEN, {utc(20240303, 15), utc(20240310, 15)}) == 1);
-  CHECK(kept(BarInterval::ONE_MONTH, BarStamp::OPEN, {utc(20231130, 15), utc(20240131, 15), utc(20240229, 15)}) == 2);
+  CHECK(kept(BarInterval{1, BarUnit::WEEK}, BarStamp::OPEN, {utc(20240303, 15), utc(20240310, 15)}) == 1);
+  CHECK(
+    kept(BarInterval{1, BarUnit::MONTH}, BarStamp::OPEN, {utc(20231130, 15), utc(20240131, 15), utc(20240229, 15)}) == 2
+  );
+  // Three days that closed as the fetch began, and three that had not.
+  CHECK(kept(BarInterval{3, atl::BarUnit::DAY}, BarStamp::CLOSE, {fetched, fetched + std::chrono::hours(72)}) == 1);
+  // Two weeks stamped at their open are refused before any are kept: only the source knows when they ended.
+  atl::BarSeries weeks;
+  weeks.interval_ = BarInterval{2, BarUnit::WEEK};
+  weeks.stamp_ = BarStamp::OPEN;
+  weeks.adjusted_ = false;
+  atl::BarQuery asked;
+  asked.interval_ = weeks.interval_;
+  CHECK(rp::fetched_problem(weeks, asked) == "the adapter's 2w bars are not stamped at their close");
+  weeks.stamp_ = BarStamp::CLOSE;
+  CHECK(!rp::fetched_problem(weeks, asked));
+  // Years 2023 (ended) and 2024 (not).
+  CHECK(kept(BarInterval{1, BarUnit::YEAR}, BarStamp::OPEN, {utc(20221231, 15), utc(20231231, 15)}) == 1);
   // The reply dates a bar as the replay does: Monday 2026-10-12's, stamped 00:00 KST, is not Sunday's.
   CHECK(rp::market_date(rp::day_seconds(20261011) + 15 * 3600, "kr") == "2026-10-12");
 }

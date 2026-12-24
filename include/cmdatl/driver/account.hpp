@@ -361,7 +361,7 @@ struct AccountRun {
   /** @brief The program's warm-up, in bars. */
   std::size_t warmup_{0};
   /** @brief The bars' interval, from the run spec's `bars.interval` (a day by default). */
-  atl::BarInterval interval_{atl::BarInterval::ONE_DAY};
+  atl::BarInterval interval_{1, atl::BarUnit::DAY};
   /** @brief Where market data is read from, for the start line (`own`, or the real login on a KIS demo account). */
   std::string market_data_{"own"};
   /** @brief The account's directory: its lock and journal. */
@@ -1230,7 +1230,7 @@ int run_account(
         {"owed_at_start", owed_rows(at_start.owed_)},
         {"warmup_bars", run.warmup_},
         {"assumed", account_assumptions<Inner>()},
-        {"interval", std::string(atl::bar_interval_name(run.interval_))},
+        {"interval", atl::bar_interval_name(run.interval_)},
         {"pid", static_cast<std::int64_t>(::getpid())},
       };
       json::array listed;

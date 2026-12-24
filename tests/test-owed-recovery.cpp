@@ -410,8 +410,8 @@ Ran owed_run(
     ::dup2(err, STDERR_FILENO);
     ::close(err);
     cmdatl::handle_signals();
-    const auto series = runtest::bars_of("005930", 10, atl::BarInterval::ONE_DAY);
-    const auto other = runtest::bars_of("000660", 10, atl::BarInterval::ONE_DAY);
+    const auto series = runtest::bars_of("005930", 10, atl::BarInterval{1, atl::BarUnit::DAY});
+    const auto other = runtest::bars_of("000660", 10, atl::BarInterval{1, atl::BarUnit::DAY});
     std::vector<atl::Instrument> instruments;
     for (const auto* listed : {&series, &other}) {
       atl::Instrument instrument;

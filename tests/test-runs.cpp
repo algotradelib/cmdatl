@@ -488,9 +488,9 @@ TEST_CASE("a run refuses each start condition in order, before anything is sent"
   runtest::data().refuse_ = true;
   CHECK(spec_code(spec_args()) == std::make_pair(2, std::string("spec.invalid")));
   runtest::data().refuse_ = false;
-  runtest::data().interval_ = algotradelib::BarInterval::ONE_MINUTE;
+  runtest::data().interval_ = algotradelib::BarInterval{1, algotradelib::BarUnit::MINUTE};
   CHECK(spec_code(spec_args()) == std::make_pair(1, std::string("unsupported.interval")));
-  runtest::data().interval_ = algotradelib::BarInterval::ONE_DAY;
+  runtest::data().interval_ = algotradelib::BarInterval{1, algotradelib::BarUnit::DAY};
   runtest::script().stated_warmup_ = 10001;
   CHECK(spec_code(spec_args()) == std::make_pair(5, std::string("program.live_unsupported")));
   runtest::script().stated_warmup_ = 10000;
@@ -715,7 +715,7 @@ TEST_CASE("the finalization stage gives up after its rounds when the history sta
 
 TEST_CASE("the run's clock never moves past its bound, and a wait at the bound throws") {
   namespace atl = algotradelib;
-  auto series = runtest::bars_of("005930", 3, atl::BarInterval::ONE_DAY);
+  auto series = runtest::bars_of("005930", 3, atl::BarInterval{1, atl::BarUnit::DAY});
   atl::mock::MarketSettings settings;
   settings.cash_ = atl::Money{atl::Decimal64::parse("1000000"), atl::Currency::krw()};
   settings.start_ = series.bars_.front().timestamp_;
@@ -837,7 +837,7 @@ TEST_CASE("the boundary's own checks, one by one, and the phase from an unreadab
   spit(dir.path() / "armed", "");
 
   // The phase through a session whose calendar cannot be read: unknown, so every placement is refused.
-  auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
+  auto series = runtest::bars_of("005930", 5, atl::BarInterval{1, atl::BarUnit::DAY});
   atl::mock::MarketSettings settings;
   settings.cash_ = atl::Money{atl::Decimal64::parse("100000000"), atl::Currency::krw()};
   settings.start_ = series.bars_.front().timestamp_;
@@ -971,7 +971,7 @@ TEST_CASE("the boundary checks the lock before a cancellation and counts each se
   policy.lock_ = &lock;
   policy.collar_ = 0.05;
   policy.phases_ = {atl::strategy::MarketPhase::OPEN};
-  const auto series = runtest::bars_of("005930", 5, atl::BarInterval::ONE_DAY);
+  const auto series = runtest::bars_of("005930", 5, atl::BarInterval{1, atl::BarUnit::DAY});
   atl::mock::MarketSettings settings;
   settings.cash_ = atl::Money{atl::Decimal64::parse("100000000"), atl::Currency::krw()};
   settings.start_ = series.bars_.front().timestamp_;

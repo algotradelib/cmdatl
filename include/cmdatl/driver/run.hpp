@@ -435,14 +435,14 @@ int run_main(int argc, char** argv, Load load, Make make) {
   std::optional<std::chrono::system_clock::time_point> first_end;
   std::optional<std::chrono::system_clock::time_point> last_end;
   for (const auto& series : loaded.series_) {
-    if (series.interval_ != atl::BarInterval::ONE_DAY) {
+    if (series.interval_ != atl::BarInterval{1, atl::BarUnit::DAY}) {
       return run_error(
         base, Exit::FAILED, "unsupported.interval",
         series.instrument_.symbol_ + "'s bars are not daily; a run trades daily bars"
       );
     }
     for (const auto& bar : series.bars_) {
-      const auto end = atl::strategy::bar_period_end(bar, series.interval_, series.stamp_);
+      const auto end = atl::bar_period_end(bar, series.interval_, series.stamp_);
       first_end = first_end ? std::min(*first_end, end) : end;
       last_end = last_end ? std::max(*last_end, end) : end;
     }

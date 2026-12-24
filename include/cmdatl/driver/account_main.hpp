@@ -86,18 +86,14 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   }
   // The interval, against what the client serves: `cmdatl run` checked a built-in's already; a broker folder's is known
   // only here. Before the operator file and before any login is parsed.
-  if (const auto refusal = interval_refusal(args.atlc_, brokers::served_intervals<typename Broker::Caps>())) {
-    return run_error(base, Exit::USAGE, "spec.invalid", refusal->second, "", {{"key", refusal->first}});
+  const auto named = atlc_value(args.atlc_, "bars.interval").value_or("1d");
+  if (const auto refusal = brokers::interval_refusal(named, Broker::Caps::supports_interval)) {
+    return run_error(base, Exit::USAGE, "spec.invalid", *refusal, "", {{"key", "bars.interval"}});
   }
-  const auto interval_word = atlc_value(args.atlc_, "bars.interval").value_or("1d");
-  auto interval = atl::BarInterval::ONE_DAY;
-  for (const auto one : atl::all_bar_intervals) {
-    if (atl::bar_interval_name(one) == interval_word) {
-      interval = one;
-    }
-  }
+  // One a run trades, so a known one.
+  const auto interval = *atl::bar_interval_named(named);
   // The compiled program decides: on daily bars its book fields are always undefined, while the books can be ready.
-  if (replay::reads_books<Program>::value && interval == atl::BarInterval::ONE_DAY) {
+  if (replay::reads_books<Program>::value && interval == atl::BarInterval{1, atl::BarUnit::DAY}) {
     return run_error(
       base, Exit::USAGE, "spec.invalid",
       "the book fields are undefined on daily bars: set bars.interval to minutes or an hour", "",

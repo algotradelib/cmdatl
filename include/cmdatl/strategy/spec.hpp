@@ -73,6 +73,8 @@ enum class Kind {
   TEXTS,
   /** @brief One of the key's choices. */
   CHOICE,
+  /** @brief A bar interval (`algotradelib::bar_interval_named`). */
+  INTERVAL,
   /** @brief A number at least the key's minimum (above it when strict). */
   NUMBER,
   /** @brief A whole number, the key's least value to 1e9. */
@@ -111,8 +113,8 @@ struct Key {
   bool strict_{false};
 };
 
-/** @brief The bar intervals the readers know. */
-inline const std::vector<std::string> INTERVALS{"1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d", "1w", "1mo"};
+/** @brief How an interval is written, for messages. */
+inline const std::string INTERVAL_FORM = "a number and one of s, m, h, d, w, mo and y, such as 45m";
 
 /**
  * @brief Every key the settings take besides `instruments.NAME` and `params.NAME`; anything else is refused.
@@ -152,7 +154,7 @@ inline const std::vector<Key>& keys() {
     {"bars.time_format", Kind::CHOICE, long_csv, {"unix", "unix_ms", "yyyymmdd", "iso"}},
     {"bars.timezone", Kind::OFFSET, long_csv, {}},
     {"bars.stamp", Kind::TEXT, long_csv, {}},
-    {"bars.interval", Kind::CHOICE, csv_or_folder, INTERVALS},
+    {"bars.interval", Kind::INTERVAL, csv_or_folder, {}},
     {"bars.columns.open", Kind::TEXT, long_csv, {}},
     {"bars.columns.high", Kind::TEXT, long_csv, {}},
     {"bars.columns.low", Kind::TEXT, long_csv, {}},
@@ -1149,8 +1151,8 @@ inline std::optional<Error> check(Entry& e) {
                 "\" is not a store coordinate, SOURCE/INTERVAL/SYMBOL (\"kis-krx/1d/005930\")"
             );
           }
-          if (std::find(INTERVALS.begin(), INTERVALS.end(), parts[1]) == INTERVALS.end()) {
-            return Error::at(at, "`" + e.key_ + "`: \"" + c + "\": the interval is one of " + join(INTERVALS, ", "));
+          if (!algotradelib::bar_interval_named(parts[1])) {
+            return Error::at(at, "`" + e.key_ + "`: \"" + c + "\": the interval is " + INTERVAL_FORM);
           }
         }
       }
@@ -1187,6 +1189,11 @@ inline std::optional<Error> check(Entry& e) {
       }
       return bad("one of " + list + (source ? ", a built-in broker (" + words + ") or a broker folder's name" : ""));
     }
+    case Kind::INTERVAL:
+      if (e.value_.type_ == Value::Type::STR && algotradelib::bar_interval_named(e.value_.text_)) {
+        return std::nullopt;
+      }
+      return bad(INTERVAL_FORM);
     case Kind::NUMBER: {
       const auto* key = known(e.key_);
       const auto v = e.value_.number_;
@@ -1986,10 +1993,11 @@ inline std::vector<Error> resolve(
   // Whether every bar is daily: wide tables always, a CSV or a fetch by its interval, a store by each coordinate's.
   bool daily = true;
   std::string intraday;
-  // Whether a bar is shorter than a day (weekly and monthly bars are not daily, nor intraday).
+  // Whether a bar is shorter than a day (a longer one is not daily, nor intraday).
   bool sub_daily = false;
   const auto shorter = [](const std::string& interval) {
-    return interval != "1d" && interval != "1w" && interval != "1mo";
+    const auto named = algotradelib::bar_interval_named(interval);
+    return named && algotradelib::bar_interval_length(*named);
   };
   if (source == "csv" || folder || built_in != nullptr) {
     const auto interval = text("bars.interval").value_or("1d");
@@ -2020,10 +2028,10 @@ inline std::vector<Error> resolve(
     ));
   }
   if (open_point && !daily) {
-    // A week or a month spans sessions, so it has no one open to split at.
+    // A longer bar spans sessions, so it has no one open to split at.
     errors.push_back(at(
       intraday,
-      std::string("bars.open_point splits daily bars; ") + (sub_daily ? "intraday" : "weekly and monthly") +
+      std::string("bars.open_point splits daily bars; ") + (sub_daily ? "intraday" : "longer") +
         " bars are replayed as they are"
     ));
   }
@@ -2629,6 +2637,7 @@ inline std::optional<Error> from_command_line(const std::string& word, Entry& en
     case Kind::PATH:
     case Kind::TEXT:
     case Kind::CHOICE:
+    case Kind::INTERVAL:
     case Kind::DATE:
     case Kind::INSTANT:
     case Kind::OFFSET:

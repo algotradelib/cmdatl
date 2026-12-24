@@ -47,7 +47,7 @@
  *
  * Fills: a market order fills against the bar after its decision, at that bar's open, at the price it was decided on
  * (`replay.fill = decision-close`), at that bar's close (`replay.fill = next-close`; an order it would price on a
- * weekly or monthly bar halts the replay), or at the price of a rule of one's own (`replay.fill_header` and
+ * bar longer than a day halts the replay), or at the price of a rule of one's own (`replay.fill_header` and
  * `replay.fill_function`, compiled into the driver); a wide table's row is a bar with open = high = low = close, so on closes alone the open is the next close.
  *
  * Sessions: the replay's session window is the market's (`kr` 09:00-15:30 KST, `us` 09:30-16:00 at UTC-5).
@@ -414,7 +414,7 @@ struct BarSeries {
   /** @brief The symbol. */
   std::string symbol_;
   /** @brief The bars' interval. */
-  atl::BarInterval interval_{atl::BarInterval::ONE_DAY};
+  atl::BarInterval interval_{1, atl::BarUnit::DAY};
   /** @brief Whether a bar is stamped at its start or its end. */
   atl::BarStamp stamp_{atl::BarStamp::CLOSE};
   /** @brief The bars. */
@@ -487,29 +487,15 @@ inline std::vector<std::string> split_line(const std::string& line) {
 
 /**
  * @brief A bar interval by its name.
- * @param text 1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w or 1mo.
+ * @param text Its name in the library, such as `45m`.
  * @return The interval.
  */
 inline atl::BarInterval interval_of(const std::string& text) {
-  const std::pair<const char*, atl::BarInterval> known[] = {
-    {"1m", atl::BarInterval::ONE_MINUTE},
-    {"3m", atl::BarInterval::THREE_MINUTES},
-    {"5m", atl::BarInterval::FIVE_MINUTES},
-    {"10m", atl::BarInterval::TEN_MINUTES},
-    {"15m", atl::BarInterval::FIFTEEN_MINUTES},
-    {"30m", atl::BarInterval::THIRTY_MINUTES},
-    {"1h", atl::BarInterval::ONE_HOUR},
-    {"4h", atl::BarInterval::FOUR_HOURS},
-    {"1d", atl::BarInterval::ONE_DAY},
-    {"1w", atl::BarInterval::ONE_WEEK},
-    {"1mo", atl::BarInterval::ONE_MONTH},
-  };
-  for (const auto& k : known) {
-    if (text == k.first) {
-      return k.second;
-    }
+  const auto named = atl::bar_interval_named(text);
+  if (!named) {
+    throw std::invalid_argument("unknown interval '" + text + "' (such as 1m, 45m, 2h, 1d, 1w or 1mo)");
   }
-  throw std::invalid_argument("unknown interval '" + text + "' (1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo)");
+  return *named;
 }
 
 /**
@@ -1197,10 +1183,10 @@ inline void split_day(
   const auto noon = market_noon(bar.timestamp_, session);
   auto point = open_point_of(bar);
   point.timestamp_ = session.opens_at(noon);
-  out.push_back(atl::strategy::make_bar_event(id, atl::BarInterval::ONE_DAY, atl::BarStamp::CLOSE, point));
+  out.push_back(atl::strategy::make_bar_event(id, atl::BarInterval{1, atl::BarUnit::DAY}, atl::BarStamp::CLOSE, point));
   atl::Bar day = bar;
   day.timestamp_ = session.closes_at(noon);
-  out.push_back(atl::strategy::make_bar_event(id, atl::BarInterval::ONE_DAY, atl::BarStamp::CLOSE, day));
+  out.push_back(atl::strategy::make_bar_event(id, atl::BarInterval{1, atl::BarUnit::DAY}, atl::BarStamp::CLOSE, day));
 }
 
 /**
@@ -1219,8 +1205,8 @@ inline std::vector<atl::strategy::BarEvent> bar_events(const Data& data, const s
   std::vector<Tagged> order;
   for (std::size_t k = 0; k < data.series_.size(); ++k) {
     const auto& series = data.series_[k];
-    if (open_point && series.interval_ != atl::BarInterval::ONE_DAY) {
-      throw std::invalid_argument("bars.open_point splits daily bars; intraday bars are replayed as they are");
+    if (open_point && series.interval_ != atl::BarInterval{1, atl::BarUnit::DAY}) {
+      throw std::invalid_argument("bars.open_point splits daily bars; other bars are replayed as they are");
     }
     for (std::size_t i = 0; i < series.bars_.size(); ++i) {
       order.push_back({series.bars_[i].timestamp_, k, i});
@@ -1423,7 +1409,9 @@ inline std::vector<atl::strategy::BarEvent> events(const Data& data, const std::
       bar.high_ = bar.close_;
       bar.low_ = bar.close_;
       bar.volume_ = volume;
-      out.push_back(atl::strategy::make_bar_event(ids[at], atl::BarInterval::ONE_DAY, atl::BarStamp::CLOSE, bar));
+      out.push_back(
+        atl::strategy::make_bar_event(ids[at], atl::BarInterval{1, atl::BarUnit::DAY}, atl::BarStamp::CLOSE, bar)
+      );
     }
   }
   return out;
@@ -1991,7 +1979,7 @@ Prepared prepare_data(const Settings& s, const Data& data, bool open_point) {
   }
   const bool wide = data.series_.empty() && !data.close_.names_.empty();
   const bool daily = wide || std::all_of(data.series_.begin(), data.series_.end(), [](const BarSeries& x) {
-    return x.interval_ == atl::BarInterval::ONE_DAY;
+    return x.interval_ == atl::BarInterval{1, atl::BarUnit::DAY};
   });
   if (Strategy::atls_session && daily && !open_point) {
     throw std::invalid_argument(

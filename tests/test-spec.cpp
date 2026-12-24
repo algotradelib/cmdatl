@@ -264,13 +264,13 @@ TEST_CASE("values are checked key by key, each error at its file and line") {
     {"[replay]\nfill = \"legs\"", "one of \"next-open\", \"decision-close\", \"next-close\""},
     {"[replay]\nfill = \"open-prev-close\"", "one of \"next-open\", \"decision-close\", \"next-close\""},
     {"[bars]\nstore = \"kis/1d\"", "is not a store coordinate"},
-    {"[bars]\nstore = \"kis/2d/005930\"", "the interval is one of"},
+    {"[bars]\nstore = \"kis/2x/005930\"", "the interval is a number and one of s, m"},
     {"[bars]\nstore = [\"a/1d/x\", 3]", "a string or a list of strings"},
     {"[bars]\nas_of = \"2026-10-01 25:00\"", "an instant"},
     {"[bars]\nas_of = \"가나다라마\"", "an instant"},
     {"[bars]\nas_of = \"2026-10-01T05:00+가:00\"", "an instant"},
     {"[bars]\ntimezone = \"Asia/Seoul\"", "a fixed offset"},
-    {"[bars]\ninterval = \"2h\"", "one of \"1m\""},
+    {"[bars]\ninterval = \"05m\"", "a number and one of s, m, h, d, w, mo and y, such as 45m"},
     {"[bars]\nfiles = [\"a,b.csv\"]", "holds a comma"},
     {"[bars]\nsymbol = \"\"", "a non-empty string"},
     {"strategy = 3", "`strategy` is a string, not 3"},
@@ -503,6 +503,8 @@ TEST_CASE("command-line values are typed by their key, never read as TOML values
   CHECK(cli_value("replay.from=2020-01-02") == "20200102");
   CHECK(cli_value("replay.to=20201231") == "20201231");
   CHECK(cli_value("replay.market=kr") == "kr");
+  CHECK(cli_value("bars.interval=1d") == "1d");
+  CHECK(cli_value("bars.interval=45m") == "45m");
   CHECK(cli_value("bars.timezone=+09:00") == "+09:00");
   CHECK(cli_value("bars.as_of=2026-10-01T05:00Z") == "2026-10-01T05:00Z");
   CHECK(cli_value("bars.symbols=A") == "A");
@@ -684,7 +686,7 @@ TEST_CASE("a built-in broker's history takes its word and an interval it serves 
     {built_in("alpaca", "[replay]\nmarket = \"kr\"\n"), &p, "alpaca quotes US shares in dollars: \"us\""},
     {built_in("alpaca", "interval = \"1w\"\n"), &p, "alpaca serves 1m, 5m, 15m, 30m, 1h, 1d"},
     {built_in("upbit", "[replay]\nmarket = \"kr\"\n"), &p, "upbit quotes crypto in won: \"crypto\""},
-    {built_in("upbit", "interval = \"1w\"\n"), &p, "upbit serves 1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d"},
+    {built_in("upbit", "interval = \"1w\"\n"), &p, "upbit serves 1s, 1m, 3m, 5m, 10m, 15m, 30m, 1h, 4h, 1d"},
     {built_in("toss", "interval = \"1m\"\nopen_point = true\n"), &session, "intraday bars are replayed as they are"},
   };
   for (const auto& [src, program, says] : cases) {

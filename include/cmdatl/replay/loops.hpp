@@ -97,8 +97,7 @@ inline int plus(int date, long long months, long long days) {
  * @return Whether they are.
  */
 inline bool daily(atl::BarInterval interval) {
-  return interval == atl::BarInterval::ONE_DAY || interval == atl::BarInterval::ONE_WEEK ||
-    interval == atl::BarInterval::ONE_MONTH || interval == atl::BarInterval::ONE_YEAR;
+  return !atl::bar_interval_length(interval);
 }
 
 /** @brief The period index: the market dates holding a bar, each with its first event. */
@@ -793,7 +792,7 @@ int loops_main(
     // A path rebuilds daily bars, and nothing else a program could read: refused here too, for a driver called
     // without the run spec's checks.
     const bool days = std::all_of(events.begin(), events.end(), [](const atl::strategy::BarEvent& e) {
-      return e.interval_ == atl::BarInterval::ONE_DAY;
+      return e.interval_ == atl::BarInterval{1, atl::BarUnit::DAY};
     });
     if (!days || reads_data<Strategy>::value) {
       throw Refused(
