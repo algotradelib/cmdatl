@@ -1924,33 +1924,6 @@ std::string report_json(
   return o.str();
 }
 
-/**
- * @brief The periods a year a replay's equity curve holds: its points less one, over the years between its first and
- *   last point, a year being 365.25 days.
- *
- * The rate of intervals between recorded equity points, on whose period returns the Sharpe ratio is computed. A replay
- * shorter than a year extrapolates its own rate, nights, weekends and holidays it did not span left out.
- * @param result The finished replay.
- * @return The count; none with fewer than two points, or all at one instant, where it is not defined.
- */
-inline std::optional<double> counted_periods_per_year(const atl::backtest::ReplayResult& result) {
-  const auto& curve = result.equity_;
-  if (curve.size() < 2) {
-    return std::nullopt;
-  }
-  // The span exactly, in clock ticks: unsigned, so a long one does not overflow; then once into seconds.
-  using Clock = std::chrono::system_clock;
-  const auto first = curve.front().at_.time_since_epoch().count();
-  const auto last = curve.back().at_.time_since_epoch().count();
-  if (!(first < last)) {
-    return std::nullopt;
-  }
-  const double span = static_cast<double>(static_cast<std::uint64_t>(last) - static_cast<std::uint64_t>(first)) *
-    Clock::period::num / Clock::period::den;
-  const double year = 365.25 * 24 * 60 * 60;
-  return static_cast<double>(curve.size() - 1) / (span / year);
-}
-
 /** @brief What every replay of one data set shares, read-only once built (`prepare`). */
 struct Prepared {
   /** @brief The market preset, `kr` or `us`. */
@@ -2298,7 +2271,8 @@ auto replay_one(
   std::optional<atl::backtest::MeasureInput> input;
   std::optional<atl::backtest::Report> summary;
   // The periods a year are the replay's own: each set, window and path counts its curve.
-  const auto periods = prepared.given_periods_ ? prepared.given_periods_ : counted_periods_per_year(result);
+  const auto periods =
+    prepared.given_periods_ ? prepared.given_periods_ : atl::backtest::counted_periods_per_year(result.equity_);
   if (measures.empty()) {
     summary.emplace(atl::backtest::summarize(result, engine.fills(), periods));
   } else {

@@ -787,39 +787,6 @@ TEST_CASE("replay main: the periods a year are counted from the replay's own cur
   CHECK(empty.out_.find("\"measures\": {\"periods\": null}") != std::string::npos);
   unusable.push_back("replay.periods_per_year=52");
   CHECK(measured(unusable).out_.find("\"measures\": {\"periods\": 52}") != std::string::npos);
-  // The count of a curve: two points a day (open points) give their intervals over their exact span, about twice one
-  // a day, and an hour apart 8,766 a year (a span floored to whole days would fail both); no point, one point, or two at
-  // one instant give none.
-  const auto curve = [](const std::vector<long long>& seconds) {
-    atl::backtest::ReplayResult result;
-    for (const auto s : seconds) {
-      atl::backtest::EquityPoint point;
-      point.at_ = std::chrono::system_clock::time_point(std::chrono::seconds(1577836800 + s));
-      result.equity_.push_back(point);
-    }
-    return replay::counted_periods_per_year(result);
-  };
-  std::vector<long long> days;
-  std::vector<long long> halves;
-  for (long long d = 0; d < 8; ++d) {
-    days.push_back(86400 * d + 75600);
-    halves.push_back(86400 * d + 52200);
-    halves.push_back(86400 * d + 75600);
-  }
-  const auto daily_count = curve(days);
-  REQUIRE(daily_count);
-  CHECK(std::abs(*daily_count - 365.25) < 1e-9);
-  const auto twice = curve(halves);
-  REQUIRE(twice);
-  const double exact = 15 * 31557600.0 / (7 * 86400 + 23400);
-  CHECK(std::abs(*twice - exact) < 1e-9 * exact);
-  CHECK((*twice > 1.9 * 365.25 && *twice < 2.2 * 365.25));
-  const auto hourly = curve({0, 3600});
-  REQUIRE(hourly);
-  CHECK(std::abs(*hourly - 8766) < 1e-9);
-  CHECK(!curve({}));
-  CHECK(!curve({0}));
-  CHECK(!curve({0, 0}));
 }
 
 TEST_CASE("replay main: a market-price rule prices market orders and the report names it") {

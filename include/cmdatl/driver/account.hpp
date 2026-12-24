@@ -1176,18 +1176,6 @@ int run_account(
         wiring.opening_ = opening;
       }
     }
-    wiring.schedule_.tick_ = std::chrono::seconds(10);
-    // A day proven from its trades is read every minute until it is (no request after); a broker's calendar, six-hourly.
-    wiring.schedule_.calendar_ = atl::live::ProvesTradingDay<Market>::value ?
-      std::chrono::nanoseconds(std::chrono::seconds(60)) :
-      std::chrono::nanoseconds(std::chrono::hours(6));
-    // Intraday bars every iteration, so a bar is fed within about a cadence of its end; daily bars once a minute.
-    wiring.schedule_.bars_ =
-      atl::bar_interval_length(run.interval_) ? std::chrono::seconds(10) : std::chrono::seconds(60);
-    wiring.schedule_.holdings_ = std::chrono::seconds(10);
-    wiring.schedule_.working_orders_ = std::chrono::seconds(10);
-    wiring.schedule_.buying_power_ = std::chrono::seconds(10);
-    wiring.schedule_.data_ = std::chrono::seconds(60);
     wiring.session_to_boundary_ =
       [&guarded](
         std::function<std::optional<atl::strategy::MarketSession>()> decided,
@@ -1198,15 +1186,13 @@ int run_account(
     // The newest rows a broker returns include the unfinished bar, which the source withholds: one more than the
     // warm-up, so the first decision has every bar it needs.
     wiring.interval_ = run.interval_;
+    atl::live::set_account_pace<Market>(wiring);
     wiring.bar_count_ = static_cast<int>(std::max<std::size_t>(run.warmup_, 1) + 1);
     wiring.maximum_portfolio_age_ = std::chrono::seconds(config.limits_.portfolio_age_);
     wiring.window_ = trading_market.window_;
     wiring.default_route_ = brokers::order_route_of<typename Inner::Traits>();
     wiring.country_ = trading_market.country_;
     wiring.currency_ = trading_market.currency_;
-    wiring.closing_wait_ = std::chrono::seconds(30);
-    wiring.final_rounds_ = 20;
-    wiring.final_step_ = std::chrono::seconds(3);
     wiring.start_note_ = start_note;
     wiring.start_budget_ = &market_waits;
     wiring.withheld_ = [&guarded](const std::string& order_id, const std::string& secondary) {
