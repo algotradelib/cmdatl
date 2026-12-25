@@ -5,8 +5,10 @@ project(cmdatl_driver LANGUAGES CXX)
 
 # Only the algotradelib package cmdatl itself was built against, never another one CMake could find: the run's journal
 # and recovery must be the library cmdatl reads.
+# When that package is gone, as with a downloaded cmdatl, cmdatl names its version instead, and CMake finds it.
 if(NOT CMDATL_ALGOTRADELIB_DIR)
-  message(FATAL_ERROR "CMDATL_ALGOTRADELIB_DIR must name the algotradelib package cmdatl was built against")
+  find_package(algotradelib ${CMDATL_ALGOTRADELIB_VERSION} EXACT CONFIG REQUIRED)
+  set(CMDATL_ALGOTRADELIB_DIR "${algotradelib_DIR}")
 endif()
 set(algotradelib_DIR "${CMDATL_ALGOTRADELIB_DIR}" CACHE PATH "The algotradelib package cmdatl was built against" FORCE)
 # Boost, which the package finds, and Eigen, which the driver finds itself, are found first in the package's own prefix

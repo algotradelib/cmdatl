@@ -46,6 +46,9 @@
 #if !defined(CMDATL_ALGOTRADELIB_DIR)
 #define CMDATL_ALGOTRADELIB_DIR ""
 #endif
+#if !defined(CMDATL_ALGOTRADELIB_VERSION)
+#define CMDATL_ALGOTRADELIB_VERSION ""
+#endif
 
 extern char** environ;
 
@@ -441,7 +444,7 @@ struct Request {
   std::string struct_;
   /** @brief The indicators setting. */
   std::string indicators_;
-  /** @brief The algotradelib package directory the driver is built against: the one cmdatl was built against. */
+  /** @brief The algotradelib package directory cmdatl was built against; when it is gone, CMake finds that version. */
   std::string package_{CMDATL_ALGOTRADELIB_DIR};
   /** @brief Which driver. */
   DriverKind kind_{DriverKind::RUN};
@@ -694,20 +697,11 @@ inline std::optional<Reply> build_driver(
       Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor HOME names an absolute directory"
     );
   }
-  const std::string package = request.package_;
-  // The package the driver must be built against, checked before anything is built, copied or run.
+  // The package the driver must be built against: its directory, or its version for CMake to find when that is gone.
   std::error_code ec;
-  if (
-    package.empty() ||
-    !std::filesystem::is_regular_file(std::filesystem::path(package) / "algotradelibConfig.cmake", ec)
-  ) {
-    return error_reply(
-      Exit::FAILED, "build.failed",
-      "the algotradelib package cmdatl was built against is not there: " +
-        (package.empty() ? std::string("(none)") : package),
-      "reinstall that algotradelib, or rebuild cmdatl against the one installed"
-    );
-  }
+  const bool stored =
+    std::filesystem::is_regular_file(std::filesystem::path(request.package_) / "algotradelibConfig.cmake", ec);
+  const std::string package = stored ? request.package_ : CMDATL_ALGOTRADELIB_VERSION;
   const bool backtest = request.kind_ == DriverKind::BACKTEST;
   // A store backtest's CMake project links DuckDB, found where the key says: `build.duckdb`, or `DUCKDB_ROOT`, which
   // then joins the key and the build's environment.
@@ -891,7 +885,9 @@ inline std::optional<Reply> build_driver(
   const auto build_dir = shape / "build";
   // A cache configured for another package, or before the package was named this way, is configured again.
   std::string cache;
-  if (read_file(build_dir / "CMakeCache.txt", cache) && cache_value(cache, "CMDATL_ALGOTRADELIB_DIR") != package) {
+  if (
+    stored && read_file(build_dir / "CMakeCache.txt", cache) && cache_value(cache, "CMDATL_ALGOTRADELIB_DIR") != package
+  ) {
     std::filesystem::remove_all(build_dir, ec);
   }
   if (!std::filesystem::exists(build_dir / "CMakeCache.txt", ec)) {
@@ -902,7 +898,7 @@ inline std::optional<Reply> build_driver(
       "-B",
       build_dir.string(),
       "-DCMAKE_BUILD_TYPE=Release",
-      "-DCMDATL_ALGOTRADELIB_DIR=" + package,
+      (stored ? "-DCMDATL_ALGOTRADELIB_DIR=" : "-DCMDATL_ALGOTRADELIB_VERSION=") + package,
     };
     if (!request.broker_.empty()) {
       configure.push_back("-DCMDATL_DRIVER_BROKER=" + request.broker_);
@@ -978,7 +974,7 @@ inline std::optional<Reply> build_driver(
   cache.clear();
   const auto used =
     read_file(build_dir / "CMakeCache.txt", cache) ? cache_value(cache, "algotradelib_DIR") : std::nullopt;
-  if (!used || real_path(*used) != real_path(package)) {
+  if (stored && (!used || real_path(*used) != real_path(package))) {
     std::filesystem::remove_all(build_dir, ec);
     return error_reply(
       Exit::FAILED, "build.failed",

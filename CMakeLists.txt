@@ -167,7 +167,8 @@ add_library(cmdatl_core INTERFACE)
 target_include_directories(cmdatl_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMDATL_GENERATED})
 add_dependencies(cmdatl_core cmdatl_driver_files)
 # The package the run driver is built against: the one cmdatl itself was built against, never another.
-target_compile_definitions(cmdatl_core INTERFACE CMDATL_ALGOTRADELIB_DIR="${algotradelib_DIR}")
+target_compile_definitions(cmdatl_core INTERFACE CMDATL_ALGOTRADELIB_DIR="${algotradelib_DIR}"
+  CMDATL_ALGOTRADELIB_VERSION="${algotradelib_VERSION}")
 target_link_libraries(cmdatl_core INTERFACE algotradelib::algotradelib CLI11::CLI11 cmdatl_toml)
 target_compile_definitions(cmdatl_core INTERFACE CMDATL_VERSION="${PROJECT_VERSION}")
 # The credential store `cmdatl auth` keeps logins in: the macOS keychain (no other store in this version).
