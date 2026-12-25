@@ -45,7 +45,6 @@ cmdatl needs a C++17 compiler, CMake 3.20 or later, [algotradelib as an installe
 It runs on Linux and macOS; [broker logins](docs/logins.md) use the macOS keychain.
 
 ```sh
-export OPENSSL_ROOT_DIR=$(brew --prefix openssl@3) # macOS only: Homebrew's OpenSSL 3 is not on the default paths
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/algotradelib/prefix
 cmake --build build
 cmake --install build --prefix /your/prefix
