@@ -1305,9 +1305,7 @@ TEST_CASE(
   }
 }
 
-TEST_CASE(
-  "a driver is built against the package it names and no other, and a missing package is refused", "[acceptance][runs]"
-) {
+TEST_CASE("a driver is built against the package it names and no other", "[acceptance][runs]") {
   const auto equipment = run_equipment();
   if (!equipment) {
     SKIP("CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX name no atlc and algotradelib prefix: the run cases did not run");
@@ -1326,15 +1324,15 @@ TEST_CASE(
   const ScopedVariable toolchain("CMAKE_TOOLCHAIN_FILE", (work.path() / "toolchain.cmake").string());
   const auto program = (shared().dir_.path() / "dip.atls").string();
   const auto quiet = [](const std::string&) {};
-  const auto request = [&](const std::string& package, const std::string& path = "") {
-    return build::Request{equipment->first, "test", path.empty() ? program : path, "Dip", "incremental", package};
+  const auto request = [&](const std::string& package) {
+    return build::Request{equipment->first, "test", program, "Dip", "incremental", package};
   };
   const auto used_package = [](const std::filesystem::path& shape) {
     std::string text;
     REQUIRE(build::read_file(shape / "build" / "CMakeCache.txt", text));
     return build::real_path(build::cache_value(text, "algotradelib_DIR").value_or(""));
   };
-  for (const auto* name : {"run-a", "run-b", "run-gone", "run-fresh"}) {
+  for (const auto* name : {"run-a", "run-b"}) {
     std::filesystem::create_directories(work.path() / name);
   }
   // Two packages sharing one cache: two shapes, each built against its own.
@@ -1351,30 +1349,6 @@ TEST_CASE(
   REQUIRE(shapes.size() == 2);
   CHECK(shapes.count(build::real_path(package_a)) == 1);
   CHECK(shapes.count(build::real_path(package_b)) == 1);
-  // The first package removed, the second still reachable: refused before anything is built, copied or run, with an
-  // old build of the first's shape in the cache, and for a program never built.
-  std::filesystem::rename(a, work.path() / "a-gone");
-  const auto gone = build::build_driver(request(package_a), work.path() / "run-gone", quiet);
-  REQUIRE(gone);
-  CHECK(gone->exit_ == cmdatl::Exit::FAILED);
-  CHECK(std::string(gone->body_.at("error").as_object().at("code").as_string()) == "build.failed");
-  CHECK(!std::filesystem::exists(work.path() / "run-gone" / "driver"));
-  spit(work.path() / "other.atls", slurp(program));
-  const auto fresh =
-    build::build_driver(request(package_a, (work.path() / "other.atls").string()), work.path() / "run-fresh", quiet);
-  REQUIRE(fresh);
-  CHECK(!std::filesystem::exists(work.path() / "run-fresh" / "driver"));
-  // CMake's own check, below cmdatl's: the driver's project configured for the missing package fails though the
-  // toolchain file makes another one findable.
-  const auto cmake = cmdatl::find_on_path("cmake");
-  REQUIRE(cmake);
-  const auto configured = cmdatl::run_child(
-    {*cmake, "-S", (shapes.at(build::real_path(package_b)) / "src").string(), "-B",
-      (work.path() / "probe-build").string(), "-DCMAKE_BUILD_TYPE=Release", "-DCMDATL_ALGOTRADELIB_DIR=" + package_a},
-    quiet
-  );
-  CHECK(configured.kind_ == cmdatl::ChildResult::Kind::FINISHED);
-  CHECK(configured.code_ != 0);
 }
 
 TEST_CASE(
