@@ -37,12 +37,17 @@ cmdatl run examples/run.toml # its events, then its reply
 `cmdatl run` and the account and order commands also work on a broker's account, demo or real: see [Runs](docs/runs.md).
 Nothing is placed on any account until the operator creates its [armed file](docs/mock-account.md).
 
-![cmdatl and algotradelib](docs/architecture.png)
-
 ## Install
 
-cmdatl needs a C++17 compiler, CMake 3.20 or later, [algotradelib as an installed package](https://github.com/algotradelib/algotradelib/blob/main/doxygen/index.md#as-an-installed-package) and [atlc](https://github.com/algotradelib/atlc#install).
+```sh
+curl -fsSL https://raw.githubusercontent.com/algotradelib/install/main/install.sh | sh
+```
+
+This installs cmdatl with the atlc and algotradelib it needs.
+The [installer](https://github.com/algotradelib/install) has the supported systems, the options and what else to install.
 It runs on Linux and macOS; [broker logins](docs/logins.md) use the macOS keychain.
+
+To build it yourself, you need a C++17 compiler, CMake 3.20 or later, [algotradelib as an installed package](https://github.com/algotradelib/algotradelib/blob/main/doxygen/index.md#as-an-installed-package) and [atlc](https://github.com/algotradelib/atlc#install):
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/algotradelib/prefix
@@ -59,6 +64,8 @@ cmake --install build --prefix /your/prefix
 - [Your own broker or data vendor](docs/brokers.md)
 - [Guides for AI agents and strategies](docs/guides.md)
 - [Output](docs/output.md), [your own replay](docs/replay.md) and [what backtests and runs need](docs/install.md)
+
+![cmdatl and algotradelib](docs/architecture.png)
 
 ## Acknowledgements
 
