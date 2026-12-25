@@ -47,14 +47,6 @@ This installs cmdatl with the atlc and algotradelib it needs.
 The [installer](https://github.com/algotradelib/install) has the supported systems, the options and what else to install.
 It runs on Linux and macOS; [broker logins](docs/logins.md) use the macOS keychain.
 
-To build it yourself, you need a C++17 compiler, CMake 3.20 or later, [algotradelib as an installed package](https://github.com/algotradelib/algotradelib/blob/main/doxygen/index.md#as-an-installed-package) and [atlc](https://github.com/algotradelib/atlc#install):
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/algotradelib/prefix
-cmake --build build
-cmake --install build --prefix /your/prefix
-```
-
 ## Documentation
 
 - [Strategies](docs/strategies.md) and their [run settings](docs/run-spec.md)
