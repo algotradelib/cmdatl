@@ -1,0 +1,260 @@
+# cmdatl built for three platforms and pushed to GHCR as an OCI artifact, not a container image, so any machine can
+# pull it:
+#
+#   ghcr.io/algotradelib/cmdatl:main-linux-x64     built on Ubuntu 26.04
+#   ghcr.io/algotradelib/cmdatl:main-linux-arm64   built on Ubuntu 26.04
+#   ghcr.io/algotradelib/cmdatl:main-macos-arm64
+#
+# Each holds cmdatl-<platform>.tar.gz, with one top-level cmdatl/ folder (bin/, share/, include/, LICENSE,
+# THIRD-PARTY-LICENSES and README.md); its README says what it needs.
+#
+# The annotation org.opencontainers.image.revision names the cmdatl commit.
+# Before the first release only the latest build is kept: each publish deletes the untagged builds it replaced.
+
+name: package
+
+# No path filter on main: only a run of main's current head publishes, so every push needs a run of its own.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'CMakeLists.txt'
+      - 'include/**'
+      - 'src/**'
+      - 'driver/**'
+      - 'templates/**'
+      - 'tools/**'
+      - 'skills/**'
+      - 'docs/run-spec.md'
+      - '.github/workflows/package.yaml'
+
+permissions:
+  contents: read
+
+env:
+  PACKAGE: ghcr.io/algotradelib/cmdatl
+  ORAS_VERSION: 1.3.4
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, platform: linux-x64, auth-env: 'ON'}
+          - {os: ubuntu-26.04-arm, platform: linux-arm64, auth-env: 'ON'}
+          - {os: macos-latest, platform: macos-arm64, auth-env: 'OFF'}
+
+    name: build (${{ matrix.platform }})
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      PLATFORM: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: atl
+        uses: algotradelib/.github/actions/setup-atl@main
+
+      - uses: algotradelib/.github/actions/setup-atlc@main
+
+      # Boost.JSON is compiled in, and CLI11 and toml++ are fetched, so that their licenses are at hand.
+      # Linux has no login store yet, so its cmdatl reads broker logins from environment variables.
+      - name: Build
+        env:
+          AUTH_ENV: ${{ matrix.auth-env }}
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/work/cmdatl" \
+            -DBoost_USE_STATIC_LIBS=ON -DCMDATL_AUTH_ENV="$AUTH_ENV" -DCMDATL_FETCH_DEPS=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_CLI11=ON -DCMAKE_DISABLE_FIND_PACKAGE_tomlplusplus=ON
+          cmake --build build --parallel 2
+          cmake --install build
+
+      - name: Pack
+        run: |
+          cp LICENSE work/cmdatl/
+          {
+            echo "cmdatl contains code of these libraries."
+            for library in cli11 tomlplusplus; do
+              printf '\n==== %s ====\n\n' "$library"
+              cat "build/_deps/$library-src/LICENSE"
+            done
+          } > work/cmdatl/THIRD-PARTY-LICENSES
+          if [ "$RUNNER_OS" = macOS ]; then
+            minimum=$(otool -l work/cmdatl/bin/cmdatl | awk '$1 == "minos" {print $2; exit}')
+            system="macOS $minimum or later on Apple silicon, with Homebrew's openssl@4"
+          else
+            system="Ubuntu 26.04, or another glibc-based Linux as new, with OpenSSL 3"
+          fi
+          version=$(sed -n 's/^set(PACKAGE_VERSION "\(.*\)")$/\1/p' \
+            "$ATL_PATH/lib/cmake/algotradelib/algotradelibConfigVersion.cmake")
+          {
+            echo "# cmdatl ($PLATFORM)"
+            echo
+            echo "algotradelib from the command line."
+            echo "Built from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY at $GITHUB_SHA."
+            echo
+            echo "- It runs on $system."
+            echo "- Backtests and runs also need algotradelib $version, installed in this same folder with its bin/ on PATH,"
+            echo "  atlc on PATH, CMake, a C++17 compiler, and the development files of Boost and OpenSSL."
+          } > work/cmdatl/README.md
+          (cd work && tar -czf "../cmdatl-$PLATFORM.tar.gz" cmdatl)
+          rm -rf work
+          ls -l "cmdatl-$PLATFORM.tar.gz"
+        env:
+          ATL_PATH: ${{ steps.atl.outputs.path }}
+
+      # Everything here runs the executable unpacked from the archive that is uploaded.
+      - name: Check
+        env:
+          ATL_PATH: ${{ steps.atl.outputs.path }}
+        run: |
+          mkdir check
+          tar -xzf "cmdatl-$PLATFORM.tar.gz" -C check
+          prefix="$(cd check/cmdatl && pwd -P)"
+          cmdatl="$prefix/bin/cmdatl"
+
+          expected="cmdatl $(sed -n 's/^project(cmdatl VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          got=$("$cmdatl" --version)
+          if [ "$got" != "$expected" ]; then
+            echo "::error::cmdatl --version printed '$got', not '$expected'"
+            exit 1
+          fi
+
+          if [ "$RUNNER_OS" = macOS ]; then libraries=$(otool -L "$cmdatl"); else libraries=$(ldd "$cmdatl"); fi
+          echo "$libraries"
+          if grep -q boost <<< "$libraries"; then
+            echo "::error::cmdatl needs a Boost library to start"
+            exit 1
+          fi
+
+          # Moved, not copied: the library cmdatl was built against is gone, as on a user's machine.
+          mv "$ATL_PATH/lib" "$prefix/lib"
+          mv "$ATL_PATH/include/algotradelib" "$prefix/include/algotradelib"
+          rm -rf "$ATL_PATH"
+          export XDG_CACHE_HOME="$PWD/check/cache"
+          PATH="$prefix/bin:$PATH" "$cmdatl" strategy backtest examples/mean-reversion.toml
+          if ! grep -q "^algotradelib_DIR:.*=$prefix/lib/cmake/algotradelib$" \
+            check/cache/cmdatl/drivers/*/build/CMakeCache.txt; then
+            echo "::error::the backtest was not built against the library beside cmdatl"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cmdatl-${{ matrix.platform }}
+          path: cmdatl-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job with packages: write. It runs no repository code: no checkout, only the built tarballs.
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    # One publisher at a time, so the head check and the pushes cannot interleave with another publisher's.
+    # queue: max keeps up to 100 waiting publishers (the default keeps one and cancels the rest), and none is
+    # cancelled mid-push. Past 100, a new publisher is cancelled; dispatch the workflow on main to publish again.
+    concurrency:
+      group: package-publish
+      cancel-in-progress: false
+      queue: max
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cmdatl-*
+          merge-multiple: true
+
+      # v2.0.2 is the first release whose version table lists ORAS 1.3.4.
+      - uses: oras-project/setup-oras@v2.0.2
+        with:
+          version: ${{ env.ORAS_VERSION }}
+
+      - name: Push
+        id: push
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only main's current head publishes, so a rerun of an older commit cannot replace a newer build. If the
+          # head cannot be read, the step fails and nothing is pushed.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$GITHUB_SHA is not main's head ($head), whose own run publishes; nothing pushed."
+            exit 0
+          fi
+          for platform in linux-x64 linux-arm64 macos-arm64; do
+            [ -f "cmdatl-$platform.tar.gz" ] || { echo "::error::cmdatl-$platform.tar.gz is missing"; exit 1; }
+          done
+          printf '%s' "$TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for platform in linux-x64 linux-arm64 macos-arm64; do
+            oras push "$PACKAGE:main-$platform" \
+              --artifact-type application/vnd.algotradelib.cmdatl.v1 \
+              --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+              "cmdatl-$platform.tar.gz:application/vnd.oci.image.layer.v1.tar+gzip"
+          done
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # Each push above leaves the build it replaced as an untagged version; this deletes them, so only the three
+      # tags remain. It runs only after all three pushes succeeded, inside the publish queue, so no other publish of
+      # this workflow interleaves. Untagged is safe to delete here because every version is a standalone manifest
+      # (oras push: no index, no subject), so no tagged version refers to one; a publisher that adds indexes or
+      # referrers must not reuse this as is. Best effort: a refused list or delete warns, and the publish stands.
+      # Deleting needs this repository to have the Admin role in the package's "Manage Actions access".
+      - name: Remove untagged versions
+        if: steps.push.outputs.pushed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          path="${PACKAGE#ghcr.io/}"
+          endpoint="orgs/${path%%/*}/packages/container/${path#*/}/versions"
+          # Every page is read before anything is deleted, so a deletion cannot shift a page still to be read. Only an
+          # empty tags array counts as untagged: a version whose tags are missing or null is kept.
+          if ! ids=$(gh api --paginate "$endpoint?per_page=100" \
+            --jq '.[] | select((.metadata.container.tags | type) == "array" and (.metadata.container.tags | length) == 0) | .id'); then
+            echo "::warning::the package's versions could not be listed; nothing deleted"
+            exit 0
+          fi
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            if gh api -X DELETE "$endpoint/$id" > /dev/null; then
+              echo "deleted untagged version $id"
+            else
+              echo "::warning::untagged version $id could not be deleted (the error is above); left in place"
+            fi
+          done <<< "$ids"
+
+      # GitHub creates a new container package private, and visibility is not inherited from the repository; the API
+      # cannot change it. A private package publishes, but no consumer can pull it anonymously, so say so here.
+      - name: Visibility
+        if: steps.push.outputs.pushed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          path="${PACKAGE#ghcr.io/}"
+          if ! visibility=$(gh api "orgs/${path%%/*}/packages/container/${path#*/}" --jq .visibility); then
+            echo "::warning::the package's visibility could not be read"
+            exit 0
+          fi
+          if [ "$visibility" != public ]; then
+            echo "::warning::$PACKAGE is $visibility, so no consumer can pull it anonymously: make it public in the package's settings (Change visibility)."
+          fi
