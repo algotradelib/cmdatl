@@ -37,7 +37,7 @@ if grep -q '<skipped' "$report"; then
   exit 1
 fi
 # Every listed case must appear as a testcase of the report, compared by its decoded name.
-python3 - "$report" "$report.cases" <<'PY'
+python3 - "$report" "$report.cases" << 'PY'
 import sys
 import xml.etree.ElementTree as ET
 
