@@ -621,7 +621,7 @@ TEST_CASE("a build's children run without the locators the key does not hold") {
   );
 }
 
-TEST_CASE("the build writes a file only when its bytes change, and clears a killed build's temporaries") {
+TEST_CASE("the build writes a file only when its bytes change") {
   const ScratchDir dir;
   const auto file = dir.path() / "src" / "deep" / "a.hpp";
   CHECK(build::write_if_changed(file, "one") == build::Written::REPLACED);
@@ -633,12 +633,7 @@ TEST_CASE("the build writes a file only when its bytes change, and clears a kill
   CHECK(same.st_ino == before.st_ino);
   CHECK(build::write_if_changed(file, "two") == build::Written::REPLACED);
   CHECK(slurp(file) == "two");
-  spit(dir.path() / "src" / ".a.hpp.123.00ff.tmp", "half");
-  spit(dir.path() / "src" / "keep.tmp", "not ours");
-  build::remove_stale_temporaries(dir.path() / "src");
-  CHECK(!std::filesystem::exists(dir.path() / "src" / ".a.hpp.123.00ff.tmp"));
-  CHECK(std::filesystem::exists(dir.path() / "src" / "keep.tmp"));
-  CHECK(build::files_under(dir.path() / "src") == std::set<std::string>{"deep/a.hpp", "keep.tmp"});
+  CHECK(build::files_under(dir.path() / "src") == std::set<std::string>{"deep/a.hpp"});
 }
 
 TEST_CASE("the driver's sources are carried inside cmdatl, and only the modules it may include") {

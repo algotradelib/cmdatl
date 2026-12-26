@@ -213,65 +213,6 @@ inline bool read_file(const std::filesystem::path& path, std::string& text) {
   return read_whole(path, text.max_size(), text).status_ == FileRead::Status::OK;
 }
 
-#if !defined(_WIN32)
-/**
- * @brief A temporary's name beside a file: `.<name>.<pid>.<16 hex>.tmp`, so no fixed name can block a later write.
- * @param target The file.
- * @return The temporary's path.
- */
-inline std::filesystem::path temporary_for(const std::filesystem::path& target) {
-  std::uint64_t random = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-  ScopedFd urandom(open_lifted("/dev/urandom", O_RDONLY | O_CLOEXEC));
-  if (urandom.get() >= 0) {
-    std::uint64_t bytes = 0;
-    if (::read(urandom.get(), &bytes, sizeof bytes) == static_cast<ssize_t>(sizeof bytes)) {
-      random ^= bytes;
-    }
-  }
-  char tail[64];
-  std::snprintf(
-    tail, sizeof tail, ".%ld.%016llx.tmp", static_cast<long>(::getpid()), static_cast<unsigned long long>(random)
-  );
-  return target.parent_path() / ("." + target.filename().string() + tail);
-}
-
-/**
- * @brief Writes a file through a temporary created exclusively, then renamed over it.
- * @param target The file.
- * @param text The bytes.
- * @param mode The new file's mode.
- * @return 0, or the error number.
- */
-inline int replace_file(const std::filesystem::path& target, const std::string& text, mode_t mode = 0600) {
-  const auto temporary = temporary_for(target);
-  ScopedFd fd(open_lifted(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode));
-  if (fd.get() < 0) {
-    return errno;
-  }
-  std::size_t written = 0;
-  if (const int error = write_whole(fd.get(), text.data(), text.size(), written)) {
-    ::unlink(temporary.c_str());
-    return error;
-  }
-  fd.reset();
-  if (::rename(temporary.c_str(), target.c_str()) != 0) {
-    const int error = errno;
-    ::unlink(temporary.c_str());
-    return error;
-  }
-  return 0;
-}
-
-#else
-/** @brief Writes a file: 0, or an error number. */
-inline int replace_file(const std::filesystem::path& target, const std::string& text) {
-  std::ofstream out(target, std::ios::binary);
-  out << text;
-  out.close();
-  return out ? 0 : EIO;
-}
-#endif
-
 /** @brief What `write_if_changed` did. */
 enum class Written {
   /** @brief The file already held these bytes: untouched, so its modification time stays. */
@@ -296,28 +237,10 @@ inline Written write_if_changed(const std::filesystem::path& target, const std::
   if (make_private_folders(target.parent_path()) != 0) {
     return Written::FAILED;
   }
-  return replace_file(target, text) == 0 ? Written::REPLACED : Written::FAILED;
-}
-
-/**
- * @brief Removes the temporaries a killed build left in a directory tree: files named `.*.tmp`.
- * @param dir The directory.
- */
-inline void remove_stale_temporaries(const std::filesystem::path& dir) {
-  std::error_code ec;
-  std::vector<std::filesystem::path> stale;
-  for (
-    auto it = std::filesystem::recursive_directory_iterator(dir, ec);
-    !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)
-  ) {
-    const auto name = it->path().filename().string();
-    if (name.size() > 5 && name.front() == '.' && name.compare(name.size() - 4, 4, ".tmp") == 0) {
-      stale.push_back(it->path());
-    }
-  }
-  for (const auto& path : stale) {
-    std::filesystem::remove(path, ec);
-  }
+  std::ofstream out(target, std::ios::binary);
+  out << text;
+  out.close();
+  return out ? Written::REPLACED : Written::FAILED;
 }
 
 /**
@@ -377,62 +300,6 @@ private:
   ScopedFd fd_;
 };
 
-/**
- * @brief Copies the built driver into a directory: `driver.tmp` created exclusively (mode 0700), every byte written,
- *   the count compared with the source's size, synced, then renamed to `driver`.
- * @param source The built executable.
- * @param run_dir The directory: the run's, or a backtest's scratch directory.
- * @return 0, or the error number (`EIO` for a short copy); a failed copy leaves no `driver.tmp`.
- */
-inline int copy_driver(const std::filesystem::path& source, const std::filesystem::path& run_dir) {
-  ScopedFd in(open_lifted(source.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
-  if (in.get() < 0) {
-    return errno;
-  }
-  struct stat info{};
-  if (::fstat(in.get(), &info) != 0 || !S_ISREG(info.st_mode)) {
-    return errno != 0 ? errno : EINVAL;
-  }
-  const auto temporary = run_dir / "driver.tmp";
-  ScopedFd out(open_lifted(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0700));
-  if (out.get() < 0) {
-    return errno;
-  }
-  const auto fail = [&temporary](int error) {
-    ::unlink(temporary.c_str());
-    return error;
-  };
-  std::vector<char> buffer(1 << 16);
-  std::uint64_t total = 0;
-  while (true) {
-    const auto got = ::read(in.get(), buffer.data(), buffer.size());
-    if (got < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return fail(errno);
-    }
-    if (got == 0) {
-      break;
-    }
-    std::size_t written = 0;
-    if (const int error = write_whole(out.get(), buffer.data(), static_cast<std::size_t>(got), written)) {
-      return fail(error);
-    }
-    total += static_cast<std::uint64_t>(got);
-  }
-  if (total != static_cast<std::uint64_t>(info.st_size)) {
-    return fail(EIO);
-  }
-  if (::fsync(out.get()) != 0) {
-    return fail(errno);
-  }
-  out.reset();
-  if (::rename(temporary.c_str(), (run_dir / "driver").c_str()) != 0) {
-    return fail(errno);
-  }
-  return 0;
-}
 #else
 /** @brief A shape directory's lock: its `lock` file, open with no sharing while this lives. */
 class ShapeLock {
@@ -468,12 +335,6 @@ private:
   int fd_{-1};
 };
 
-/** @brief Copies the built `driver.exe` into a directory as `driver`: 0, or an error number. */
-inline int copy_driver(const std::filesystem::path& source, const std::filesystem::path& run_dir) {
-  std::error_code error;
-  std::filesystem::copy_file(source.string() + ".exe", run_dir / "driver", error);
-  return error.default_error_condition().value();
-}
 #endif
 
 /** @brief Which driver a build makes. */
@@ -702,11 +563,7 @@ inline std::optional<std::string> cache_value(const std::string& cache, const st
     if (end == std::string::npos) {
       end = cache.size();
     }
-#if defined(_WIN32)
     const auto line = cache.substr(start, end - start - (end > start && cache[end - 1] == '\r' ? 1 : 0));
-#else
-    const auto line = cache.substr(start, end - start);
-#endif
     if (line.compare(0, name.size() + 1, name + ":") == 0) {
       const auto eq = line.find('=');
       if (eq != std::string::npos) {
@@ -835,7 +692,6 @@ inline std::optional<Reply> build_driver(
   );
   const auto src = shape / "src";
   const auto next = shape / "next";
-  remove_stale_temporaries(src);
   std::filesystem::remove_all(next, ec);
   if (make_private_folders(next) != 0) {
     return error_reply(Exit::FAILED, "cache.unavailable", "the build cache " + next.string() + " cannot be made");
@@ -989,11 +845,7 @@ inline std::optional<Reply> build_driver(
   // The compiler's first error names the cause, and later errors can push it out of the tail.
   std::string first_error;
   const auto built = run_child(
-#if defined(_WIN32)
     {*cmake, "--build", build_dir.string(), "--config", "Release"},
-#else
-    {*cmake, "--build", build_dir.string()},
-#endif
     [&progress, &first_error](const std::string& line) {
       // Also read without colors (`ESC [`, digits, `;` or `:`, then `m`), which a compiler can put inside `: error: `.
       std::string plain;
@@ -1040,10 +892,17 @@ inline std::optional<Reply> build_driver(
         " again; the driver's build cache was cleared"
     );
   }
-  if (const int error = copy_driver(build_dir / "driver", run_dir)) {
+#if defined(_WIN32)
+  const auto executable = build_dir / "driver.exe";
+#else
+  const auto executable = build_dir / "driver";
+#endif
+  // Made first: copy_file's own new file is refused on a folder macOS shares with a Linux container.
+  std::ofstream(run_dir / "driver").close();
+  std::filesystem::copy_file(executable, run_dir / "driver", std::filesystem::copy_options::overwrite_existing, ec);
+  if (ec) {
     return error_reply(
-      Exit::FAILED, "build.failed",
-      "the driver could not be copied out of the build cache: " + std::string(std::strerror(error))
+      Exit::FAILED, "build.failed", "the driver could not be copied out of the build cache: " + ec.message()
     );
   }
   return std::nullopt;
