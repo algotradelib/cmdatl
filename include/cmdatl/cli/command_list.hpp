@@ -608,7 +608,7 @@ inline std::vector<Command> command_list() {
       "built-in broker's, Alpaca's with limits.budget, or a broker folder's), that account in real time, and prints its events as JSON "
       "lines, its reply last, whatever "
       "the output format. Settings are read as strategy backtest reads them. The operator's file limits every order "
-      "the run places, and no setting changes it. Ctrl-C, SIGTERM or SIGHUP withdraws the run: no new orders, its "
+      "the run places, and no setting changes it. Ctrl-C, SIGTERM or SIGHUP (on Windows only Ctrl-C or Ctrl-Break) withdraws the run: no new orders, its "
       "own resting orders cancelled, others' left; under nohup, SIGHUP is ignored. The agent commands do not see a "
       "run's mock market."
     )

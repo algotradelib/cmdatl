@@ -39,7 +39,7 @@ start = "2024-03-25T16:00" # KST, at or after the first date's close
 - The account's state is tied to the bars, `cash` and `start`: changing any of them on a used account is refused (exit 4, `unknown.mock_state`).
   To start an account again, move its state directory aside.
 - The armed file is `<stem>.armed` beside the operator's file (`mock.toml` gives `mock.armed`); while it is missing nothing may be placed, and `orders_accepted_now` says so.
-- The account's state lives in `$XDG_STATE_HOME/cmdatl/accounts/<broker>-<env>-<number>` (else `~/.local/state/cmdatl`, on Windows `%LOCALAPPDATA%\cmdatl\state`): `market.jsonl`, the state file that keeps the mock market (its clock, cash, holdings and orders); `journal.jsonl`, the order journal; `plans.json`, the plan book; `lock` and `owner.json`, who holds the account.
+- The account's state lives in `$XDG_STATE_HOME/cmdatl/accounts/<broker>-<env>-<number>` (else `~/.local/state/cmdatl`; on Windows `cmdatl\state` in an absolute `XDG_STATE_HOME`, else in `%LOCALAPPDATA%`): `market.jsonl`, the state file that keeps the mock market (its clock, cash, holdings and orders); `journal.jsonl`, the order journal; `plans.json`, the plan book; `lock` and `owner.json`, who holds the account.
   Another `XDG_STATE_HOME` is another mock account.
 - An account made by an earlier version of cmdatl (a paper account) is not read: create it again.
 - Keep the operator's file out of the state directory.

@@ -22,7 +22,7 @@ On Windows 10 version 1903 or later, cmdatl backtests, reads accounts, places or
 - [Broker folders and atlbroker specs](brokers.md) do not work yet.
 - Stop a run with Ctrl-C or Ctrl-Break, and wait for its reply.
   Closing the window gives it about 5 seconds, and `taskkill /F` none, so its orders can stay: `cmdatl order list` shows them.
-- The accounts' state is in `%LOCALAPPDATA%\cmdatl\state`, and the builds and access tokens beside it in `%LOCALAPPDATA%\cmdatl`.
+- The accounts' state is in `cmdatl\state` in an absolute `XDG_STATE_HOME`, else in `%LOCALAPPDATA%`, and the builds and access tokens in `%LOCALAPPDATA%\cmdatl`.
   Clear the builds with `cmdatl cache clean`, never by deleting that folder.
 - When you set `XDG_CACHE_HOME`, name a folder only you can open, since the access tokens are kept there.
 

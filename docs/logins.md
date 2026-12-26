@@ -24,7 +24,7 @@ cmdatl auth logout --broker kis --env demo
 - A built-in broker as a backtest's bar source (`bars.source = "kis"`) reads that broker's real login (Alpaca's paper login, `alpaca/demo`, whose keys read the same bars and cannot spend real money; Binance's testnet login, `binance/demo`), a trading login, on the same descriptor-3 path a broker folder's fetch uses, into a driver that also compiles the C++ a run spec names (its `header` and market-price rule): run only specs you trust.
 - No command prints a secret.
   Without a terminal, or without a graphical session, cmdatl never waits on the keychain's own dialog: it answers `auth.store_locked`.
-- A run saves each key's access token in `$XDG_CACHE_HOME/cmdatl/tokens/`, else `~/.cache/cmdatl/tokens/`: one file per broker, environment and key, and every run on that key uses it until the token expires.
+- A run saves each key's access token in `$XDG_CACHE_HOME/cmdatl/tokens/`, else `~/.cache/cmdatl/tokens/` (on Windows `%LOCALAPPDATA%\cmdatl\tokens`): one file per broker, environment and key, and every run on that key uses it until the token expires.
 - An Alpaca, Kiwoom or Toss login also stores the number of the account its keys trade, which `auth login` asks the broker for (one read); a login the broker refuses, or one for the other environment, is not stored (`auth.account_unread`).
   A Kiwoom login stored before this, which has no number, is refused when its account is used, with the `auth login` to run again.
 - A broker that names no account number (Upbit, Binance) takes the account's name instead: `--account-name NAME`, asked on a terminal when not given, 1 to 64 lowercase letters, digits, `_` or `-` (so no two names share a folder on a case-insensitive disk).
@@ -34,7 +34,8 @@ cmdatl auth logout --broker kis --env demo
   Toss's account read takes an access token of its own, which revokes the saved one: the next command or run takes a new token after one refusal.
 - Alpaca has no access token: both keys go on every request as headers, and nothing of it is saved in the token folder.
 - A token is a bearer credential: whoever can read its file can use the account until the token expires, a day at most on KIS.
-  The folder and its files are yours alone (modes 700 and 600), and a run refuses them when anyone else has any permission on them.
+  On macOS and Linux the folder and its files are yours alone (modes 700 and 600), and a run refuses them when anyone else has any permission on them.
+  On Windows the folder's own permissions decide, so `XDG_CACHE_HOME` must name a folder only you can open.
 - `auth logout` removes the login's saved token when it can, then the login; `auth login` replacing a login removes the old login's token first in the same way.
   When the token cannot be removed (the login cannot be read, or the folder refuses), the login is removed or replaced all the same, and the reply's `token_warning` says the token may remain usable until it expires, and where the folder is.
 - `auth logout` does not stop a run already going: that run keeps its token, and may save a new one when it renews it.
