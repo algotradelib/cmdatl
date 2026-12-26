@@ -957,7 +957,7 @@ inline Reply config_reply(const ConfigSnapshot& snapshot) {
  */
 inline std::optional<std::string> state_root() {
   const char* xdg = std::getenv("XDG_STATE_HOME");
-  if (xdg != nullptr && *xdg == '/') {
+  if (xdg != nullptr && std::filesystem::path(xdg).is_absolute()) {
     return (std::filesystem::path(xdg) / "cmdatl").lexically_normal().string();
   }
   const char* home = std::getenv("HOME");
