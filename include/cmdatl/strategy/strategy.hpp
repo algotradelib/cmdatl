@@ -10,20 +10,17 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
-#if defined(_WIN32)
-#include <fstream>
-#else
-#include <fcntl.h>
+#if !defined(_WIN32)
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 namespace cmdatl {
@@ -381,77 +378,6 @@ inline Reply unwritable_reply(const std::filesystem::path& path, int error) {
   return error_reply(Exit::FAILED, "file.unwritable", "cannot write " + path.string() + ": " + std::strerror(error));
 }
 
-#if !defined(_WIN32)
-/**
- * @brief Opens a destination of `strategy new` for writing, without truncating it: created exclusively; with
- *   `force`, an existing regular file is opened instead (a link, a directory or a special file is refused without
- *   blocking, and the type is checked on the open descriptor).
- * @param path The destination.
- * @param force Whether an existing regular file may be replaced.
- * @param fd Where the descriptor goes.
- * @param created Set when this call created the file.
- * @param info The open file's status, read once from the descriptor; its device and inode tell two names for one
- *   file apart.
- * @return The refusal, or nothing when it is open.
- */
-inline std::optional<Reply> open_destination(
-  const std::filesystem::path& path, bool force, ScopedFd& fd, bool& created, struct stat& info
-) {
-  const int flags = O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
-  fd.reset(::open(path.c_str(), flags | O_CREAT | O_EXCL, 0666));
-  if (fd.get() >= 0) {
-    created = true;
-    if (::fstat(fd.get(), &info) != 0) {
-      return unwritable_reply(path, errno);
-    }
-    return std::nullopt;
-  }
-  if (errno != EEXIST) {
-    return unwritable_reply(path, errno);
-  }
-  if (!force) {
-    return exists_reply(path, false);
-  }
-  fd.reset(::open(path.c_str(), flags));
-  if (fd.get() < 0) {
-    const int error = errno;
-    // A final link (ELOOP; EMLINK on some systems), a directory, a FIFO without a reader or a socket.
-    if (error == ELOOP || error == EMLINK || error == EISDIR || error == ENXIO || error == EOPNOTSUPP) {
-      return exists_reply(path, true);
-    }
-    return unwritable_reply(path, error);
-  }
-  if (::fstat(fd.get(), &info) != 0) {
-    return unwritable_reply(path, errno);
-  }
-  if (!S_ISREG(info.st_mode)) {
-    return exists_reply(path, true);
-  }
-  return std::nullopt;
-}
-
-/**
- * @brief Writes a whole text to a descriptor.
- * @param fd The descriptor.
- * @param text The text.
- * @return 0, or the error number.
- */
-inline int write_all(int fd, const std::string& text) noexcept {
-  std::size_t done = 0;
-  while (done < text.size()) {
-    const auto n = ::write(fd, text.data() + done, text.size() - done);
-    if (n < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return errno;
-    }
-    done += static_cast<std::size_t>(n);
-  }
-  return 0;
-}
-#endif
-
 /**
  * @brief Writes a program and its spec, both or neither: both destinations are opened and checked before either
  *   is written, and a file this call created is removed when the other cannot be.
@@ -466,74 +392,66 @@ inline std::optional<Reply> write_pair(
   const std::filesystem::path& program, const std::string& program_text, const std::filesystem::path& spec,
   const std::string& spec_text, bool force
 ) {
-#if defined(_WIN32)
-  // No exclusive creation here: the paths are checked, then written (Windows is not a supported platform yet).
+  std::error_code ec;
   for (const auto* path : {&program, &spec}) {
-    std::error_code ec;
     const auto status = std::filesystem::symlink_status(*path, ec);
-    if (std::filesystem::exists(status)) {
-      if (!force || !std::filesystem::is_regular_file(status)) {
-        return exists_reply(*path, force);
-      }
+    if (std::filesystem::exists(status) && !(force && std::filesystem::is_regular_file(status))) {
+      return exists_reply(*path, force);
     }
   }
-  for (const auto& [path, text] : {std::make_pair(&program, &program_text), std::make_pair(&spec, &spec_text)}) {
-    std::ofstream out(*path, std::ios::binary | std::ios::trunc);
-    out << *text;
-    out.flush();
-    if (!out) {
-      return unwritable_reply(*path, errno);
-    }
-  }
-  return std::nullopt;
-#else
-  ScopedFd program_fd;
-  ScopedFd spec_fd;
-  bool program_created = false;
-  bool spec_created = false;
-  const auto discard = [&]() noexcept {
-    if (program_created) {
-      ::unlink(program.c_str());
-    }
-    if (spec_created) {
-      ::unlink(spec.c_str());
-    }
-  };
-  struct stat program_info{};
-  struct stat spec_info{};
-  if (auto refused = open_destination(program, force, program_fd, program_created, program_info)) {
-    discard();
-    return refused;
-  }
-  if (auto refused = open_destination(spec, force, spec_fd, spec_created, spec_info)) {
-    discard();
-    return refused;
-  }
-  // Two names for one file (hard links): writing the spec would destroy the program just written. The statuses
-  // are the ones each open read, so no separate lookup can fail and let the pair through.
-  if (program_info.st_dev == spec_info.st_dev && program_info.st_ino == spec_info.st_ino) {
-    discard();
+  // Two names for one file (hard links): writing the spec would destroy the program just written.
+  if (std::filesystem::equivalent(program, spec, ec)) {
     return error_reply(
       Exit::FAILED, "strategy.exists", program.string() + " and " + spec.string() + " are one file",
       "remove one of the two names, or choose another NAME"
     );
   }
-  const auto write = [](const ScopedFd& fd, bool created, const std::string& text) -> int {
-    if (!created && ::ftruncate(fd.get(), 0) != 0) {
-      return errno;
-    }
-    return write_all(fd.get(), text);
+  struct Destination {
+    const std::filesystem::path& path_;
+    const std::string& text_;
+    std::FILE* file_{nullptr};
+    bool created_{false};
   };
-  if (const int error = write(program_fd, program_created, program_text)) {
-    discard();
-    return unwritable_reply(program, error);
+  Destination destinations[] = {{program, program_text}, {spec, spec_text}};
+  const auto discard = [&destinations, &ec](Reply reply) {
+    for (auto& to : destinations) {
+      if (to.file_ != nullptr) {
+        std::fclose(to.file_);
+      }
+      if (to.created_) {
+        std::filesystem::remove(to.path_, ec);
+      }
+    }
+    return reply;
+  };
+  for (auto& to : destinations) {
+    to.file_ = std::fopen(to.path_.string().c_str(), "wbx");
+    to.created_ = to.file_ != nullptr;
+    if (!to.created_ && errno == EEXIST) {
+      if (!force) {
+        return discard(exists_reply(to.path_, false));
+      }
+      to.file_ = std::fopen(to.path_.string().c_str(), "ab");
+    }
+    if (to.file_ == nullptr) {
+      return discard(unwritable_reply(to.path_, errno));
+    }
   }
-  if (const int error = write(spec_fd, spec_created, spec_text)) {
-    discard();
-    return unwritable_reply(spec, error);
+  for (auto& to : destinations) {
+    if (!to.created_) {
+      std::filesystem::resize_file(to.path_, 0, ec);
+      if (ec) {
+        return discard(unwritable_reply(to.path_, ec.default_error_condition().value()));
+      }
+    }
+    if (
+      std::fwrite(to.text_.data(), 1, to.text_.size(), to.file_) != to.text_.size() || std::fflush(to.file_) != 0 ||
+      std::fclose(std::exchange(to.file_, nullptr)) != 0
+    ) {
+      return discard(unwritable_reply(to.path_, errno));
+    }
   }
   return std::nullopt;
-#endif
 }
 
 /**
