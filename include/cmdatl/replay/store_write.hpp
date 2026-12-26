@@ -21,10 +21,6 @@
 #include <string>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 namespace replay {
 
@@ -87,7 +83,7 @@ inline bool fits_decimal(const std::string& text, std::size_t whole, std::size_t
   });
 }
 
-#if defined(CMDATL_DUCKDB) && !defined(_WIN32)
+#if defined(CMDATL_DUCKDB)
 /**
  * @brief Writes one fetched series into the store as the version fetched at `fetched_at_us`; see the file comment.
  * @param root The store's root.
@@ -242,7 +238,7 @@ inline StoredSeries store_series(
   if (out.new_rows_ == 0 && exists) {
     return out;
   }
-  const auto temporary = dir / (".bars.parquet." + std::to_string(static_cast<long long>(::getpid())) + ".tmp");
+  const auto temporary = dir / ".bars.parquet.tmp";
   con.exec(
     "COPY (SELECT * FROM stored UNION ALL BY NAME SELECT * FROM fresh ORDER BY ts, fetched_at) TO " +
     duck::literal(temporary.string()) + " (FORMAT PARQUET)"

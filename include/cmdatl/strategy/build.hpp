@@ -523,7 +523,8 @@ inline std::optional<Reply> build_driver(
   const auto root = cache_root();
   if (!root) {
     return error_reply(
-      Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor HOME names an absolute directory"
+      Exit::FAILED, "cache.unavailable",
+      std::string("neither XDG_CACHE_HOME nor ") + HOME_VARIABLE + " names an absolute directory"
     );
   }
   // The package the driver must be built against: its directory, or its version for CMake to find when that is gone.
@@ -811,6 +812,10 @@ inline std::optional<Reply> build_driver(
     );
   }
 #if defined(_WIN32)
+  if (const auto dll = cache_value(cache, "CMDATL_DUCKDB_DLL")) {
+    // The folder Windows also searches for the driver's DLLs.
+    ::SetDllDirectoryA(std::filesystem::path(*dll).parent_path().string().c_str());
+  }
   const auto executable = build_dir / "driver.exe";
 #else
   const auto executable = build_dir / "driver";

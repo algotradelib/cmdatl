@@ -6,7 +6,9 @@
 #include <cstring>
 #include <limits>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <io.h>
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
@@ -51,10 +53,6 @@ public:
    * @throws std::invalid_argument naming `stdin:LINE` for a line over 1 MiB or a failed read.
    */
   std::optional<std::string> next(const std::atomic<bool>& stop) {
-#if defined(_WIN32)
-    (void)stop;
-    throw std::invalid_argument("bars.source = stdin is not supported on this platform");
-#else
     while (true) {
       if (stop) {
         return std::nullopt;
@@ -79,6 +77,9 @@ public:
       if (fd_ < 0) {
         throw broken("standard input is not open");
       }
+#if defined(_WIN32)
+      const auto n = ::_read(fd_, buffer_.data(), static_cast<unsigned>(buffer_.size()));
+#else
       pollfd ready{fd_, POLLIN, 0};
       const int got = ::poll(&ready, 1, 100);
       if (got == 0 || (got < 0 && errno == EINTR)) {
@@ -92,6 +93,7 @@ public:
       if (n < 0 && (errno == EINTR || errno == EAGAIN)) {
         continue;
       }
+#endif
       if (n < 0) {
         throw broken(std::strerror(errno));
       }
@@ -99,7 +101,6 @@ public:
       at_ = 0;
       size_ = static_cast<std::size_t>(n);
     }
-#endif
   }
 
   /**

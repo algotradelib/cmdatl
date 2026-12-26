@@ -9,7 +9,9 @@
 #include <string>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <io.h>
+#else
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>
@@ -50,8 +52,7 @@ inline constexpr std::size_t INPUT_LIMIT = 65536;
  */
 inline bool is_terminal(int fd) {
 #if defined(_WIN32)
-  (void)fd;
-  return false;
+  return ::_isatty(fd) != 0;
 #else
   return ::isatty(fd) != 0;
 #endif
