@@ -28,16 +28,14 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <sys/stat.h>
-#endif
 
 namespace cmdatl {
 
@@ -350,23 +348,19 @@ std::optional<algotradelib::Decimal64> held_of(Desk& desk, const algotradelib::I
 }
 
 /**
- * @brief The journal's size in bytes, by `lstat`.
+ * @brief The journal's size in bytes.
  * @tparam Desk The desk.
  * @param account The account.
  * @return The size, or nothing.
  */
 template <typename Desk>
 std::optional<std::int64_t> journal_size(const BasicAccount<Desk>& account) {
-#if !defined(_WIN32)
-  struct stat info{};
-  if (::lstat(account.journal_path().c_str(), &info) != 0) {
+  std::error_code ec;
+  const auto size = std::filesystem::file_size(account.journal_path(), ec);
+  if (ec) {
     return std::nullopt;
   }
-  return static_cast<std::int64_t>(info.st_size);
-#else
-  (void)account;
-  return std::nullopt;
-#endif
+  return static_cast<std::int64_t>(size);
 }
 
 /** @brief The start every order command shares: the journal intact, and one simulated second. */

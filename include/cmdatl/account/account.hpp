@@ -27,6 +27,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -479,9 +480,10 @@ public:
     }
     opened.account_->desk_ = make_desk(opened.account_->config_, opened.account_->lock_);
     // An absent journal is an empty one, as a run treats it, until a command that may write starts it.
-    struct stat info{};
+    std::error_code ec;
     std::string why;
-    opened.account_->journal_absent_ = ::lstat(opened.account_->journal_path().c_str(), &info) != 0 && errno == ENOENT;
+    opened.account_->journal_absent_ = std::filesystem::symlink_status(opened.account_->journal_path(), ec).type() ==
+      std::filesystem::file_type::not_found;
     if (!opened.account_->journal_absent_ && !opened.account_->state_file_ok("journal.jsonl", why)) {
       opened.refusal_ = journal_refused_reply(why);
       opened.account_.reset();

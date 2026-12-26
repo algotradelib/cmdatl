@@ -14,7 +14,6 @@
 #include <algotradelib/src/network/file_token_store.hpp>
 
 #include <algorithm>
-#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -25,9 +24,8 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
-
-#include <sys/stat.h>
 
 namespace cmdatl {
 namespace auth {
@@ -320,9 +318,10 @@ inline std::optional<std::string> remove_token(const Broker& broker, const std::
   return std::nullopt;
 #else
   const auto folder = token_folder();
-  struct stat info{};
+  std::error_code ec;
   if (
-    broker.read_ == nullptr || !broker.token_ || !folder || (::lstat(folder->c_str(), &info) != 0 && errno == ENOENT)
+    broker.read_ == nullptr || !broker.token_ || !folder ||
+    std::filesystem::symlink_status(*folder, ec).type() == std::filesystem::file_type::not_found
   ) {
     return std::nullopt;
   }
