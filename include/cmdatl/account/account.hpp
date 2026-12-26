@@ -32,7 +32,6 @@
 #include <vector>
 
 #if !defined(_WIN32)
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -480,10 +479,8 @@ public:
     }
     opened.account_->desk_ = make_desk(opened.account_->config_, opened.account_->lock_);
     // An absent journal is an empty one, as a run treats it, until a command that may write starts it.
-    std::error_code ec;
     std::string why;
-    opened.account_->journal_absent_ = std::filesystem::symlink_status(opened.account_->journal_path(), ec).type() ==
-      std::filesystem::file_type::not_found;
+    opened.account_->journal_absent_ = !opened.account_->present("journal.jsonl");
     if (!opened.account_->journal_absent_ && !opened.account_->state_file_ok("journal.jsonl", why)) {
       opened.refusal_ = journal_refused_reply(why);
       opened.account_.reset();
@@ -752,54 +749,27 @@ private:
     }
   }
 
-  /** @brief What the directory holds, by entry. */
-  struct Found {
-    /** @brief Whether `journal.jsonl` is there and not empty (by `lstat`). */
-    bool journal_{false};
-    /** @brief Whether `journal.jsonl` is there at all. */
-    bool journal_entry_{false};
-    /** @brief Whether the state file is there and not empty. */
-    bool state_{false};
-    /** @brief Whether the state file is there at all. */
-    bool state_entry_{false};
-    /** @brief Whether `paper.jsonl`, an earlier version's account log, is there. */
-    bool old_log_{false};
-    /** @brief Every other entry but `lock`. */
-    std::vector<std::string> others_;
-  };
+  /**
+   * @brief Whether a file is in the account's directory, by its own status; one whose status cannot be read is.
+   * @param name The file's name.
+   * @return Whether it is.
+   */
+  bool present(const std::string& name) const {
+    std::error_code ec;
+    return std::filesystem::symlink_status(dir() + "/" + name, ec).type() != std::filesystem::file_type::not_found;
+  }
 
   /**
-   * @brief Lists the directory.
-   * @param found Where the entries go.
-   * @return 0, or the error number.
+   * @brief Whether a file is there and is not an empty regular file; one whose size cannot be read is not empty.
+   * @param name The file's name.
+   * @return Whether it is.
    */
-  int list(Found& found) const {
-    DIR* raw = ::opendir(dir().c_str());
-    if (raw == nullptr) {
-      return errno;
-    }
-    std::unique_ptr<DIR, int (*)(DIR*)> handle(raw, &::closedir);
-    errno = 0;
-    while (const auto* entry = ::readdir(handle.get())) {
-      const std::string name = entry->d_name;
-      if (name == "." || name == ".." || name == "lock") {
-        continue;
-      }
-      struct stat info{};
-      const bool known = ::lstat((dir() + "/" + name).c_str(), &info) == 0;
-      if (name == "journal.jsonl") {
-        found.journal_entry_ = true;
-        found.journal_ = !known || info.st_size > 0 || !S_ISREG(info.st_mode);
-      } else if (name == MOCK_STATE_FILE) {
-        found.state_entry_ = true;
-        found.state_ = !known || info.st_size > 0 || !S_ISREG(info.st_mode);
-      } else if (name == "paper.jsonl") {
-        found.old_log_ = true;
-      } else {
-        found.others_.push_back(name);
-      }
-    }
-    return errno;
+  bool filled(const std::string& name) const {
+    const std::filesystem::path path = dir() + "/" + name;
+    std::error_code ec;
+    return present(name) &&
+      (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) ||
+        std::filesystem::file_size(path, ec) != 0);
   }
 
   /**
@@ -899,14 +869,7 @@ private:
     if (auto refused = read_bars(data)) {
       return refused;
     }
-    Found found;
-    if (const int error = list(found)) {
-      return error_reply(
-        Exit::FAILED, "state.unavailable",
-        "the account's directory " + dir() + " cannot be listed: " + std::strerror(error), "check its permissions"
-      );
-    }
-    if (found.old_log_) {
+    if (present("paper.jsonl")) {
       return error_reply(
         Exit::FAILED, "state.unavailable",
         "the account's directory " + dir() +
@@ -915,20 +878,22 @@ private:
         "create the account again: the operator moves the account's directory aside, and the next command starts it"
       );
     }
-    const bool starting = !found.journal_;
+    const bool starting = !filled("journal.jsonl");
+    const bool state = filled(MOCK_STATE_FILE);
     std::string why;
     if (!starting && !state_file_ok("journal.jsonl", why)) {
       return journal_refused_reply(why);
     }
-    if (found.state_entry_ && !state_file_ok(MOCK_STATE_FILE, why)) {
+    if (present(MOCK_STATE_FILE) && !state_file_ok(MOCK_STATE_FILE, why)) {
       return paper_state_reply("the account's state file is refused: " + why);
     }
     // Only a fresh account, or a first initialization interrupted before the journal existed, may begin here: the
     // journal and the state file are a pair, and neither is started afresh beside the other.
-    if (starting && (found.journal_entry_ || !found.others_.empty() || (found.state_ && state_used()))) {
-      return journal_missing_reply(found.journal_entry_ ? "empty" : "missing");
+    const bool journal = present("journal.jsonl");
+    if (starting && (journal || present("owner.json") || present("plans.json") || (state && state_used()))) {
+      return journal_missing_reply(journal ? "empty" : "missing");
     }
-    if (!starting && !found.state_) {
+    if (!starting && !state) {
       return paper_state_reply("the account's state file is missing or empty while the journal exists");
     }
     // The library rebuilds the original market over a header cut short, which only a first initialization may need.
