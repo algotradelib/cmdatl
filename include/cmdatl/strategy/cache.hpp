@@ -10,7 +10,6 @@
 // `drivers/` is reserved for cmdatl's builds, as the docs say.
 
 #include "../core/reply.hpp"
-#include "../system/lock.hpp"
 #include "../system/process.hpp"
 #include "./build.hpp"
 #include "./spec.hpp"
@@ -235,19 +234,18 @@ inline ShapeClean clean_shape(const std::filesystem::path& shape, std::string& e
   if (!std::filesystem::is_regular_file(file)) {
     return ShapeClean::IGNORED;
   }
-  using Lock = algotradelib::runner::FileLock<LockCalls>;
-  Lock lock((shape / "lock").string());
+  build::ShapeLock lock((shape / "lock").string());
   const auto no = []() {
     return false;
   };
   const auto taken = lock.acquire(std::chrono::milliseconds(0), build::SHAPE_LOCK_STEP, no, no);
-  if (taken == Lock::Outcome::BUSY) {
+  if (taken == build::ShapeLock::Outcome::BUSY) {
     return ShapeClean::IN_USE;
   }
-  if (taken != Lock::Outcome::HELD) {
+  if (taken != build::ShapeLock::Outcome::HELD) {
     error = "lock: " +
       std::string(
-        taken == Lock::Outcome::NOT_SINGLE ?
+        taken == build::ShapeLock::Outcome::NOT_SINGLE ?
           "it is not a regular file with one name" :
           std::strerror(lock.error_number())
       );

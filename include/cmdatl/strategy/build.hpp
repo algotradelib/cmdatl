@@ -15,38 +15,25 @@
 #include "../core/builtins.hpp"
 #include "../core/reply.hpp"
 #include "../system/files.hpp"
+#include "../system/lock.hpp"
 #include "../system/process.hpp"
 #include "./strategy.hpp"
 
 #include <cmdatl/driver_files.hpp>
 
-#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#else
-#include <share.h>
-#include <sys/stat.h>
-
-#include <fstream>
-#endif
 
 #if !defined(CMDATL_ALGOTRADELIB_DIR)
 #define CMDATL_ALGOTRADELIB_DIR ""
@@ -83,6 +70,9 @@ inline const std::vector<std::string> KEY_VARIABLES{
 
 /** @brief How often a build waiting on another build of the same shape looks again. */
 inline constexpr std::chrono::milliseconds SHAPE_LOCK_STEP{20};
+
+/** @brief A shape directory's lock, on its `lock` file. */
+using ShapeLock = algotradelib::runner::FileLock<LockCalls>;
 
 /**
  * @brief The cache's root: `cache_folder("drivers")`.
@@ -261,81 +251,6 @@ inline std::set<std::string> files_under(const std::filesystem::path& dir) {
   }
   return out;
 }
-
-#if !defined(_WIN32)
-/** @brief A shape directory's lock: `flock` on its `lock` file, held while this lives. */
-class ShapeLock {
-public:
-  /**
-   * @brief Takes the lock, looking again every 20 ms; one progress line after the first refused try.
-   * @param path The lock file.
-   * @param progress Where the waiting line goes.
-   * @return Whether it was taken (false when interrupted or the file cannot be opened).
-   */
-  bool take(const std::filesystem::path& path, const std::function<void(const std::string&)>& progress) {
-    fd_.reset(open_lifted(path.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600));
-    if (fd_.get() < 0) {
-      return false;
-    }
-    bool told = false;
-    while (::flock(fd_.get(), LOCK_EX | LOCK_NB) != 0) {
-      if (errno != EWOULDBLOCK && errno != EINTR) {
-        fd_.reset();
-        return false;
-      }
-      if (interrupted()) {
-        fd_.reset();
-        return false;
-      }
-      if (!told) {
-        told = true;
-        progress("cmdatl: waiting for another build of this program");
-      }
-      std::this_thread::sleep_for(SHAPE_LOCK_STEP);
-    }
-    return true;
-  }
-
-private:
-  ScopedFd fd_;
-};
-
-#else
-/** @brief A shape directory's lock: its `lock` file, open with no sharing while this lives. */
-class ShapeLock {
-public:
-  ShapeLock() = default;
-  ShapeLock(const ShapeLock&) = delete;
-  ShapeLock& operator=(const ShapeLock&) = delete;
-
-  ~ShapeLock() {
-    if (fd_ >= 0) {
-      ::_close(fd_);
-    }
-  }
-
-  /** @brief Takes the lock as on POSIX: whether it was taken. */
-  bool take(const std::filesystem::path& path, const std::function<void(const std::string&)>& progress) {
-    const int flags = _O_RDWR | _O_CREAT | _O_NOINHERIT;
-    bool told = false;
-    while (::_sopen_s(&fd_, path.string().c_str(), flags, _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0) {
-      if (_doserrno != ERROR_SHARING_VIOLATION || interrupted()) {
-        return false;
-      }
-      if (!told) {
-        told = true;
-        progress("cmdatl: waiting for another build of this program");
-      }
-      std::this_thread::sleep_for(SHAPE_LOCK_STEP);
-    }
-    return true;
-  }
-
-private:
-  int fd_{-1};
-};
-
-#endif
 
 /** @brief Which driver a build makes. */
 enum class DriverKind {
@@ -678,14 +593,17 @@ inline std::optional<Reply> build_driver(
   }
   // The tag that tells backup tools the builds can be made again, when the cache has none.
   write_cache_tag(*root);
-  ShapeLock lock;
-  if (!lock.take(shape / "lock", progress)) {
+  ShapeLock lock((shape / "lock").string());
+  // A year: a build may take minutes, and Ctrl-C ends the wait.
+  const auto taken = lock.acquire(std::chrono::hours(8760), SHAPE_LOCK_STEP, interrupted, [&progress]() {
+    progress("cmdatl: waiting for another build of this program");
+    return true;
+  });
+  if (taken != ShapeLock::Outcome::HELD) {
     if (interrupted()) {
       return interrupted_reply();
     }
-    return error_reply(
-      Exit::FAILED, "cache.unavailable", "the build cache's lock " + (shape / "lock").string() + " cannot be taken"
-    );
+    return error_reply(Exit::FAILED, "cache.unavailable", "the build cache's lock " + lock.path() + " cannot be taken");
   }
   const auto environment = child_environment(
     own_environment(), duckdb_root ? std::vector<std::string>{"DUCKDB_ROOT"} : std::vector<std::string>{}

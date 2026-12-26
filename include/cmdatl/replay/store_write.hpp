@@ -12,7 +12,9 @@
 #include "./replay.hpp"
 
 #include <algotradelib/core>
+#include <algotradelib/src/runner/file_lock.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <stdexcept>
@@ -20,8 +22,6 @@
 #include <vector>
 
 #if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -88,39 +88,6 @@ inline bool fits_decimal(const std::string& text, std::size_t whole, std::size_t
 }
 
 #if defined(CMDATL_DUCKDB) && !defined(_WIN32)
-/** @brief A symbol directory's `.lock`, held with `flock` while this lives. */
-class StoreLock {
-public:
-  /**
-   * @brief Takes the lock, waiting for another writer.
-   * @param path The lock file.
-   * @throws std::runtime_error When it cannot be opened or taken.
-   */
-  explicit StoreLock(const std::filesystem::path& path) {
-    fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
-    if (fd_ < 0) {
-      throw std::runtime_error("the store's lock " + path.string() + " cannot be opened");
-    }
-    while (::flock(fd_, LOCK_EX) != 0) {
-      if (errno != EINTR) {
-        ::close(fd_);
-        throw std::runtime_error("the store's lock " + path.string() + " cannot be taken");
-      }
-    }
-  }
-
-  StoreLock(const StoreLock&) = delete;
-  StoreLock& operator=(const StoreLock&) = delete;
-
-  /** @brief Releases it. */
-  ~StoreLock() {
-    ::close(fd_);
-  }
-
-private:
-  int fd_{-1};
-};
-
 /**
  * @brief Writes one fetched series into the store as the version fetched at `fetched_at_us`; see the file comment.
  * @param root The store's root.
@@ -173,7 +140,24 @@ inline StoredSeries store_series(
   out.symbol_ = symbol;
   out.path_ = path.string();
   out.rows_ = series.bars_.size();
-  StoreLock lock(dir / ".lock");
+  // Waits a year for another writer.
+  using Lock = algotradelib::runner::FileLock<>;
+  Lock lock((dir / ".lock").string());
+  const auto taken = lock.acquire(
+    std::chrono::hours(8760), std::chrono::milliseconds(20),
+    [] {
+      return false;
+    },
+    [] {
+      return true;
+    }
+  );
+  if (taken != Lock::Outcome::HELD) {
+    throw std::runtime_error(
+      "the store's lock " + lock.path() +
+      (taken == Lock::Outcome::OPEN_FAILED ? " cannot be opened" : " cannot be taken")
+    );
+  }
   duck::Connection con;
   con.exec("SET TimeZone = 'UTC'");
   con.exec("SET autoinstall_known_extensions = false");
