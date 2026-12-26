@@ -11,6 +11,7 @@
 
 #include "./files.hpp"
 
+#include <algotradelib/src/core/types.hpp>
 #include <algotradelib/src/runner/file_lock.hpp>
 
 #include <boost/json.hpp>
@@ -19,7 +20,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
-#include <ctime>
 #include <functional>
 #include <optional>
 #include <string>
@@ -242,16 +242,11 @@ private:
  */
 inline bool write_owner_record(const OwnerLock& lock, const std::string& what) noexcept {
   try {
-    const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-    std::tm utc{};
-    gmtime_r(&now, &utc);
-    char since[32];
-    std::strftime(since, sizeof(since), "%Y-%m-%dT%H:%M:%SZ", &utc);
     const boost::json::object body{
       {"role", "agent"},
       {"pid", static_cast<std::int64_t>(::getpid())},
       {"what", what.substr(0, 200)},
-      {"since", since},
+      {"since", algotradelib::format_iso8601_utc(std::chrono::system_clock::now())},
     };
     const auto text = boost::json::serialize(body) + "\n";
     const auto temporary = lock.dir() + "/owner." + std::to_string(::getpid()) + ".tmp";

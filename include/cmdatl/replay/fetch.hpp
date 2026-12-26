@@ -22,7 +22,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -39,15 +38,9 @@ namespace replay {
  * @return `YYYY-MM-DDTHH:MM:SS.ffffffZ`.
  */
 inline std::string utc_instant(std::int64_t us) {
-  const std::time_t seconds = static_cast<std::time_t>(us / 1000000);
-  std::tm parts{};
-  ::gmtime_r(&seconds, &parts);
-  char text[96];
-  std::snprintf(
-    text, sizeof text, "%04d-%02d-%02dT%02d:%02d:%02d.%06lldZ", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
-    parts.tm_hour, parts.tm_min, parts.tm_sec, static_cast<long long>(us % 1000000)
-  );
-  return text;
+  char fraction[16];
+  std::snprintf(fraction, sizeof fraction, ".%06lldZ", static_cast<long long>(us % 1000000));
+  return iso(std::chrono::system_clock::time_point(std::chrono::seconds(us / 1000000))).substr(0, 19) + fraction;
 }
 
 /**
@@ -56,12 +49,7 @@ inline std::string utc_instant(std::int64_t us) {
  * @return `YYYY-MM-DD`.
  */
 inline std::string utc_date(long long seconds) {
-  const std::time_t at = static_cast<std::time_t>(seconds);
-  std::tm parts{};
-  ::gmtime_r(&at, &parts);
-  char text[64];
-  std::snprintf(text, sizeof text, "%04d-%02d-%02d", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday);
-  return text;
+  return iso(std::chrono::system_clock::time_point(std::chrono::seconds(seconds))).substr(0, 10);
 }
 
 /**
@@ -147,12 +135,11 @@ inline atl::BarSeries finished_bars(
       return date + (series.interval_ == atl::BarInterval{1, atl::BarUnit::WEEK} ? 6 : 0) >= today;
     }
     // A month or a year: the day before the next one's first, from the year and month (never an invalid date).
-    const std::time_t at = static_cast<std::time_t>(date * 86400);
-    std::tm parts{};
-    ::gmtime_r(&at, &parts);
-    const int next = parts.tm_mon == 11 || series.interval_ == atl::BarInterval{1, atl::BarUnit::YEAR} ?
-      (parts.tm_year + 1901) * 10000 + 101 :
-      (parts.tm_year + 1900) * 10000 + (parts.tm_mon + 2) * 100 + 1;
+    const auto day = atl::date_from_epoch_days(date);
+    const int month = static_cast<int>(day.month_);
+    const int next = month == 12 || series.interval_ == atl::BarInterval{1, atl::BarUnit::YEAR} ?
+      (day.year_ + 1) * 10000 + 101 :
+      day.year_ * 10000 + (month + 1) * 100 + 1;
     return day_seconds(next) / 86400 - 1 >= today;
   };
   series.bars_.erase(std::remove_if(series.bars_.begin(), series.bars_.end(), unfinished), series.bars_.end());
