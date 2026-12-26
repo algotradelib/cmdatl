@@ -7,6 +7,13 @@
 
 namespace cmdatl {
 
+/** @brief The variable that names the user's folder where no `XDG` one is set. */
+#if defined(_WIN32)
+inline constexpr const char* HOME_VARIABLE = "LOCALAPPDATA";
+#else
+inline constexpr const char* HOME_VARIABLE = "HOME";
+#endif
+
 /** @brief One error code: what it means for the caller. */
 struct ErrorSpec {
   /** @brief The code. */
@@ -102,7 +109,8 @@ inline const std::vector<ErrorSpec>& error_catalog() {
     {"account.unreadable", Exit::FAILED, true,
       "the broker did not answer a holdings, buying-power or order-list read; nothing was sent: run the command again"},
     {"state.unavailable", Exit::FAILED, false,
-      "the operator sets XDG_STATE_HOME or HOME (another state directory is another mock account)"},
+      std::string("the operator sets XDG_STATE_HOME or ") + HOME_VARIABLE +
+        " (another state directory is another mock account)"},
     {"busy.locked", Exit::FAILED, true, "another command holds the account: run it again when it is free"},
     {"unknown.lock_lost", Exit::UNKNOWN, false,
       "the account's lock file was replaced: stop and report to the operator, who finds what replaced it"},

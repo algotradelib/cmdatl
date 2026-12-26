@@ -595,7 +595,6 @@ inline std::vector<Command> command_list() {
     .error("atlc.unsupported")
     .error("atlc.failed")
     .error("usage.bad_value")
-    .error("unavailable.platform")
     .error("config.missing")
     .error("config.invalid")
     .runs([](const Invocation& invocation, const Table&, Output&) {
@@ -706,7 +705,6 @@ inline std::vector<Command> command_list() {
     .returns("path", "the cache's folder: $XDG_CACHE_HOME/cmdatl, else ~/.cache/cmdatl")
 #endif
     .error("cache.unavailable")
-    .error("unavailable.platform")
     .runs([](const Invocation&, const Table&, Output&) {
       return cache::dir_reply();
     }));
@@ -729,7 +727,6 @@ inline std::vector<Command> command_list() {
     .returns("tokens", "the brokers' access tokens, as drivers")
     .returns("bytes", "the four folders' bytes together")
     .error("cache.unavailable")
-    .error("unavailable.platform")
     .runs([](const Invocation&, const Table&, Output&) {
       return cache::size_reply();
     }));
@@ -753,7 +750,6 @@ inline std::vector<Command> command_list() {
     .error("interrupted")
     .error("cache.unavailable")
     .error("cache.partial")
-    .error("unavailable.platform")
     .runs([](const Invocation&, const Table&, Output&) {
       return cache::clean_reply();
     }));

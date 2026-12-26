@@ -482,7 +482,6 @@ Reply finish(BasicAccount<Desk>& account, Reply reply, const std::optional<std::
       }
     }
   }
-#if !defined(_WIN32)
   if (!account.journal_absent()) {
     std::optional<Reply> broken;
     if (!account.journal_unchanged()) {
@@ -511,7 +510,6 @@ Reply finish(BasicAccount<Desk>& account, Reply reply, const std::optional<std::
       return account.lock().still_at_path() ? reply : lock_lost_reply();
     }
   }
-#endif
   try {
     reply.body_["owed"] = owed_rows(account, account.desk(), symbol);
   } catch (const Unreadable&) {
@@ -617,7 +615,6 @@ Precheck precheck(
 
 } // namespace orders_detail
 
-#if !defined(_WIN32)
 /**
  * @brief `cmdatl order plan SYMBOL --target N --limit P`: what `order place` would send, checked, with a plan id.
  * @tparam Desk The desk.
@@ -844,7 +841,6 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
   }
   return finish(account, from_once(result, std::move(body)), plan->symbol_);
 }
-#endif
 
 /**
  * @brief `cmdatl order cancel SYMBOL`: withdraws every working order on the symbol; never places, needs no armed file,
@@ -971,9 +967,7 @@ Reply reconcile_reply(const Invocation& invocation, BasicAccount<Desk>& account,
     }
   }
   body["checked"] = std::move(checked);
-#if !defined(_WIN32)
   account.refresh_view();
-#endif
   if (!account.journal_intact()) {
     return finish(account, with_body(account.journal_damaged_reply(), std::move(body)), std::nullopt);
   }
@@ -1023,7 +1017,6 @@ Reply release_reply(const Invocation& invocation, BasicAccount<Desk>& account, O
     return interrupted_before_send(std::move(body));
   }
   sending::OnceResult result;
-#if !defined(_WIN32)
   {
     auto opened = open_journal(account);
     if (opened.refusal_) {
@@ -1038,7 +1031,6 @@ Reply release_reply(const Invocation& invocation, BasicAccount<Desk>& account, O
       account.market()
     );
   }
-#endif
   body["released"] = words_json(result.released_);
   if (result.exit_ == sending::OnceExit::DONE) {
     body["approval_kept"] = result.approval_kept_;

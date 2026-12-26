@@ -40,9 +40,9 @@ inline constexpr std::chrono::milliseconds LOCK_STEP{20};
 /** @brief The largest owner record read, in bytes. */
 inline constexpr std::size_t MAX_OWNER_BYTES = 4096;
 
-#if !defined(_WIN32)
-/** @brief The calls the account's lock makes: `open_lifted`, and `sys::fstat` for the fault test. */
+/** @brief The calls the account's lock makes: `open_lifted`, and `sys::fstat` for the fault test; none on Windows. */
 struct LockCalls {
+#if !defined(_WIN32)
   /** @brief `open_lifted`. @param path The path. @param flags The flags. @param mode The mode. @return As `open`. */
   static int open(const char* path, int flags, mode_t mode) {
     return open_lifted(path, flags, mode);
@@ -51,6 +51,7 @@ struct LockCalls {
   static int fstat(int fd, struct stat* info) {
     return sys::fstat(fd, info);
   }
+#endif
 };
 
 /** @brief The file a held lock is on (`runner::LockIdentity`). */
@@ -240,12 +241,12 @@ inline bool write_owner_record(const OwnerLock& lock, const std::string& what) n
   try {
     const boost::json::object body{
       {"role", "agent"},
-      {"pid", static_cast<std::int64_t>(::getpid())},
+      {"pid", static_cast<std::int64_t>(sys::process_id())},
       {"what", what.substr(0, 200)},
       {"since", algotradelib::format_iso8601_utc(std::chrono::system_clock::now())},
     };
     const auto text = boost::json::serialize(body) + "\n";
-    const std::filesystem::path temporary = lock.dir() + "/owner." + std::to_string(::getpid()) + ".tmp";
+    const std::filesystem::path temporary = lock.dir() + "/owner." + std::to_string(sys::process_id()) + ".tmp";
     const std::filesystem::path record = lock.dir() + "/owner.json";
     if (!lock.still_at_path()) {
       return false;
@@ -266,27 +267,5 @@ inline bool write_owner_record(const OwnerLock& lock, const std::string& what) n
   }
   return true;
 }
-#else
-/** @brief An account's lock, never held: the account commands refuse on Windows. */
-class OwnerLock {
-public:
-  explicit OwnerLock(std::string dir) : dir_(std::move(dir)) {}
-
-  bool held() const noexcept {
-    return false;
-  }
-
-  bool still_at_path() const noexcept {
-    return false;
-  }
-
-  const std::string& dir() const noexcept {
-    return dir_;
-  }
-
-private:
-  std::string dir_;
-};
-#endif
 
 } // namespace cmdatl

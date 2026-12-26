@@ -1000,7 +1000,6 @@ inline Approval parse_approval(
 /** @brief The largest approval file read, in bytes. */
 inline constexpr std::size_t MAX_APPROVAL_BYTES = 64u << 10;
 
-#if !defined(_WIN32)
 /**
  * @brief Reads the operator's approval file: a regular file, at most 64 KiB, read to its size.
  * @param path The file.
@@ -1159,7 +1158,6 @@ OnceResult release(
   }
   return answer(OnceExit::DONE, "released", released);
 }
-#endif
 
 } // namespace sending
 } // namespace cmdatl

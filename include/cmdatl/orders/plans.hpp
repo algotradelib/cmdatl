@@ -27,12 +27,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 
 /** @brief The plan book's format. */
@@ -284,7 +278,6 @@ public:
     return out;
   }
 
-#if !defined(_WIN32)
   /**
    * @brief Reads the book in a directory: a missing file is an empty book; one that is no regular file with one name
    *   or fails any rule is an empty book marked damaged.
@@ -307,7 +300,6 @@ public:
     book.plans_ = std::move(*plans);
     return book;
   }
-#endif
 
   /**
    * @brief The book's file.
@@ -399,7 +391,6 @@ public:
     return json::serialize(root) + "\n";
   }
 
-#if !defined(_WIN32)
   /** @brief How writing the book ended. */
   struct Written {
     /** @brief Whether the account's lock was no longer this process's, so nothing was published. */
@@ -419,9 +410,9 @@ public:
     Written written;
     const auto content = text();
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto salt = fnv1a(std::to_string(stamp) + "|" + std::to_string(::getpid()) + "|" + content);
+    const auto salt = fnv1a(std::to_string(stamp) + "|" + std::to_string(sys::process_id()) + "|" + content);
     const std::filesystem::path temporary =
-      dir_ + "/plans." + std::to_string(::getpid()) + "." + hex_digits(salt, 16) + ".tmp";
+      dir_ + "/plans." + std::to_string(sys::process_id()) + "." + hex_digits(salt, 16) + ".tmp";
     const std::filesystem::path book = path();
     if (!lock.still_at_path()) {
       written.lock_lost_ = true;
@@ -442,7 +433,6 @@ public:
     }
     return written;
   }
-#endif
 
 private:
   /**

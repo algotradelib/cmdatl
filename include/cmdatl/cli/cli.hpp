@@ -433,16 +433,6 @@ inline Reply account_command_reply(
   const Command& command, const Invocation& invocation, const ConfigSnapshot& snapshot, Output& output,
   const BrokerPath& accounts = {}
 ) {
-#if defined(_WIN32)
-  (void)command;
-  (void)invocation;
-  (void)snapshot;
-  (void)output;
-  (void)accounts;
-  return error_reply(
-    Exit::FAILED, "unavailable.platform", "account commands run on macOS and Linux only in this version"
-  );
-#else
   const auto* built_in = builtin::from_word(snapshot.config_->broker_);
   if (built_in != nullptr && built_in->account_ && accounts) {
     return accounts(command, invocation, snapshot, output);
@@ -463,7 +453,6 @@ inline Reply account_command_reply(
     reply = lock_lost_reply();
   }
   return reply;
-#endif
 }
 
 /**
@@ -491,11 +480,6 @@ inline int run_on_account(
       return report_lost_outcome(err, false);
     }
   };
-#if defined(_WIN32)
-  return offline(
-    error_reply(Exit::FAILED, "unavailable.platform", "account commands run on macOS and Linux only in this version")
-  );
-#else
   std::optional<ConfigSnapshot> snapshot;
   try {
     if (command.check_account_) {
@@ -540,7 +524,6 @@ inline int run_on_account(
   } catch (...) {
     return report_lost_outcome(err, command.may_send_, unknown_if_lost ? hint : std::string());
   }
-#endif
 }
 
 /**
@@ -563,9 +546,6 @@ inline int run_on_config(const Command& command, const Prepared& prepared, std::
       return report_lost_outcome(err, false);
     }
   };
-#if defined(_WIN32)
-  return offline(error_reply(Exit::FAILED, "unavailable.platform", "runs run on macOS and Linux only in this version"));
-#else
   std::optional<ConfigSnapshot> snapshot;
   std::string env;
   try {
@@ -596,7 +576,6 @@ inline int run_on_config(const Command& command, const Prepared& prepared, std::
   } catch (...) {
     return report_lost_outcome(err, false);
   }
-#endif
 }
 
 /**

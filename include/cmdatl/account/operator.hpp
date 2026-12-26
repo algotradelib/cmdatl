@@ -951,11 +951,16 @@ inline Reply config_reply(const ConfigSnapshot& snapshot) {
 }
 
 /**
- * @brief The root of every account's state: `cmdatl` in `XDG_STATE_HOME` or `~/.local/state` (`network::user_folder`).
+ * @brief The root of every account's state: `cmdatl` in `XDG_STATE_HOME` or `~/.local/state`, or `cmdatl/state` in
+ *   `XDG_STATE_HOME` or `LOCALAPPDATA` on Windows (`network::user_folder`).
  * @return The root, or nothing.
  */
 inline std::optional<std::string> state_root() {
+#if defined(_WIN32)
+  return algotradelib::network::user_folder("XDG_STATE_HOME", "", "cmdatl/state");
+#else
   return algotradelib::network::user_folder("XDG_STATE_HOME", ".local/state", "cmdatl");
+#endif
 }
 
 /**

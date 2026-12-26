@@ -136,12 +136,8 @@ inline Reply env_reply() {
       json::object{{"path", c.armed_path()}, {"exists", std::filesystem::exists(c.armed_path(), ec)}};
     const auto dir = account_dir(c);
     reply.body_["state_dir"] = dir ? json::value(*dir) : json::value(nullptr);
-#if defined(_WIN32)
-    reply.body_["owner"] = nullptr;
-#else
     const auto owner = dir ? read_owner_record(*dir) : std::nullopt;
     reply.body_["owner"] = owner ? json::value(*owner) : json::value(nullptr);
-#endif
     if (c.broker_ != "mock") {
       // A broker's capabilities are the library client's; the run reports what it reads.
       reply.body_["capabilities"] = nullptr;

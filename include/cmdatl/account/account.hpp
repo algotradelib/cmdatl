@@ -3,6 +3,7 @@
 // The account model: the state directory, the owner lock, the state files and their classification, the journal's
 // read side, and the desk, opened in that order by `Account::open`, the one place an account is opened.
 
+#include "../core/errors.hpp"
 #include "../core/reply.hpp"
 #include "../system/files.hpp"
 #include "../system/lock.hpp"
@@ -423,7 +424,6 @@ public:
   BasicAccount(BasicAccount&&) = delete;
   BasicAccount& operator=(BasicAccount&&) = delete;
 
-#if !defined(_WIN32)
   /**
    * @brief Opens the account: the directory, the lock (waiting at most 10 s, printing who holds it once), the bars,
    *   the state files and their classification, the desk on its state file, the journal (created for a fresh account
@@ -490,7 +490,6 @@ public:
     opened.account_->replay_ = algotradelib::runner::read_journal_file(opened.account_->journal_path());
     return opened;
   }
-#endif
 
   /**
    * @brief The operator's file.
@@ -556,19 +555,23 @@ public:
     return dir() + "/journal.jsonl";
   }
 
-#if !defined(_WIN32)
   /**
    * @brief Whether the journal at its path is still the file `open` classified: a regular file with one name, not
    *   empty, on the same device and inode.
    * @return Whether it is.
    */
   bool journal_unchanged() const {
+#if defined(_WIN32)
+    std::error_code ec;
+    return single_regular(journal_path(), ec) && std::filesystem::file_size(journal_path(), ec) > 0 && !ec;
+#else
     struct stat info{};
     if (::lstat(journal_path().c_str(), &info) != 0) {
       return false;
     }
     return S_ISREG(info.st_mode) && info.st_nlink == 1 && info.st_size > 0 && journal_identity_ &&
       info.st_dev == journal_identity_->first && info.st_ino == journal_identity_->second;
+#endif
   }
 
   /** @brief Whether a broker's account had no journal at open, and no command has started one since. */
@@ -636,7 +639,6 @@ public:
     phase_ = desk_->phase();
     readiness_.reset();
   }
-#endif
 
   /**
    * @brief The readiness gates, computed once.
@@ -671,7 +673,6 @@ public:
   }
 
 private:
-#if !defined(_WIN32)
   /**
    * @brief The account's directory made and its lock taken (waiting at most 10 s, printing who holds it once; at once
    *   when its owner record names a run).
@@ -689,8 +690,9 @@ private:
     if (!dir) {
       refusal = error_reply(
         Exit::FAILED, "state.unavailable",
-        "no state directory: neither XDG_STATE_HOME nor HOME is set as an absolute path",
-        "the operator sets XDG_STATE_HOME or HOME (another state directory is another mock account)"
+        std::string("no state directory: neither XDG_STATE_HOME nor ") + HOME_VARIABLE + " is set as an absolute path",
+        std::string("the operator sets XDG_STATE_HOME or ") + HOME_VARIABLE +
+          " (another state directory is another mock account)"
       );
       return nullptr;
     }
@@ -743,10 +745,12 @@ private:
 
   /** @brief Records the journal's identity at its path, for `journal_unchanged`. */
   void note_journal() {
+#if !defined(_WIN32)
     struct stat identity{};
     if (::lstat(journal_path().c_str(), &identity) == 0) {
       journal_identity_ = std::make_pair(identity.st_dev, identity.st_ino);
     }
+#endif
   }
 
   /**
@@ -911,7 +915,6 @@ private:
     );
     return std::nullopt;
   }
-#endif
 
   /**
    * @brief The readiness gates at the desk's clock.

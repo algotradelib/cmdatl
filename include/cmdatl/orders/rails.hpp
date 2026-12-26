@@ -166,7 +166,6 @@ OpenedJournal open_journal(BasicAccount<Desk>& account) {
     opened.refusal_ = lock_lost_reply();
     return opened;
   }
-#if !defined(_WIN32)
   if (account.journal_absent()) {
     if (auto refused = account.start_journal()) {
       opened.refusal_ = std::move(refused);
@@ -177,7 +176,6 @@ OpenedJournal open_journal(BasicAccount<Desk>& account) {
     opened.refusal_ = journal_missing_reply("missing, empty or replaced");
     return opened;
   }
-#endif
   opened.journal_ =
     std::make_unique<algotradelib::runner::FileJournal>(account.journal_path(), account.config().scope());
   if (!opened.journal_->open()) {

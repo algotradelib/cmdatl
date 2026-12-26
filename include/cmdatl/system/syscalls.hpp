@@ -10,7 +10,9 @@
 #include <filesystem>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <process.h>
+#else
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -82,6 +84,15 @@ inline int fstat(int fd, struct stat* info) {
 
 namespace cmdatl {
 namespace sys {
+
+/** @brief This process's id. @return It. */
+inline int process_id() noexcept {
+#if defined(_WIN32)
+  return ::_getpid();
+#else
+  return ::getpid();
+#endif
+}
 
 #if defined(CMDATL_FAULT_HOOKS)
 /** @brief `std::filesystem::rename`, or the fault test's stand-in. @param from The old name. @param to The new name. */

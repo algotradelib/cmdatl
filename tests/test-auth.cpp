@@ -631,7 +631,7 @@ TEST_CASE("auth logout and a replacing login remove the old login's saved token 
     REQUIRE(held);
     REQUIRE(!tokens.remove(kiwoom_demo));
   }
-  std::filesystem::create_directory(folder / (kiwoom_demo + ".token"));
+  std::filesystem::create_directories(folder / (kiwoom_demo + ".token") / "kept");
   REQUIRE(login_with(store, "kiwoom", "demo", kiwoom).exit_ == Exit::OK);
   reply = logout(store, "kiwoom", "demo");
   REQUIRE(reply.exit_ == Exit::OK);
