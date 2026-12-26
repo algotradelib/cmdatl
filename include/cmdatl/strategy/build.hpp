@@ -483,6 +483,13 @@ public:
 private:
   int fd_{-1};
 };
+
+/** @brief Copies the built `driver.exe` into a directory as `driver`: 0, or an error number. */
+inline int copy_driver(const std::filesystem::path& source, const std::filesystem::path& run_dir) {
+  std::error_code error;
+  std::filesystem::copy_file(source.string() + ".exe", run_dir / "driver", error);
+  return error.default_error_condition().value();
+}
 #endif
 
 /** @brief Which driver a build makes. */
@@ -711,7 +718,11 @@ inline std::optional<std::string> cache_value(const std::string& cache, const st
     if (end == std::string::npos) {
       end = cache.size();
     }
+#if defined(_WIN32)
+    const auto line = cache.substr(start, end - start - (end > start && cache[end - 1] == '\r' ? 1 : 0));
+#else
     const auto line = cache.substr(start, end - start);
+#endif
     if (line.compare(0, name.size() + 1, name + ":") == 0) {
       const auto eq = line.find('=');
       if (eq != std::string::npos) {
@@ -730,6 +741,13 @@ inline std::optional<std::string> cache_value(const std::string& cache, const st
  */
 inline std::string tail_of(const ChildResult& result) {
   std::string out;
+#if defined(_WIN32)
+  // MSBuild and Ninja print the compiler's errors on stdout.
+  const auto& printed = result.stdout_;
+  out = printed.size() > STDERR_TAIL_BYTES ?
+    printed.substr(printed.find('\n', printed.size() - STDERR_TAIL_BYTES) + 1) :
+    printed;
+#endif
   for (const auto& line : result.stderr_tail_) {
     out += (out.empty() ? "" : "\n") + line;
   }
@@ -746,12 +764,6 @@ inline std::string tail_of(const ChildResult& result) {
 inline std::optional<Reply> build_driver(
   const Request& request, const std::filesystem::path& run_dir, const std::function<void(const std::string&)>& progress
 ) {
-#if defined(_WIN32)
-  (void)request;
-  (void)run_dir;
-  (void)progress;
-  return error_reply(Exit::FAILED, "unavailable.platform", "runs are built on macOS and Linux only in this version");
-#else
   const auto root = cache_root();
   if (!root) {
     return error_reply(
@@ -823,6 +835,7 @@ inline std::optional<Reply> build_driver(
   if (make_private_folders(shape) != 0) {
     return error_reply(Exit::FAILED, "cache.unavailable", "the build cache " + shape.string() + " cannot be made");
   }
+#if !defined(_WIN32)
   // The tag that tells backup tools the builds can be made again, when the cache has none.
   {
     const ScopedFd drivers(open_lifted(root->c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
@@ -830,6 +843,7 @@ inline std::optional<Reply> build_driver(
       write_cache_tag(drivers.get());
     }
   }
+#endif
   ShapeLock lock;
   if (!lock.take(shape / "lock", progress)) {
     if (interrupted()) {
@@ -997,7 +1011,11 @@ inline std::optional<Reply> build_driver(
   // The compiler's first error names the cause, and later errors can push it out of the tail.
   std::string first_error;
   const auto built = run_child(
+#if defined(_WIN32)
+    {*cmake, "--build", build_dir.string(), "--config", "Release"},
+#else
     {*cmake, "--build", build_dir.string()},
+#endif
     [&progress, &first_error](const std::string& line) {
       // Also read without colors (`ESC [`, digits, `;` or `:`, then `m`), which a compiler can put inside `: error: `.
       std::string plain;
@@ -1051,7 +1069,6 @@ inline std::optional<Reply> build_driver(
     );
   }
   return std::nullopt;
-#endif
 }
 
 } // namespace build

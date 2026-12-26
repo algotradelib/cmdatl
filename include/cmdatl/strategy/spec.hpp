@@ -920,10 +920,15 @@ inline bool instant_text(const std::string& s) {
  * @return The path.
  */
 inline std::string absolute_against(const std::string& path, const std::string& base) {
+#if defined(_WIN32)
+  // With `/`, which `#include` takes too.
+  return (std::filesystem::path(base) / path).generic_string();
+#else
   if (!path.empty() && path.front() == '/') {
     return path;
   }
   return (std::filesystem::path(base) / path).string();
+#endif
 }
 
 /**
@@ -3043,7 +3048,11 @@ inline std::optional<Info> read_info(const std::string& text, const std::string&
   const auto* session = facts.if_contains("session");
   const auto* params = facts.if_contains("params");
   if (
+#if defined(_WIN32)
+    !path || !same_path(*path, passed) || !name || !valid_struct(*name) ||
+#else
     !path || path->empty() || path->front() != '/' || !same_path(*path, passed) || !name || !valid_struct(*name) ||
+#endif
     !mode || (*mode != "single" && *mode != "named" && *mode != "universe") || instruments == nullptr ||
     !instruments->is_array() || session == nullptr || !session->is_bool() || params == nullptr || !params->is_array() ||
     instruments->as_array().size() > MAX_ARGS || params->as_array().size() > MAX_ARGS

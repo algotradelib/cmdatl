@@ -166,13 +166,6 @@ private:
  * @return The reply.
  */
 inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
-#if defined(_WIN32)
-  (void)invocation;
-  (void)output;
-  return error_reply(
-    Exit::FAILED, "unavailable.platform", "strategy evaluate builds and runs a driver on macOS and Linux only"
-  );
-#else
   GivenSettings given;
   if (auto refused = sort_words(target_and_settings(invocation), given)) {
     return std::move(*refused);
@@ -187,12 +180,14 @@ inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
   const auto& args = checked.resolved_.args_;
   const bool from_stdin =
     std::find(args.begin(), args.end(), std::make_pair(std::string("bars.source"), std::string("stdin"))) != args.end();
+#if !defined(_WIN32)
   if (from_stdin && sys::is_terminal(STDIN_FILENO)) {
     return error_reply(
       Exit::USAGE, "usage.bad_value", "bars.source = stdin reads a generator's CSV, and stdin is a terminal",
       "pipe the rows in: GENERATOR | cmdatl strategy evaluate ..."
     );
   }
+#endif
   const auto& fetching = checked.resolved_.fetch_source_;
   Fetch fetch;
   if (auto refused = prepare_fetch(given, checked, fetch)) {
@@ -249,7 +244,6 @@ inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
     reply.body_["fetched"] = std::move(*fetched);
   }
   return reply;
-#endif
 }
 
 } // namespace cmdatl

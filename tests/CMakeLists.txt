@@ -12,6 +12,19 @@ endif()
 find_package(Threads REQUIRED)
 # A stand-in for atlc whose behaviour each test writes in a script.
 add_executable(fake-atlc fake-atlc.cpp)
+if(WIN32)
+  # The other test programs do not compile on Windows yet.
+  add_executable(test-windows test-process.cpp ${PROJECT_SOURCE_DIR}/driver/backtest/utf-8.manifest)
+  target_link_libraries(test-windows PRIVATE cmdatl_core Catch2::Catch2WithMain)
+  add_dependencies(test-windows cmdatl fake-atlc)
+  target_compile_definitions(test-windows PRIVATE
+    CMDATL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    CMDATL_BINARY="$<TARGET_FILE:cmdatl>"
+    CMDATL_FAKE_ATLC="$<TARGET_FILE:fake-atlc>"
+  )
+  add_test(NAME test-windows COMMAND test-windows)
+  return()
+endif()
 # Holds an account's lock, as another cmdatl process would.
 add_executable(hold-lock hold-lock.cpp)
 add_executable(test-cli
@@ -35,14 +48,6 @@ target_compile_definitions(test-cli PRIVATE
   CMDATL_HOLD_LOCK="$<TARGET_FILE:hold-lock>"
 )
 add_test(NAME test-cli COMMAND test-cli "~[acceptance]")
-if(WIN32)
-  # test-cli's other files do not compile on Windows yet.
-  add_executable(test-windows test-process.cpp)
-  target_link_libraries(test-windows PRIVATE cmdatl_core Catch2::Catch2WithMain)
-  add_dependencies(test-windows fake-atlc)
-  target_compile_definitions(test-windows PRIVATE CMDATL_FAKE_ATLC="$<TARGET_FILE:fake-atlc>")
-  add_test(NAME test-windows COMMAND test-windows)
-endif()
 # The acceptance cases compare replays with figures computed in the test: no floating-point contraction on GCC, as
 # the drivers are built.
 target_compile_options(test-cli PRIVATE $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>)

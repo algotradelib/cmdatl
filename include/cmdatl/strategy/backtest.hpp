@@ -121,6 +121,17 @@ public:
 private:
   int fd_{-1};
 };
+#else
+/** @brief No login is handed to a driver on Windows: `prepare_fetch` refuses what needs one. */
+struct StagedLogin {
+  int stage(const std::string&) {
+    return ENOSYS;
+  }
+  int fd() const noexcept {
+    return -1;
+  }
+};
+#endif
 
 /**
  * @brief Reads a backtest's outcome file written by the fetch: one JSON object.
@@ -153,7 +164,12 @@ public:
       return;
     }
     std::string pattern = (parent / "XXXXXX").string();
+#if defined(_WIN32)
+    std::error_code ec;
+    if (::_mktemp_s(pattern.data(), pattern.size() + 1) == 0 && std::filesystem::create_directory(pattern, ec)) {
+#else
     if (::mkdtemp(pattern.data()) != nullptr) {
+#endif
       path_ = pattern;
     }
   }
@@ -237,6 +253,16 @@ struct Fetch {
 inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const CheckedSettings& checked, Fetch& fetch) {
   const auto& fetching = checked.resolved_.fetch_source_;
   const auto* built_in = checked.resolved_.fetch_builtin_;
+#if defined(_WIN32)
+  const auto& settings = checked.resolved_.args_;
+  const std::pair<std::string, std::string> from_stdin("bars.source", "stdin");
+  if (checked.resolved_.store_ || std::find(settings.begin(), settings.end(), from_stdin) != settings.end()) {
+    return error_reply(
+      Exit::FAILED, "unavailable.platform", "on Windows this version reads bars from CSV files only",
+      "set bars.source to wide or csv"
+    );
+  }
+#endif
   if (fetching.empty()) {
     return std::nullopt;
   }
@@ -497,7 +523,6 @@ inline std::optional<Reply> driver_argv(
   }
   return std::nullopt;
 }
-#endif
 
 /**
  * @brief Whether two output paths name one file: the same path once links in it are resolved, or the same file.
@@ -526,13 +551,6 @@ inline bool same_output(const std::filesystem::path& a, const std::filesystem::p
  * @return The reply.
  */
 inline Reply backtest_reply(const Invocation& invocation, Output& output) {
-#if defined(_WIN32)
-  (void)invocation;
-  (void)output;
-  return error_reply(
-    Exit::FAILED, "unavailable.platform", "strategy backtest builds and runs a driver on macOS and Linux only"
-  );
-#else
   GivenSettings given;
   if (auto refused = sort_words(target_and_settings(invocation), given)) {
     return std::move(*refused);
@@ -631,7 +649,6 @@ inline Reply backtest_reply(const Invocation& invocation, Output& output) {
     reply.body_["fetched"] = std::move(*fetched);
   }
   return reply;
-#endif
 }
 
 } // namespace cmdatl

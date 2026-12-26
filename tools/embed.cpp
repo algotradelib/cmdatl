@@ -16,7 +16,11 @@
 namespace {
 
 /** @brief The most bytes of one literal. */
+#if defined(_WIN32)
+constexpr std::size_t CHUNK = 4000; // Microsoft's limit is 16,380 characters, and an escape is four.
+#else
 constexpr std::size_t CHUNK = 16 * 1024;
+#endif
 
 /**
  * @brief One byte as it goes inside a literal.
@@ -76,8 +80,14 @@ int main(int argc, char** argv) {
     << "  std::size_t count_;\n"
     << "};\n\n";
   std::vector<std::string> names;
+#if defined(_WIN32)
+  // The pairs come in a file, one a line.
+  std::ifstream list(argv[2]);
+  for (std::string pair; std::getline(list, pair);) {
+#else
   for (int i = 2; i < argc; ++i) {
     const std::string pair = argv[i];
+#endif
     const auto eq = pair.find('=');
     if (eq == std::string::npos || eq == 0) {
       std::cerr << "embed: expected NAME=SOURCE, got " << pair << "\n";

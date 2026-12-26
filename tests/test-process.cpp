@@ -675,4 +675,24 @@ TEST_CASE("a program reads its arguments as they were given") {
   CHECK(result.kind_ == cmdatl::ChildResult::Kind::FINISHED);
   CHECK(result.stdout_ == expected);
 }
+
+TEST_CASE("a backtest from files in a folder of any name reports what it reports elsewhere") {
+  const char* atlc = std::getenv("CMDATL_TEST_ATLC");
+  if (atlc == nullptr) {
+    SKIP("CMDATL_TEST_ATLC names no atlc");
+  }
+  ::_putenv_s("CMDATL_ATLC", atlc);
+  const std::filesystem::path source(CMDATL_SOURCE_DIR);
+  const auto folder = std::filesystem::temp_directory_path() / "cmdatl 전략";
+  using Options = std::filesystem::copy_options;
+  std::filesystem::copy(source / "examples", folder, Options::recursive | Options::overwrite_existing);
+  const auto spec = (folder / "mean-reversion.toml").string();
+  const auto ran = cmdatl::run_child({CMDATL_BINARY, "--json", "strategy", "backtest", spec}, [](const std::string&) {
+  });
+  INFO(ran.stdout_);
+  REQUIRE(ran.code_ == 0);
+  std::string expected;
+  REQUIRE(cmdatl::build::read_file(source / "tests" / "fixtures" / "examples" / "mean-reversion.json", expected));
+  CHECK(boost::json::parse(ran.stdout_).at("report") == boost::json::parse(expected));
+}
 #endif

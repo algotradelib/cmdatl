@@ -49,6 +49,12 @@ target_link_libraries(driver PRIVATE algotradelib::algotradelib Threads::Threads
 if(TARGET Eigen3::Eigen)
   target_link_libraries(driver PRIVATE Eigen3::Eigen)
 endif()
+if(WIN32)
+  # Arguments and paths in UTF-8, and one place for the driver whatever the generator.
+  target_sources(driver PRIVATE utf-8.manifest)
+  set_target_properties(driver PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}>")
+  target_compile_options(driver PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+endif()
 # Floating-point contraction off: Clang by the runtime's pragmas, GCC by a flag, as atlc compiles its strategies.
 target_compile_options(driver PRIVATE $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>)
 

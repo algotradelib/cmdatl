@@ -120,6 +120,15 @@ file(WRITE ${CMDATL_GENERATED}/guides.hpp.new
   "inline constexpr const char* RUN_SPEC_REFERENCE = R\"md(${cmdatl_run_spec})md\";\n\n"
   "}  // namespace cmdatl\n"
 )
+if(WIN32)
+  # Microsoft's compiler takes no literal of more than 65,535 bytes: the reference as an array of characters.
+  file(READ ${file} bytes HEX)
+  string(REGEX REPLACE "(..)" "'\\\\x\\1'," bytes "${bytes}")
+  file(READ ${CMDATL_GENERATED}/guides.hpp.new text)
+  string(REPLACE "const char* RUN_SPEC_REFERENCE = R\"md(${cmdatl_run_spec})md\""
+    "char RUN_SPEC_REFERENCE[] = {${bytes}0}" text "${text}")
+  file(WRITE ${CMDATL_GENERATED}/guides.hpp.new "${text}")
+endif()
 configure_file(${CMDATL_GENERATED}/guides.hpp.new ${CMDATL_GENERATED}/cmdatl/guides.hpp COPYONLY)
 
 # The drivers' sources, carried inside cmdatl so `run` and `strategy backtest` build from the same sources as the
@@ -144,6 +153,11 @@ foreach(file main.cpp CMakeLists.txt backtest/main.cpp backtest/CMakeLists.txt)
   list(APPEND cmdatl_driver_pairs "${file}=${CMAKE_CURRENT_SOURCE_DIR}/driver/${file}")
   list(APPEND cmdatl_driver_sources ${CMAKE_CURRENT_SOURCE_DIR}/driver/${file})
 endforeach()
+if(WIN32)
+  list(APPEND cmdatl_driver_pairs "backtest/utf-8.manifest=${CMAKE_CURRENT_SOURCE_DIR}/driver/backtest/utf-8.manifest")
+  list(APPEND cmdatl_driver_sources ${CMAKE_CURRENT_SOURCE_DIR}/driver/backtest/utf-8.manifest)
+  target_sources(cmdatl_embed PRIVATE driver/backtest/utf-8.manifest)
+endif()
 file(GLOB_RECURSE toml_headers CONFIGURE_DEPENDS RELATIVE ${CMDATL_TOML_INCLUDE} ${CMDATL_TOML_INCLUDE}/toml++/*)
 foreach(header IN LISTS toml_headers)
   list(APPEND cmdatl_driver_pairs "third_party/${header}=${CMDATL_TOML_INCLUDE}/${header}")
@@ -153,6 +167,12 @@ if(EXISTS ${CMDATL_TOML_INCLUDE}/../LICENSE)
   get_filename_component(toml_license ${CMDATL_TOML_INCLUDE}/../LICENSE ABSOLUTE)
   list(APPEND cmdatl_driver_pairs "third_party/toml++/LICENSE=${toml_license}")
   list(APPEND cmdatl_driver_sources ${toml_license})
+endif()
+if(WIN32)
+  # Visual Studio runs a command from a batch file, whose lines hold 8,191 characters: the pairs in a file, one a line.
+  file(GENERATE OUTPUT ${CMDATL_GENERATED}/driver_files.txt CONTENT "$<JOIN:${cmdatl_driver_pairs},\n>\n")
+  set(cmdatl_driver_pairs ${CMDATL_GENERATED}/driver_files.txt)
+  list(APPEND cmdatl_driver_sources ${cmdatl_driver_pairs})
 endif()
 add_custom_command(
   OUTPUT ${CMDATL_GENERATED}/cmdatl/driver_files.hpp
@@ -171,6 +191,7 @@ target_compile_definitions(cmdatl_core INTERFACE CMDATL_ALGOTRADELIB_DIR="${algo
   CMDATL_ALGOTRADELIB_VERSION="${algotradelib_VERSION}")
 target_link_libraries(cmdatl_core INTERFACE algotradelib::algotradelib CLI11::CLI11 cmdatl_toml)
 target_compile_definitions(cmdatl_core INTERFACE CMDATL_VERSION="${PROJECT_VERSION}")
+target_compile_options(cmdatl_core INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 # The credential store `cmdatl auth` keeps logins in: the macOS keychain (no other store in this version).
 if(APPLE)
   target_link_libraries(cmdatl_core INTERFACE "-framework Security" "-framework CoreFoundation")
@@ -184,6 +205,9 @@ target_link_libraries(cmdatl_builtins PUBLIC cmdatl_core)
 # The account path on a built-in broker (src/accounts.cpp) is the binary's alone: tests reach no broker through it.
 add_executable(cmdatl src/main.cpp src/accounts.cpp)
 target_link_libraries(cmdatl PRIVATE cmdatl_builtins)
+if(WIN32)
+  target_sources(cmdatl PRIVATE driver/backtest/utf-8.manifest)
+endif()
 if(CMDATL_AUTH_ENV)
   target_compile_definitions(cmdatl PRIVATE CMDATL_AUTH_ENV)
 endif()
