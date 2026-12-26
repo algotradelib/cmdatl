@@ -162,7 +162,7 @@ jobs:
           rm -rf "$ATL_PATH"
           export XDG_CACHE_HOME="$PWD/check/cache"
           PATH="$PWD/check/cmdatl/bin:$PATH" "$cmdatl" strategy backtest examples/mean-reversion.toml
-          if ! grep -q "^algotradelib_DIR:.*=$prefix/lib/cmake/algotradelib$" \
+          if ! grep -Eq "^algotradelib_DIR:.*=$prefix/lib/cmake/algotradelib"$'\r?$' \
             check/cache/cmdatl/drivers/*/build/CMakeCache.txt; then
             echo "::error::the backtest was not built against the library beside cmdatl"
             exit 1
