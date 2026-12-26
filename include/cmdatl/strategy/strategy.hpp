@@ -340,11 +340,15 @@ inline std::string shell_quoted(const std::string& word) {
   if (!word.empty() && std::all_of(word.begin(), word.end(), plain)) {
     return word;
   }
+#if defined(_WIN32)
+  return "\"" + word + "\"";
+#else
   std::string out = "'";
   for (const char c : word) {
     out += c == '\'' ? std::string("'\\''") : std::string(1, c);
   }
   return out + "'";
+#endif
 }
 
 /**

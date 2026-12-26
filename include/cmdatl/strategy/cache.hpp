@@ -112,9 +112,6 @@ inline bool shape_named(const std::string& name) {
  * @return The reply: `path`.
  */
 inline Reply dir_reply() {
-#if defined(_WIN32)
-  return platform_reply();
-#else
   const auto dir = cache_dir();
   if (!dir) {
     return unresolved_reply();
@@ -122,7 +119,6 @@ inline Reply dir_reply() {
   Reply reply;
   reply.body_["path"] = *dir;
   return reply;
-#endif
 }
 
 #if !defined(_WIN32)

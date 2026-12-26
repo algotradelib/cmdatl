@@ -880,7 +880,13 @@ inline ConfigSnapshot load_operator_config() {
     return snapshot;
   };
 #if defined(_WIN32)
-  return invalid("the operator's file is read on macOS and Linux only in this version");
+  std::string text;
+  const auto read = read_whole(snapshot.path_, MAX_CONFIG_BYTES, text);
+  if (read.error_ == ENOENT) {
+    snapshot.state_ = ConfigSnapshot::State::MISSING;
+    snapshot.error_ = {"config.missing", "CMDATL_CONFIG names " + snapshot.path_ + ", which does not exist", 0, 0};
+    return snapshot;
+  }
 #else
   ScopedFd fd(open_lifted(named, O_RDONLY | O_NONBLOCK | O_CLOEXEC));
   if (fd.get() < 0) {
@@ -894,6 +900,7 @@ inline ConfigSnapshot load_operator_config() {
   }
   std::string text;
   const auto read = read_whole(fd.get(), MAX_CONFIG_BYTES, text);
+#endif
   if (read.status_ != FileRead::Status::OK) {
     return invalid("the operator's file " + snapshot.path_ + " was not read: " + read.text(MAX_CONFIG_BYTES));
   }
@@ -940,7 +947,6 @@ inline ConfigSnapshot load_operator_config() {
   snapshot.state_ = ConfigSnapshot::State::OK;
   snapshot.config_ = std::move(config);
   return snapshot;
-#endif
 }
 
 /**

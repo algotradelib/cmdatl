@@ -41,6 +41,11 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <share.h>
+#include <sys/stat.h>
+
+#include <fstream>
 #endif
 
 #if !defined(CMDATL_ALGOTRADELIB_DIR)
@@ -268,6 +273,21 @@ inline int replace_file(const std::filesystem::path& target, const std::string& 
   return 0;
 }
 
+#else
+/** @brief Reads a whole file; whether it was read. */
+inline bool read_file(const std::filesystem::path& path, std::string& text) {
+  return read_whole(path, text.max_size(), text).status_ == FileRead::Status::OK;
+}
+
+/** @brief Writes a file: 0, or an error number. */
+inline int replace_file(const std::filesystem::path& target, const std::string& text) {
+  std::ofstream out(target, std::ios::binary);
+  out << text;
+  out.close();
+  return out ? 0 : EIO;
+}
+#endif
+
 /** @brief What `write_if_changed` did. */
 enum class Written {
   /** @brief The file already held these bytes: untouched, so its modification time stays. */
@@ -335,6 +355,7 @@ inline std::set<std::string> files_under(const std::filesystem::path& dir) {
   return out;
 }
 
+#if !defined(_WIN32)
 /** @brief A shape directory's lock: `flock` on its `lock` file, held while this lives. */
 class ShapeLock {
 public:
@@ -428,6 +449,40 @@ inline int copy_driver(const std::filesystem::path& source, const std::filesyste
   }
   return 0;
 }
+#else
+/** @brief A shape directory's lock: its `lock` file, open with no sharing while this lives. */
+class ShapeLock {
+public:
+  ShapeLock() = default;
+  ShapeLock(const ShapeLock&) = delete;
+  ShapeLock& operator=(const ShapeLock&) = delete;
+
+  ~ShapeLock() {
+    if (fd_ >= 0) {
+      ::_close(fd_);
+    }
+  }
+
+  /** @brief Takes the lock as on POSIX: whether it was taken. */
+  bool take(const std::filesystem::path& path, const std::function<void(const std::string&)>& progress) {
+    const int flags = _O_RDWR | _O_CREAT | _O_NOINHERIT;
+    bool told = false;
+    while (::_sopen_s(&fd_, path.string().c_str(), flags, _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0) {
+      if (_doserrno != ERROR_SHARING_VIOLATION || interrupted()) {
+        return false;
+      }
+      if (!told) {
+        told = true;
+        progress("cmdatl: waiting for another build of this program");
+      }
+      std::this_thread::sleep_for(SHAPE_LOCK_STEP);
+    }
+    return true;
+  }
+
+private:
+  int fd_{-1};
+};
 #endif
 
 /** @brief Which driver a build makes. */

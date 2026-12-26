@@ -2902,9 +2902,8 @@ inline Read read_text(const std::string& text, const std::string& file) {
 inline Read read_file(const std::string& path, std::string& program) {
   Read read;
 #if defined(_WIN32)
-  (void)program;
-  read.errors_.push_back(Error::file(path, "a run spec is read on macOS and Linux only in this version", "unreadable"));
-  return read;
+  std::string text;
+  const auto got = read_whole(path, MAX_SPEC_BYTES, text);
 #else
   ScopedFd fd(open_lifted(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
   if (fd.get() < 0) {
@@ -2915,6 +2914,7 @@ inline Read read_file(const std::string& path, std::string& program) {
   }
   std::string text;
   const auto got = read_whole(fd.get(), MAX_SPEC_BYTES, text);
+#endif
   if (got.status_ != FileRead::Status::OK) {
     read.errors_.push_back(Error::file(path, "cannot read the run spec: " + got.text(MAX_SPEC_BYTES), "unreadable"));
     return read;
@@ -2930,7 +2930,6 @@ inline Read read_file(const std::string& path, std::string& program) {
     program = strategy->value_.text();
   }
   return read;
-#endif
 }
 
 /** @brief What `atlc check FILE --info` answered, checked. */

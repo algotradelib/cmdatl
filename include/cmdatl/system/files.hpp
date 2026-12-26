@@ -19,6 +19,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <fstream>
+#include <iterator>
+#include <system_error>
 #endif
 
 namespace cmdatl {
@@ -298,6 +302,29 @@ inline int sync_directory(const std::string& dir) noexcept {
   const int synced = sys::fsync(fd) == 0 ? 0 : errno;
   ::close(fd);
   return synced;
+}
+#else
+/** @brief Creates a folder and its missing parents: 0, or the system's error number. */
+inline int make_private_folders(const std::filesystem::path& folder) {
+  std::error_code error;
+  std::filesystem::create_directories(folder, error);
+  return error.value();
+}
+
+/** @brief Reads a whole file of at most `limit` bytes. */
+inline FileRead read_whole(const std::filesystem::path& path, std::size_t limit, std::string& out) {
+  FileRead read;
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    read.status_ = FileRead::Status::FAILED;
+    read.error_ = errno;
+    return read;
+  }
+  out.assign(std::istreambuf_iterator<char>(in), {});
+  if (out.size() > limit) {
+    read.status_ = FileRead::Status::TOO_LARGE;
+  }
+  return read;
 }
 #endif
 
