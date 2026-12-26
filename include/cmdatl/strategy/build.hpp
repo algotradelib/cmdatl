@@ -50,7 +50,9 @@
 #define CMDATL_ALGOTRADELIB_VERSION ""
 #endif
 
+#if !defined(_WIN32)
 extern char** environ;
+#endif
 
 namespace cmdatl {
 namespace build {
@@ -189,6 +191,10 @@ inline std::vector<std::string> own_environment() {
   std::vector<std::string> out;
 #if !defined(_WIN32)
   for (char** at = environ; at != nullptr && *at != nullptr; ++at) {
+    out.emplace_back(*at);
+  }
+#else
+  for (char** at = _environ; at != nullptr && *at != nullptr; ++at) {
     out.emplace_back(*at);
   }
 #endif

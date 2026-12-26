@@ -5,6 +5,30 @@
 // `build generate` copies the files `SCRIPT.header` and `SCRIPT.info` to the paths after `-o` and `--info` when the
 // build names `--cmdatl`.
 
+#if defined(_WIN32)
+#include <process.h>
+#include <windows.h>
+
+#include <cstdio>
+#include <string>
+
+/** @brief On Windows: `args` prints its arguments; `hold` starts `block`, and both print their ids and wait. */
+int main(int argc, char** argv) {
+  const std::string mode = argc > 1 ? argv[1] : "";
+  if (mode == "args") {
+    for (int i = 2; i < argc; ++i) {
+      std::puts(argv[i]);
+    }
+    return 0;
+  }
+  if (mode == "hold") {
+    ::_spawnl(_P_NOWAIT, argv[0], "fake-atlc", "block", nullptr);
+  }
+  std::printf("%d\n", ::_getpid());
+  std::fflush(stdout);
+  ::Sleep(INFINITE);
+}
+#else
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/types.h>
@@ -208,3 +232,4 @@ int main(int argc, char** argv) {
   }
   return 0;
 }
+#endif

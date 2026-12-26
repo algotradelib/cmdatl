@@ -642,4 +642,37 @@ TEST_CASE("a reader closing cmdatl's stdout mid-run ends cmdatl without SIGPIPE 
   CHECK(cmdatl.err().find("its reply could not be written") != std::string::npos);
   CHECK(all_gone(fake.pids()));
 }
+#else
+#include <windows.h>
+
+TEST_CASE("an interrupted program ends with what it started") {
+  const support::Watchdog watchdog("the interrupted program", 30);
+  std::vector<HANDLE> processes;
+  const auto result = cmdatl::run_child(
+    {CMDATL_FAKE_ATLC, "hold"}, [](const std::string&) {}, nullptr, -1,
+    [&processes](const std::string& id) {
+      processes.push_back(::OpenProcess(SYNCHRONIZE, FALSE, std::stoul(id)));
+      cmdatl::interruption = processes.size() == 2 ? 1 : 0;
+    }
+  );
+  cmdatl::interruption = 0;
+  CHECK(result.kind_ == cmdatl::ChildResult::Kind::INTERRUPTED);
+  REQUIRE(processes.size() == 2);
+  for (const auto process : processes) {
+    CHECK(::WaitForSingleObject(process, 3000) == WAIT_OBJECT_0);
+    ::CloseHandle(process);
+  }
+}
+
+TEST_CASE("a program reads its arguments as they were given") {
+  std::vector<std::string> argv{CMDATL_FAKE_ATLC, "args"};
+  std::string expected;
+  for (const std::string argument : {"two words", "", "a \"quote\"", "C:\\a folder\\", "C:\\plain\\", "\\\\\"x"}) {
+    argv.push_back(argument);
+    expected += argument + "\n";
+  }
+  const auto result = cmdatl::run_child(argv, [](const std::string&) {});
+  CHECK(result.kind_ == cmdatl::ChildResult::Kind::FINISHED);
+  CHECK(result.stdout_ == expected);
+}
 #endif

@@ -253,6 +253,10 @@ inline volatile std::sig_atomic_t interruption = 0;
 inline void note_interruption(int sig) {
   (void)sig;
   interruption = 1;
+#if defined(_WIN32)
+  // Windows forgets a handler each time it calls it.
+  std::signal(sig, note_interruption);
+#endif
 }
 
 /**
@@ -308,6 +312,9 @@ inline void handle_signals() noexcept {
   // Unblocked once noted: a stop the caller had blocked, or one held pending across `cmdatl run`'s exec, arrives now.
   const sigset_t stops = stop_signals();
   ::sigprocmask(SIG_UNBLOCK, &stops, nullptr);
+#else
+  std::signal(SIGINT, note_interruption);
+  std::signal(SIGBREAK, note_interruption);
 #endif
 }
 
@@ -388,6 +395,15 @@ enum class ChildInput {
   INHERITED,
 };
 
+#if defined(_WIN32)
+/** @brief `run_child` on Windows, in process_windows.hpp: Ctrl-Break stands for SIGTERM, a job for the group. */
+inline ChildResult run_child_windows(
+  const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_stderr_line,
+  const std::vector<std::string>* environment, const std::function<void(const std::string&)>& on_stdout_line,
+  ChildInput input
+);
+#endif
+
 /**
  * @brief Runs a program with arguments, no shell, in its own process group, reading its stdout whole and handing
  *   each stderr line on as it arrives.
@@ -418,11 +434,8 @@ inline ChildResult run_child(
 ) {
   ChildResult result;
 #if defined(_WIN32)
-  (void)argv;
-  (void)on_stderr_line;
-  (void)environment;
-  (void)input;
-  result.error_ = "running a program is not supported on this platform";
+  (void)descriptor_3;
+  result = run_child_windows(argv, on_stderr_line, environment, on_stdout_line, input);
   return result;
 #else
   if (argv.empty()) {
@@ -691,3 +704,6 @@ inline std::optional<std::string> capture(const std::vector<std::string>& argv) 
 }
 
 } // namespace cmdatl
+#if defined(_WIN32)
+#include "./process_windows.hpp"
+#endif

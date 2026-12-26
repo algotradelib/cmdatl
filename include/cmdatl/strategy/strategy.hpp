@@ -219,14 +219,6 @@ inline bool valid_topic(const std::string& topic) {
  * @return The reply, atlc's text as `text` (printed bare in text format), or atlc's refusal.
  */
 inline Reply reference_reply(const Invocation& invocation) {
-#if defined(_WIN32)
-  (void)invocation;
-  return error_reply(
-    Exit::FAILED, "unavailable.platform",
-    "strategy reference runs atlc as a child process, which this version does on macOS and Linux only",
-    "run atlc reference directly"
-  );
-#else
   const auto topic = invocation.has("TOPIC") ? invocation.get("TOPIC") : std::string();
   const std::string chapters = "cmdatl strategy reference lists the chapters";
   if (invocation.has("TOPIC") && !valid_topic(topic)) {
@@ -281,7 +273,6 @@ inline Reply reference_reply(const Invocation& invocation) {
   Reply reply;
   reply.text_ = ran.stdout_;
   return reply;
-#endif
 }
 
 /** @brief The longest name `strategy new` takes. */

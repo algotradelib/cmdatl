@@ -35,6 +35,14 @@ target_compile_definitions(test-cli PRIVATE
   CMDATL_HOLD_LOCK="$<TARGET_FILE:hold-lock>"
 )
 add_test(NAME test-cli COMMAND test-cli "~[acceptance]")
+if(WIN32)
+  # test-cli's other files do not compile on Windows yet.
+  add_executable(test-windows test-process.cpp)
+  target_link_libraries(test-windows PRIVATE cmdatl_core Catch2::Catch2WithMain)
+  add_dependencies(test-windows fake-atlc)
+  target_compile_definitions(test-windows PRIVATE CMDATL_FAKE_ATLC="$<TARGET_FILE:fake-atlc>")
+  add_test(NAME test-windows COMMAND test-windows)
+endif()
 # The acceptance cases compare replays with figures computed in the test: no floating-point contraction on GCC, as
 # the drivers are built.
 target_compile_options(test-cli PRIVATE $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>)
