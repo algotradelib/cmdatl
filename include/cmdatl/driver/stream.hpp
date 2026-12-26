@@ -11,7 +11,10 @@
 #include <boost/json.hpp>
 
 #include <chrono>
+#include <cstdio>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 
@@ -22,11 +25,6 @@
 
 #if defined(CMDATL_TRADE_STREAM) || defined(CMDATL_DEPTH_STREAM)
 #include <algotradelib/core>
-#endif
-
-#if defined(CMDATL_DEPTH_STREAM)
-#include <fcntl.h>
-#include <unistd.h>
 #endif
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
@@ -473,12 +471,16 @@ public:
    */
   template <typename Emit>
   void open(std::chrono::system_clock::time_point at, Emit&& emit) {
-    if (!asked_ || fd_ >= 0 || stopped_) {
+    if (!asked_ || file_ != nullptr || stopped_) {
       return;
     }
-    fd_ =
-      path_.empty() ? -1 : ::open(path_.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd_ < 0) {
+    file_ = path_.empty() ? nullptr : std::fopen(path_.c_str(), "wbx");
+    std::error_code ec;
+    if (file_ != nullptr) {
+      using std::filesystem::perms;
+      std::filesystem::permissions(path_, perms::owner_read | perms::owner_write, ec);
+    }
+    if (file_ == nullptr || ec) {
       stop("open", at, std::forward<Emit>(emit));
     }
   }
@@ -491,13 +493,14 @@ public:
    */
   template <typename Books, typename Emit>
   void sample(const Books& books, std::chrono::system_clock::time_point at, Emit&& emit) {
-    for (std::size_t lane = 0; lane < symbols_.size() && fd_ >= 0; ++lane) {
+    for (std::size_t lane = 0; lane < symbols_.size() && file_ != nullptr; ++lane) {
       const auto book = books.latest(lane, recorded_[lane]);
       if (!book) {
         continue;
       }
       recorded_[lane] = book->sequence_;
-      if (!write_line(line_of(symbols_[lane], *book) + "\n", fd_)) {
+      const auto line = line_of(symbols_[lane], *book) + "\n";
+      if (std::fwrite(line.data(), 1, line.size(), file_) != line.size() || std::fflush(file_) != 0) {
         stop("write", at, emit);
       }
     }
@@ -541,9 +544,9 @@ private:
   }
 
   void close() noexcept {
-    if (fd_ >= 0) {
-      ::close(fd_);
-      fd_ = -1;
+    if (file_ != nullptr) {
+      std::fclose(file_);
+      file_ = nullptr;
     }
   }
 
@@ -551,7 +554,7 @@ private:
   std::string path_;
   std::vector<std::string> symbols_;
   std::vector<std::uint64_t> recorded_;
-  int fd_{-1};
+  std::FILE* file_{nullptr};
   bool stopped_{false};
 };
 #endif
