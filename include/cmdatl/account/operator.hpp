@@ -951,20 +951,11 @@ inline Reply config_reply(const ConfigSnapshot& snapshot) {
 }
 
 /**
- * @brief The root of every account's state: `$XDG_STATE_HOME/cmdatl` when that is set and absolute, else
- *   `$HOME/.local/state/cmdatl` when `HOME` is set and absolute.
+ * @brief The root of every account's state: `cmdatl` in `XDG_STATE_HOME` or `~/.local/state` (`network::user_folder`).
  * @return The root, or nothing.
  */
 inline std::optional<std::string> state_root() {
-  const char* xdg = std::getenv("XDG_STATE_HOME");
-  if (xdg != nullptr && std::filesystem::path(xdg).is_absolute()) {
-    return (std::filesystem::path(xdg) / "cmdatl").lexically_normal().string();
-  }
-  const char* home = std::getenv("HOME");
-  if (home != nullptr && *home == '/') {
-    return (std::filesystem::path(home) / ".local" / "state" / "cmdatl").lexically_normal().string();
-  }
-  return std::nullopt;
+  return algotradelib::network::user_folder("XDG_STATE_HOME", ".local/state", "cmdatl");
 }
 
 /**
