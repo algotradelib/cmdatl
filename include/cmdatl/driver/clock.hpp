@@ -32,11 +32,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/stat.h>
-#endif
-
 namespace cmdatl {
 namespace driver {
 
