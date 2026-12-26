@@ -58,14 +58,6 @@ namespace json = boost::json;
  */
 template <typename Program, typename Symbols, typename Make, typename Broker>
 int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& broker) {
-#if defined(_WIN32)
-  (void)argc;
-  (void)argv;
-  (void)symbols_of;
-  (void)make;
-  (void)broker;
-  return 1;
-#else
   handle_signals();
   // The logins first, whatever happens next: the descriptor is closed once read.
   const auto payload = sys::read_staged_credentials();
@@ -224,7 +216,8 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   const auto dir = account_dir(effective);
   if (!dir) {
     return run_error(
-      base, Exit::FAILED, "state.unavailable", "neither XDG_STATE_HOME nor HOME names an absolute directory"
+      base, Exit::FAILED, "state.unavailable",
+      std::string("neither XDG_STATE_HOME nor ") + HOME_VARIABLE + " names an absolute directory"
     );
   }
   AccountRun run;
@@ -247,7 +240,6 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   } catch (const std::exception& error) {
     return run_error(base, Exit::FAILED, "internal.error", run.opaque_errors_ ? OPAQUE_EXCEPTION : error.what());
   }
-#endif
 }
 
 } // namespace driver

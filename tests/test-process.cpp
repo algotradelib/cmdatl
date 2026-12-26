@@ -649,7 +649,7 @@ TEST_CASE("an interrupted program ends with what it started") {
   const support::Watchdog watchdog("the interrupted program", 30);
   std::vector<HANDLE> processes;
   const auto result = cmdatl::run_child(
-    {CMDATL_FAKE_ATLC, "hold"}, [](const std::string&) {}, nullptr, -1,
+    {CMDATL_FAKE_ATLC, "hold"}, [](const std::string&) {}, nullptr, cmdatl::NO_LOGIN,
     [&processes](const std::string& id) {
       processes.push_back(::OpenProcess(SYNCHRONIZE, FALSE, std::stoul(id)));
       cmdatl::interruption = processes.size() == 2 ? 1 : 0;
@@ -674,6 +674,44 @@ TEST_CASE("a program reads its arguments as they were given") {
   const auto result = cmdatl::run_child(argv, [](const std::string&) {});
   CHECK(result.kind_ == cmdatl::ChildResult::Kind::FINISHED);
   CHECK(result.stdout_ == expected);
+}
+
+TEST_CASE("Ctrl-Break ends a run with its reply, and an account in use refuses another command") {
+  const support::Watchdog watchdog("the run and the account", 600);
+  const auto folder = std::filesystem::temp_directory_path() / "cmdatl run";
+  using Options = std::filesystem::copy_options;
+  std::filesystem::copy(
+    std::filesystem::path(CMDATL_SOURCE_DIR) / "examples", folder, Options::recursive | Options::overwrite_existing
+  );
+  std::ofstream(folder / "mock.armed").flush();
+  ::_putenv_s("CMDATL_CONFIG", (folder / "mock.toml").string().c_str());
+  const auto quiet = [](const std::string&) {};
+
+  const std::vector<std::string> status{CMDATL_BINARY, "--json", "status"};
+  const auto state = boost::json::parse(cmdatl::run_child(status, quiet).stdout_).at("state_dir");
+  cmdatl::OwnerLock lock(std::string(state.as_string()));
+  const auto never = [] {
+    return false;
+  };
+  REQUIRE(lock.acquire(std::chrono::seconds(1), never, quiet) == cmdatl::OwnerLock::Outcome::HELD);
+  CHECK(cmdatl::run_child(status, quiet).stdout_.find("busy.locked") != std::string::npos);
+
+  const char* atlc = std::getenv("CMDATL_TEST_ATLC");
+  if (atlc == nullptr) {
+    SKIP("CMDATL_TEST_ATLC names no atlc");
+  }
+  ::_putenv_s("CMDATL_ATLC", atlc);
+  std::string last;
+  const auto ran = cmdatl::run_child(
+    {CMDATL_BINARY, "--json", "run", (folder / "run.toml").string()}, quiet, nullptr, cmdatl::NO_LOGIN,
+    [&last](const std::string& line) {
+      last = line;
+      cmdatl::interruption = 1;
+    }
+  );
+  cmdatl::interruption = 0;
+  INFO(last);
+  CHECK(boost::json::parse(last).at("stopped").as_string() == "signal");
 }
 
 TEST_CASE("a backtest from files in a folder of any name reports what it reports elsewhere") {

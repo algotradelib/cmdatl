@@ -94,7 +94,6 @@ inline std::optional<std::string> new_run_id() {
   }
 }
 
-#if !defined(_WIN32)
 /** @brief Removes a run's directory when `run` fails before the driver could start. */
 class DirGuard {
 public:
@@ -116,7 +115,6 @@ public:
 private:
   std::filesystem::path dir_;
 };
-#endif
 
 /**
  * @brief Why a run on a broker's account is refused before any login is read: no such broker, a data vendor's folder,
@@ -376,12 +374,6 @@ inline std::vector<std::string> driver_args(
  * @return The reply, when nothing was started.
  */
 inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snapshot, Output& output) {
-#if defined(_WIN32)
-  (void)invocation;
-  (void)snapshot;
-  (void)output;
-  return error_reply(Exit::FAILED, "unavailable.platform", "runs run on macOS and Linux only in this version");
-#else
   const auto& config = *snapshot.config_;
   const bool broker = config.broker_ != "mock";
   // A built-in without buying power and no budget: refused before anything else, since nothing in the spec could
@@ -589,11 +581,12 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     const auto where = run_dir(config, *id);
     if (!where) {
       return error_reply(
-        Exit::FAILED, "state.unavailable", "neither XDG_STATE_HOME nor HOME names an absolute directory"
+        Exit::FAILED, "state.unavailable",
+        std::string("neither XDG_STATE_HOME nor ") + HOME_VARIABLE + " names an absolute directory"
       );
     }
     const std::filesystem::path dir = *where;
-    if (make_private_folders(dir.parent_path()) != 0 || ::mkdir(dir.c_str(), 0700) != 0) {
+    if (std::filesystem::exists(dir, ec) || make_private_folders(dir) != 0) {
       return error_reply(Exit::FAILED, "file.unwritable", "the run's directory " + dir.string() + " cannot be made");
     }
     DirGuard guard(dir);
@@ -650,6 +643,23 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       }
     }
     envp_owned.push_back("CMDATL_CONFIG=" + config.path_);
+    output.progress("cmdatl: run " + *id + " in " + dir.string());
+    std::cout.flush();
+    std::cerr.flush();
+#if defined(_WIN32)
+    const auto payload = broker ? sys::frame_credentials(logins) : std::string();
+    if (!payload) {
+      return error_reply(
+        Exit::FAILED, "run.failed", "the logins could not be handed to the driver: they are too long",
+        next_for("run.failed")
+      );
+    }
+    const auto error = run_in_place(argv_owned, envp_owned, *payload);
+    if (error == ERROR_CANCELLED) {
+      return interrupted_reply();
+    }
+    const auto why = std::system_category().message(static_cast<int>(error));
+#else
     std::vector<char*> argv;
     for (auto& arg : argv_owned) {
       argv.push_back(arg.data());
@@ -660,9 +670,6 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       envp.push_back(entry.data());
     }
     envp.push_back(nullptr);
-    output.progress("cmdatl: run " + *id + " in " + dir.string());
-    std::cout.flush();
-    std::cerr.flush();
     // The stops are blocked from the last check through the exec: one arriving in between stays pending, and the
     // driver receives it once it has noted its own handlers (`handle_signals` unblocks them).
     const sigset_t stops = stop_signals();
@@ -691,16 +698,16 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       ::close(sys::CREDENTIAL_FD);
     }
     ::sigprocmask(SIG_SETMASK, &before, nullptr);
+    const std::string why = std::strerror(error);
+#endif
     return error_reply(
-      Exit::FAILED, "run.failed", "the driver could not be started: " + std::string(std::strerror(error)),
-      next_for("run.failed"), true
+      Exit::FAILED, "run.failed", "the driver could not be started: " + why, next_for("run.failed"), true
     );
   } catch (const std::exception& error) {
     return error_reply(
       Exit::FAILED, "internal.error", error.what(), "nothing was started; report the defect with the command line"
     );
   }
-#endif
 }
 
 } // namespace runs

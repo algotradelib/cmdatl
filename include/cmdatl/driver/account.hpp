@@ -66,10 +66,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 namespace driver {
 
@@ -676,7 +672,7 @@ int run_account(
       return interrupted();
     },
     [](const std::string& holder) {
-      (void)write_line("waiting for the account: " + holder + " holds it\n", STDERR_FILENO);
+      (void)write_line("waiting for the account: " + holder + " holds it\n", stderr);
     }
   );
   if (taken == OwnerLock::Outcome::BUSY) {
@@ -692,7 +688,7 @@ int run_account(
   }
   bool trading = false;
   try {
-    if (!write_owner_record(lock, "run " + run.id_ + " pid " + std::to_string(static_cast<long long>(::getpid())))) {
+    if (!write_owner_record(lock, "run " + run.id_ + " pid " + std::to_string(sys::process_id()))) {
       return relay(base, lock_lost_reply());
     }
     if (!std::filesystem::exists(config.armed_path(), ec)) {
@@ -769,7 +765,7 @@ int run_account(
     auto& market_waits =
       static_cast<const void*>(&market) == static_cast<const void*>(&inner) ? trading_budget : market_budget;
     const auto start_note = [](const std::string& line) {
-      (void)write_line(line + "\n", STDERR_FILENO);
+      (void)write_line(line + "\n", stderr);
     };
     // No order resting but an earlier run's own.
     // The holdings of the run's symbols are its position: every sellable share of them is the run's to sell.
@@ -1217,7 +1213,7 @@ int run_account(
         {"warmup_bars", run.warmup_},
         {"assumed", account_assumptions<Inner>()},
         {"interval", atl::bar_interval_name(run.interval_)},
-        {"pid", static_cast<std::int64_t>(::getpid())},
+        {"pid", static_cast<std::int64_t>(sys::process_id())},
       };
       json::array listed;
       for (const auto& symbol : run.symbols_) {
@@ -1286,7 +1282,7 @@ int run_account(
     ends.drain([&guard](json::object event) {
       guard.emit(std::move(event));
     });
-    (void)write_line(diagnostics.str(), STDERR_FILENO);
+    (void)write_line(diagnostics.str(), stderr);
     if (!thrown.empty() && !trading) {
       return run_error(base, Exit::FAILED, "internal.error", thrown);
     }

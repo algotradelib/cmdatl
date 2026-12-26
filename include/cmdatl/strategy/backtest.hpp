@@ -112,7 +112,7 @@ public:
    * @brief The read end.
    * @return The descriptor, or -1 before `stage`.
    */
-  int fd() const noexcept {
+  int for_child() const noexcept {
     return fd_;
   }
 
@@ -120,14 +120,25 @@ private:
   int fd_{-1};
 };
 #else
-/** @brief No login is handed to a driver on Windows: `prepare_fetch` refuses what needs one. */
-struct StagedLogin {
-  int stage(const std::string&) {
-    return ENOSYS;
+/** @brief A login framed for the pipe `run_child` makes. */
+class StagedLogin {
+public:
+  /** @brief Frames the login. @param document It. @return 0, or the error number. */
+  int stage(const std::string& document) {
+    auto payload = sys::frame_credentials({document});
+    if (!payload) {
+      return EMSGSIZE;
+    }
+    login_ = std::move(*payload);
+    return 0;
   }
-  int fd() const noexcept {
-    return -1;
+  /** @brief The framed login. @return It, or empty before `stage`. */
+  const std::string& for_child() const noexcept {
+    return login_;
   }
+
+private:
+  std::string login_;
 };
 #endif
 
@@ -252,16 +263,6 @@ struct Fetch {
 inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const CheckedSettings& checked, Fetch& fetch) {
   const auto& fetching = checked.resolved_.fetch_source_;
   const auto* built_in = checked.resolved_.fetch_builtin_;
-#if defined(_WIN32)
-  const auto& settings = checked.resolved_.args_;
-  const std::pair<std::string, std::string> from_stdin("bars.source", "stdin");
-  if (checked.resolved_.store_ || std::find(settings.begin(), settings.end(), from_stdin) != settings.end()) {
-    return error_reply(
-      Exit::FAILED, "unavailable.platform", "on Windows this version reads bars from CSV files only",
-      "set bars.source to wide or csv"
-    );
-  }
-#endif
   if (fetching.empty()) {
     return std::nullopt;
   }
@@ -471,11 +472,8 @@ inline std::optional<Reply> driver_argv(
     const auto root = build::cache_root();
     if (!root) {
       return error_reply(
-#if defined(_WIN32)
-        Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor LOCALAPPDATA is an absolute path"
-#else
-        Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor HOME names an absolute directory"
-#endif
+        Exit::FAILED, "cache.unavailable",
+        std::string("neither XDG_CACHE_HOME nor ") + HOME_VARIABLE + " names an absolute directory"
       );
     }
     scratch.emplace(*root);
@@ -619,7 +617,7 @@ inline Reply backtest_reply(const Invocation& invocation, Output& output) {
     [&output](const std::string& line) {
       output.progress(line);
     },
-    nullptr, staged.fd()
+    nullptr, staged.for_child()
   );
   if (auto refused = book_unavailable(ran)) {
     return std::move(*refused);

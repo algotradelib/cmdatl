@@ -6,19 +6,24 @@
 // `cmdatl` reads the logins from the system's store (whose access list names `cmdatl`, not the driver, a new binary
 // per program shape), writes them here, closes the write end and `execve`s the driver; the driver reads descriptor 3 to
 // its end and closes it. The payload is bounded below a pipe's buffer, so the write before the exec never blocks.
+// On Windows the pipe is the driver's stdin, written once the driver has started.
 //
 // Framing: for each document, its length in decimal and a newline, then its bytes. An empty document (length 0) is
 // "none". The reader refuses anything else and never repeats what it read.
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <io.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -173,6 +178,20 @@ inline std::optional<std::string> read_staged_credentials() {
     return std::nullopt;
   }
   return payload;
+}
+#else
+/** @brief Reads the payload from stdin, a pipe on Windows, to its end, then closes it. @return As elsewhere. */
+inline std::optional<std::string> read_staged_credentials() {
+  struct stat info{};
+  if (::fstat(::_fileno(stdin), &info) != 0 || (info.st_mode & _S_IFMT) != _S_IFIFO) {
+    return std::nullopt;
+  }
+  ::_setmode(::_fileno(stdin), _O_BINARY);
+  std::string payload(CREDENTIAL_PAYLOAD_MAX + 1, '\0');
+  payload.resize(std::fread(payload.data(), 1, payload.size(), stdin));
+  const bool whole = std::ferror(stdin) == 0 && payload.size() <= CREDENTIAL_PAYLOAD_MAX;
+  std::fclose(stdin);
+  return whole ? std::optional<std::string>(std::move(payload)) : std::nullopt;
 }
 #endif
 

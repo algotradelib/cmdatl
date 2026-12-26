@@ -60,10 +60,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 namespace driver {
 
@@ -309,7 +305,6 @@ inline json::object order_event(
   return event;
 }
 
-#if !defined(_WIN32)
 /**
  * @brief Reads the market's whole history: an order no acknowledgement reported (its reply was lost) is written as
  *   placed when first seen, each newly finished order is an event, and fills move the totals, each order once.
@@ -363,7 +358,6 @@ void scan_orders(
     }
   }
 }
-#endif
 
 /**
  * @brief Runs a program on its own mock market; see the file comment.
@@ -380,13 +374,6 @@ void scan_orders(
  */
 template <typename Program, typename Load, typename Make>
 int run_main(int argc, char** argv, Load load, Make make) {
-#if defined(_WIN32)
-  (void)argc;
-  (void)argv;
-  (void)load;
-  (void)make;
-  return 1;
-#else
   // SIGINT, SIGTERM and SIGHUP are noted, and the guard withdraws the run at its next step.
   handle_signals();
   json::object base{{"env", "mock"}};
@@ -681,7 +668,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
         listed.push_back(json::value(symbol));
       }
       start["symbols"] = listed;
-      start["pid"] = static_cast<std::int64_t>(::getpid());
+      start["pid"] = static_cast<std::int64_t>(sys::process_id());
       run_fields(run_view, loaded.symbols_, ids, start);
       if (!events.write(start)) {
         return false;
@@ -700,7 +687,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
     // caller whose stderr shares an unread pipe with stdout cannot hold a stopped run there either.
     std::ostringstream diagnostics;
     const auto flush_diagnostics = [&diagnostics]() {
-      (void)write_line(diagnostics.str(), STDERR_FILENO);
+      (void)write_line(diagnostics.str(), stderr);
       diagnostics.str({});
     };
     std::string thrown;
@@ -912,7 +899,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
     }
     return run_error(base, Exit::FAILED, "internal.error", error.what());
   }
-#endif
 }
 
 } // namespace driver

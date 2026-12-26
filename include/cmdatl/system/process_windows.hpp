@@ -38,18 +38,34 @@ inline std::string quoted_argument(const std::string& argument) {
   return out.append(backslashes, '\\') + '"';
 }
 
-inline ChildResult run_child_windows(
-  const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_stderr_line,
-  const std::vector<std::string>* environment, const std::function<void(const std::string&)>& on_stdout_line,
-  ChildInput input
+/** @brief A Windows handle, closed when its owner goes. */
+using Handle = std::unique_ptr<void, decltype(&::CloseHandle)>;
+
+/** @brief A job: ending it, or closing its last handle, ends the program in it and all it started. */
+inline Handle new_job() {
+  Handle job(::CreateJobObjectA(nullptr, nullptr), &::CloseHandle);
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  ::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+  return job;
+}
+
+/**
+ * @brief Starts a program, which runs only once it is in the job and no stop has arrived.
+ * @param argv The program (a path) and its arguments.
+ * @param environment Its environment as `NAME=VALUE` entries, or nothing for cmdatl's own.
+ * @param in Its stdin, a descriptor.
+ * @param out Its stdout.
+ * @param err Its stderr.
+ * @param flags More of `CreateProcess`'s flags.
+ * @param job The job.
+ * @param child Set to the program's handles.
+ * @return 0, or the system's error: `ERROR_CANCELLED` after a stop.
+ */
+inline DWORD start_in_job(
+  const std::vector<std::string>& argv, const std::vector<std::string>* environment, int in, int out, int err,
+  DWORD flags, HANDLE job, PROCESS_INFORMATION& child
 ) {
-  using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
-  using Handle = std::unique_ptr<void, decltype(&::CloseHandle)>;
-  ChildResult result;
-  if (argv.empty()) {
-    result.error_ = "no program to run";
-    return result;
-  }
   std::string command;
   for (const auto& argument : argv) {
     command += quoted_argument(argument) + " ";
@@ -61,15 +77,6 @@ inline ChildResult run_child_windows(
     }
   }
 
-  int out[2];
-  int err[2];
-  if (::_pipe(out, 65536, _O_TEXT | _O_NOINHERIT) != 0 || ::_pipe(err, 65536, _O_TEXT | _O_NOINHERIT) != 0) {
-    result.error_ = std::strerror(errno);
-    return result;
-  }
-  const File out_read(::_fdopen(out[0], "rt"), &std::fclose);
-  const File err_read(::_fdopen(err[0], "rt"), &std::fclose);
-  const File nul(std::fopen("NUL", "rb"), &std::fclose);
   const auto inherited = [](int fd) {
     const auto handle = reinterpret_cast<HANDLE>(::_get_osfhandle(fd));
     ::SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
@@ -78,31 +85,114 @@ inline ChildResult run_child_windows(
   STARTUPINFOA startup{};
   startup.cb = sizeof(startup);
   startup.dwFlags = STARTF_USESTDHANDLES;
-  startup.hStdInput = inherited(::_fileno(input == ChildInput::INHERITED ? stdin : nul.get()));
-  startup.hStdOutput = inherited(out[1]);
-  startup.hStdError = inherited(err[1]);
-
-  // Ending the job, or closing its last handle, ends the program and all it started.
-  const Handle job(::CreateJobObjectA(nullptr, nullptr), &::CloseHandle);
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-  ::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-  PROCESS_INFORMATION child{};
-  const bool started = ::CreateProcessA(
-    argv.front().c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP,
+  startup.hStdInput = inherited(in);
+  startup.hStdOutput = inherited(out);
+  startup.hStdError = inherited(err);
+  const bool created = ::CreateProcessA(
+    argv.front().c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | flags,
     environment != nullptr ? variables.data() : nullptr, nullptr, &startup, &child
   );
-  const auto error = static_cast<int>(::GetLastError());
+  if (!created) {
+    return ::GetLastError();
+  }
+  const DWORD error = !::AssignProcessToJobObject(job, child.hProcess) ?
+    ::GetLastError() :
+    interrupted() ?
+    ERROR_CANCELLED :
+    0;
+  if (error == 0) {
+    ::ResumeThread(child.hThread);
+  } else {
+    ::TerminateProcess(child.hProcess, 1);
+    ::CloseHandle(child.hProcess);
+  }
+  ::CloseHandle(child.hThread);
+  return error;
+}
+
+/** @brief Writes a login to the pipe a started program reads as its stdin, and closes it. */
+inline void hand_login(int pipe, const std::string& login) {
+  ::_write(pipe, login.data(), static_cast<unsigned>(login.size()));
+  ::_close(pipe);
+}
+
+/**
+ * @brief Runs a program in cmdatl's place, as `execve` does: it has cmdatl's own stdin (or the login) and output, and
+ *   cmdatl exits with its code.
+ * @param argv The program (a path) and its arguments.
+ * @param environment Its environment, as `NAME=VALUE` entries.
+ * @param login The framed logins, or empty for none.
+ * @return Why it did not start (`start_in_job`).
+ */
+inline DWORD run_in_place(
+  const std::vector<std::string>& argv, const std::vector<std::string>& environment, const std::string& login
+) {
+  int in[2] = {::_fileno(stdin), -1};
+  if (!login.empty() && ::_pipe(in, 65536, _O_BINARY | _O_NOINHERIT) != 0) {
+    return ::GetLastError();
+  }
+  const Handle job = new_job();
+  PROCESS_INFORMATION child{};
+  const DWORD error =
+    start_in_job(argv, &environment, in[0], ::_fileno(stdout), ::_fileno(stderr), 0, job.get(), child);
+  if (!login.empty()) {
+    ::_close(in[0]);
+    hand_login(in[1], error == 0 ? login : std::string());
+  }
+  if (error != 0) {
+    return error;
+  }
+  // The driver withdraws on Ctrl-C; a second one would end cmdatl, and the driver with it.
+  ::SetConsoleCtrlHandler(nullptr, TRUE);
+  ::WaitForSingleObject(child.hProcess, INFINITE);
+  DWORD code = 1;
+  ::GetExitCodeProcess(child.hProcess, &code);
+  std::exit(static_cast<int>(code));
+}
+
+inline ChildResult run_child_windows(
+  const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_stderr_line,
+  const std::vector<std::string>* environment, const std::string& login,
+  const std::function<void(const std::string&)>& on_stdout_line, ChildInput input
+) {
+  using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+  ChildResult result;
+  if (argv.empty()) {
+    result.error_ = "no program to run";
+    return result;
+  }
+  int out[2];
+  int err[2];
+  int in[2];
+  if (::_pipe(out, 65536, _O_TEXT | _O_NOINHERIT) != 0 || ::_pipe(err, 65536, _O_TEXT | _O_NOINHERIT) != 0) {
+    result.error_ = std::strerror(errno);
+    return result;
+  }
+  const File out_read(::_fdopen(out[0], "rt"), &std::fclose);
+  const File err_read(::_fdopen(err[0], "rt"), &std::fclose);
+  const File nul(std::fopen("NUL", "rb"), &std::fclose);
+  if (!login.empty() && ::_pipe(in, 65536, _O_BINARY | _O_NOINHERIT) != 0) {
+    result.error_ = std::strerror(errno);
+    return result;
+  }
+  const Handle job = new_job();
+  PROCESS_INFORMATION child{};
+  const int own = ::_fileno(input == ChildInput::INHERITED ? stdin : nul.get());
+  const DWORD error = start_in_job(
+    argv, environment, login.empty() ? own : in[0], out[1], err[1], CREATE_NEW_PROCESS_GROUP, job.get(), child
+  );
   ::_close(out[1]);
   ::_close(err[1]);
-  if (!started) {
-    result.error_ = std::system_category().message(error);
+  if (!login.empty()) {
+    ::_close(in[0]);
+    hand_login(in[1], error == 0 ? login : std::string());
+  }
+  if (error != 0) {
+    result.kind_ = error == ERROR_CANCELLED ? ChildResult::Kind::INTERRUPTED : ChildResult::Kind::NOT_STARTED;
+    result.error_ = std::system_category().message(static_cast<int>(error));
     return result;
   }
   const Handle process(child.hProcess, &::CloseHandle);
-  ::AssignProcessToJobObject(job.get(), process.get());
-  ::ResumeThread(child.hThread);
-  ::CloseHandle(child.hThread);
 
   std::mutex one_at_a_time;
   const auto read_lines = [&](std::FILE* pipe, std::size_t longest, const auto& take) {

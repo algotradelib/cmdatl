@@ -52,6 +52,12 @@ if(CMDATL_EIGEN_DIR AND NOT TARGET Eigen3::Eigen)
 elseif(TARGET Eigen3::Eigen)
   target_link_libraries(driver PRIVATE Eigen3::Eigen)
 endif()
+if(WIN32)
+  # Arguments and paths in UTF-8, and one place for the driver whatever the generator.
+  target_sources(driver PRIVATE utf-8.manifest)
+  set_target_properties(driver PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}>")
+  target_compile_options(driver PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+endif()
 # A run on a built-in broker's account: the driver compiles the one client cmdatl wrote into broker.hpp, named by
 # CMDATL_DRIVER_BROKER (the library's name for it), which the driver asserts at compile time; never named by a run's
 # arguments.

@@ -180,14 +180,12 @@ inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
   const auto& args = checked.resolved_.args_;
   const bool from_stdin =
     std::find(args.begin(), args.end(), std::make_pair(std::string("bars.source"), std::string("stdin"))) != args.end();
-#if !defined(_WIN32)
-  if (from_stdin && sys::is_terminal(STDIN_FILENO)) {
+  if (from_stdin && sys::is_terminal(0)) {
     return error_reply(
       Exit::USAGE, "usage.bad_value", "bars.source = stdin reads a generator's CSV, and stdin is a terminal",
       "pipe the rows in: GENERATOR | cmdatl strategy evaluate ..."
     );
   }
-#endif
   const auto& fetching = checked.resolved_.fetch_source_;
   Fetch fetch;
   if (auto refused = prepare_fetch(given, checked, fetch)) {
@@ -220,7 +218,7 @@ inline Reply evaluate_reply(const Invocation& invocation, Output& output) {
     [&output](const std::string& line) {
       output.progress(line);
     },
-    nullptr, staged.fd(),
+    nullptr, staged.for_child(),
     [&lines](const std::string& line) {
       lines.take(line);
     },

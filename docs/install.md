@@ -16,20 +16,25 @@ A broker named by an [atlbroker spec](brokers.md#a-broker-named-by-its-spec) als
 
 ## Windows
 
-On Windows 10 version 1903 or later, this version of cmdatl backtests and evaluates strategies on bars from CSV files.
+On Windows 10 version 1903 or later, cmdatl backtests, reads accounts, places orders and runs strategies as on macOS and Linux.
 
-- These work: `cmdatl strategy new`, `strategy reference`, `strategy backtest`, `strategy evaluate`, `cache dir`, `env`, `guide`, `schema` and `help`.
-- These do not work yet and answer `unavailable.platform`: `cmdatl run`, `status`, `account`, `quote`, `clock`, the `order` commands, `cache size`, `cache clean`, and bars from stdin, a Parquet store or a broker.
-- `cmdatl auth login` keeps no login: this version has no credential store on Windows.
+- Broker logins come from [environment variables](logins.md#logins-from-environment-variables): this version has no credential store on Windows, so `cmdatl auth login` keeps none.
+- [Broker folders and atlbroker specs](brokers.md) do not work yet.
+- Stop a run with Ctrl-C or Ctrl-Break, and wait for its reply.
+  Closing the window gives it about 5 seconds, and `taskkill /F` none, so its orders can stay: `cmdatl order list` shows them.
+- The accounts' state is in `%LOCALAPPDATA%\cmdatl\state`, and the builds and access tokens beside it in `%LOCALAPPDATA%\cmdatl`.
+  Clear the builds with `cmdatl cache clean`, never by deleting that folder.
+- When you set `XDG_CACHE_HOME`, name a folder only you can open, since the access tokens are kept there.
 
-There is no package or installer for Windows yet.
-Build cmdatl from source with Microsoft's C++ compiler, against an installed algotradelib, Boost and OpenSSL:
+The `windows-x64` package needs Microsoft's Visual C++ runtime (x64), which comes with Visual Studio.
+Backtests and runs also need Visual Studio's C++ compiler, CMake, Boost and OpenSSL 3.2 or later.
+
+To build cmdatl from source instead, against an installed algotradelib, Boost and OpenSSL:
 
 ```powershell
 $env:CMAKE_PREFIX_PATH = "C:/algotradelib;C:/vcpkg/installed/x64-windows-static-md-release"
-cmake -S . -B build -DCMDATL_FETCH_DEPS=ON
+cmake -S . -B build -DCMDATL_AUTH_ENV=ON -DCMDATL_FETCH_DEPS=ON
 cmake --build build --config Release
 ```
 
-The second folder is Boost's, here from vcpkg, whose static Boost needs this triplet; keep the variable set for every backtest.
-Builds are cached in `%LOCALAPPDATA%\cmdatl`; delete that folder, while no backtest runs, to clear them.
+The second folder is Boost's, here from vcpkg, whose static Boost needs this triplet; keep the variable set for every backtest and run.

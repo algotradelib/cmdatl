@@ -37,7 +37,6 @@ namespace driver {
 
 namespace atl = algotradelib;
 
-#if !defined(_WIN32)
 /** @brief The run's step guard; each check latches, and a later step never undoes it. */
 struct Guard {
   /** @brief The operator's armed file. */
@@ -132,7 +131,6 @@ struct Guard {
     }
   }
 };
-#endif
 
 /** @brief The clock was asked to move past the run's bound: the loop ends and the outcome is unknown. */
 struct RunBound : std::runtime_error {

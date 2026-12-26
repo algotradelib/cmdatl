@@ -14,6 +14,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -256,6 +257,10 @@ inline void note_interruption(int sig) {
 #if defined(_WIN32)
   // Windows forgets a handler each time it calls it.
   std::signal(sig, note_interruption);
+  if (sig == SIGBREAK) {
+    // After a closed window, Windows ends the process when this returns.
+    std::this_thread::sleep_for(std::chrono::seconds(5));
+  }
 #endif
 }
 
@@ -396,12 +401,22 @@ enum class ChildInput {
 };
 
 #if defined(_WIN32)
+/** @brief A child's framed login, written to its stdin; empty for none. */
+using ChildLogin = std::string;
+/** @brief No login. */
+inline const ChildLogin NO_LOGIN;
+
 /** @brief `run_child` on Windows, in process_windows.hpp: Ctrl-Break stands for SIGTERM, a job for the group. */
 inline ChildResult run_child_windows(
   const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_stderr_line,
-  const std::vector<std::string>* environment, const std::function<void(const std::string&)>& on_stdout_line,
-  ChildInput input
+  const std::vector<std::string>* environment, const std::string& login,
+  const std::function<void(const std::string&)>& on_stdout_line, ChildInput input
 );
+#else
+/** @brief A child's login: a descriptor it receives as descriptor 3. */
+using ChildLogin = int;
+/** @brief No login. */
+inline constexpr ChildLogin NO_LOGIN = -1;
 #endif
 
 /**
@@ -420,8 +435,7 @@ inline ChildResult run_child_windows(
  * @param on_stderr_line Called with each stderr line, without its newline, and with an unterminated last one; what
  *   it throws ends the run.
  * @param environment The child's environment as `NAME=VALUE` entries, or nothing for cmdatl's own.
- * @param descriptor_3 A descriptor the child receives as descriptor 3 (a login's pipe), or -1 for none; this process's
- *   own descriptor 3 is left alone.
+ * @param login The child's login, or `NO_LOGIN`; this process's own descriptor 3 is left alone.
  * @param on_stdout_line When set, called with each stdout line instead of keeping stdout whole (`stdout_` stays
  *   empty), as `on_stderr_line` is; a line longer than `STDOUT_LINE_BYTES` fails the run (`IO_FAILED`).
  * @param input What the child reads on stdin.
@@ -429,13 +443,12 @@ inline ChildResult run_child_windows(
  */
 inline ChildResult run_child(
   const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_stderr_line,
-  const std::vector<std::string>* environment = nullptr, int descriptor_3 = -1,
+  const std::vector<std::string>* environment = nullptr, const ChildLogin& login = NO_LOGIN,
   const std::function<void(const std::string&)>& on_stdout_line = {}, ChildInput input = ChildInput::NUL
 ) {
   ChildResult result;
 #if defined(_WIN32)
-  (void)descriptor_3;
-  result = run_child_windows(argv, on_stderr_line, environment, on_stdout_line, input);
+  result = run_child_windows(argv, on_stderr_line, environment, login, on_stdout_line, input);
   return result;
 #else
   if (argv.empty()) {
@@ -498,8 +511,8 @@ inline ChildResult run_child(
     if (error == 0) {
       error = posix_spawn_file_actions_adddup2(actions.get(), err_write.get(), STDERR_FILENO);
     }
-    if (error == 0 && descriptor_3 >= 0) {
-      error = posix_spawn_file_actions_adddup2(actions.get(), descriptor_3, 3);
+    if (error == 0 && login >= 0) {
+      error = posix_spawn_file_actions_adddup2(actions.get(), login, 3);
     }
     if (error == 0) {
       error = posix_spawnattr_setflags(attr.get(), flags);

@@ -20,6 +20,7 @@
 #include <chrono>
 #include <climits>
 #include <cstddef>
+#include <cstdio>
 #include <string>
 #include <utility>
 
@@ -59,7 +60,6 @@ inline std::string next_of(const std::string& code) {
   return {};
 }
 
-#if !defined(_WIN32)
 /** @brief Whether the last line given up on was cut part-way, so the next one starts on a fresh line. */
 inline bool& line_cut() noexcept {
   static bool cut = false;
@@ -73,21 +73,25 @@ inline bool& line_cut() noexcept {
  *   without blocking, though a whole line may not fit. A descriptor left non-blocking by the caller waits as a slow
  *   reader does.
  * @param line The line.
- * @param fd Where: stdout by default.
+ * @param out Where: stdout by default.
  * @return Whether it was written whole.
  */
-inline bool write_line(const std::string& line, int fd = STDOUT_FILENO) noexcept {
+inline bool write_line(const std::string& line, std::FILE* out = stdout) noexcept {
+#if defined(_WIN32)
+  return std::fwrite(line.data(), 1, line.size(), out) == line.size() && std::fflush(out) == 0;
+#else
+  const int fd = ::fileno(out);
   std::size_t written = 0;
-  const auto give_up = [&written, fd]() {
-    if (written > 0 && fd == STDOUT_FILENO) {
+  const auto give_up = [&written, out]() {
+    if (written > 0 && out == stdout) {
       line_cut() = true;
     }
     return false;
   };
   while (written < line.size()) {
     if (interrupted()) {
-      pollfd out{fd, POLLOUT, 0};
-      if (::poll(&out, 1, 1000) <= 0) {
+      pollfd ready{fd, POLLOUT, 0};
+      if (::poll(&ready, 1, 1000) <= 0) {
         return give_up();
       }
     }
@@ -99,8 +103,8 @@ inline bool write_line(const std::string& line, int fd = STDOUT_FILENO) noexcept
         continue;
       }
       if (errno == EAGAIN || errno == EWOULDBLOCK) {
-        pollfd out{fd, POLLOUT, 0};
-        if (::poll(&out, 1, interrupted() ? 1000 : -1) <= 0 && interrupted()) {
+        pollfd ready{fd, POLLOUT, 0};
+        if (::poll(&ready, 1, interrupted() ? 1000 : -1) <= 0 && interrupted()) {
           return give_up();
         }
         continue;
@@ -113,6 +117,7 @@ inline bool write_line(const std::string& line, int fd = STDOUT_FILENO) noexcept
     written += static_cast<std::size_t>(n);
   }
   return true;
+#endif
 }
 
 /** @brief The run's events on stdout; a line that cannot be written is remembered, and the run withdraws. */
@@ -205,7 +210,6 @@ inline int relay(const json::object& base, const Reply& reply) {
   }
   return write_run_reply(std::move(body), reply.exit_);
 }
-#endif
 
 } // namespace driver
 } // namespace cmdatl
