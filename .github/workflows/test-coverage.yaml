@@ -53,10 +53,6 @@ jobs:
       - name: atlbroker
         run: cargo build --release --locked --manifest-path atlbroker-src/Cargo.toml
 
-      # Eigen, which the generated drivers find themselves, on the system's paths.
-      - name: Eigen
-        run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
-
       # DuckDB's prebuilt C library, so the replay's store loader is covered.
       - name: DuckDB
         run: |

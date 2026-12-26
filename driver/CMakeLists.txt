@@ -47,7 +47,9 @@ target_include_directories(driver SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thi
 # toml++ is used header-only, as cmdatl itself uses it.
 target_compile_definitions(driver PRIVATE TOML_HEADER_ONLY=1)
 target_link_libraries(driver PRIVATE algotradelib::algotradelib)
-if(TARGET Eigen3::Eigen)
+if(CMDATL_EIGEN_DIR AND NOT TARGET Eigen3::Eigen)
+  target_include_directories(driver SYSTEM PRIVATE "${CMDATL_EIGEN_DIR}")
+elseif(TARGET Eigen3::Eigen)
   target_link_libraries(driver PRIVATE Eigen3::Eigen)
 endif()
 # A run on a built-in broker's account: the driver compiles the one client cmdatl wrote into broker.hpp, named by

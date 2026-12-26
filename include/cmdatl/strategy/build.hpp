@@ -54,6 +54,10 @@
 #if !defined(CMDATL_ALGOTRADELIB_VERSION)
 #define CMDATL_ALGOTRADELIB_VERSION ""
 #endif
+// The Eigen fetched with cmdatl; empty when it was installed.
+#if !defined(CMDATL_EIGEN_DIR)
+#define CMDATL_EIGEN_DIR ""
+#endif
 
 #if !defined(_WIN32)
 extern char** environ;
@@ -975,6 +979,7 @@ inline std::optional<Reply> build_driver(
       build_dir.string(),
       "-DCMAKE_BUILD_TYPE=Release",
       (stored ? "-DCMDATL_ALGOTRADELIB_DIR=" : "-DCMDATL_ALGOTRADELIB_VERSION=") + package,
+      "-DCMDATL_EIGEN_DIR=" CMDATL_EIGEN_DIR,
     };
     if (!request.broker_.empty()) {
       configure.push_back("-DCMDATL_DRIVER_BROKER=" + request.broker_);

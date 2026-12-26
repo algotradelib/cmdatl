@@ -4,7 +4,7 @@ project(cmdatl VERSION 0.0.0.9000 LANGUAGES CXX)
 
 option(CMDATL_BUILD_TESTS "Build the tests" OFF)
 option(CMDATL_BUILD_DRIVER_CHECKS "With the tests, compile the broker programs no test runs" ON)
-option(CMDATL_FETCH_DEPS "Fetch CLI11, toml++ and Catch2 with FetchContent when they are not installed" OFF)
+option(CMDATL_FETCH_DEPS "Fetch CLI11, toml++, Eigen and Catch2 with FetchContent when they are not installed" OFF)
 # Logins from environment variables (docs/logins.md); never in the Homebrew build.
 option(CMDATL_AUTH_ENV "Read broker logins from environment variables instead of the system's store" OFF)
 
@@ -41,6 +41,13 @@ endif()
 add_library(cmdatl_toml INTERFACE)
 target_include_directories(cmdatl_toml SYSTEM INTERFACE ${CMDATL_TOML_INCLUDE})
 target_compile_definitions(cmdatl_toml INTERFACE TOML_HEADER_ONLY=1)
+# Eigen, for the strategies that use it: only its headers, so its own CMake project is not run.
+find_package(Eigen3 CONFIG QUIET)
+if(NOT Eigen3_FOUND AND CMDATL_FETCH_DEPS)
+  FetchContent_Declare(eigen GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git GIT_TAG 5.0.1 GIT_SHALLOW TRUE
+    SOURCE_SUBDIR headers-only)
+  FetchContent_MakeAvailable(eigen)
+endif()
 
 # The starters `strategy new` writes, embedded as raw strings so the binary needs no file beside it.
 set(CMDATL_TEMPLATE_NAMES mean-reversion crossover momentum breakout)
@@ -188,7 +195,7 @@ target_include_directories(cmdatl_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/inc
 add_dependencies(cmdatl_core cmdatl_driver_files)
 # The package the run driver is built against: the one cmdatl itself was built against, never another.
 target_compile_definitions(cmdatl_core INTERFACE CMDATL_ALGOTRADELIB_DIR="${algotradelib_DIR}"
-  CMDATL_ALGOTRADELIB_VERSION="${algotradelib_VERSION}")
+  CMDATL_ALGOTRADELIB_VERSION="${algotradelib_VERSION}" CMDATL_EIGEN_DIR="${eigen_SOURCE_DIR}")
 target_link_libraries(cmdatl_core INTERFACE algotradelib::algotradelib CLI11::CLI11 cmdatl_toml)
 target_compile_definitions(cmdatl_core INTERFACE CMDATL_VERSION="${PROJECT_VERSION}")
 target_compile_options(cmdatl_core INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)

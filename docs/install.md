@@ -8,7 +8,7 @@ Export `CMAKE_PREFIX_PATH`, for a build of cmdatl from source and for every back
 `OPENSSL_ROOT_DIR`, `BOOST_ROOT`, `Boost_ROOT` and `Eigen3_ROOT` (and `DUCKDB_ROOT` for a store) each name one package's folder.
 Install Eigen if a strategy uses `roll_ols` with `build.indicators = "naive"`, or if a run spec's header includes Eigen.
 The Homebrew tap's cmdatl installs Eigen as a dependency, which CMake's usual search finds.
-A changed `Eigen3_ROOT` builds the program in a new cache entry, and `cmdatl cache clean` makes the next build look for Eigen again; either finds it only where it is installed.
+A changed `Eigen3_ROOT` builds the program in a new cache entry, and `cmdatl cache clean` makes the next build look for Eigen again.
 atlc only translates a program to C++; cmdatl builds that once per program, keeps the build, and replays it.
 A backtest that reads a Parquet store also needs DuckDB's C library, named by the `[build]` table's `duckdb` or by `DUCKDB_ROOT`.
 `cmdatl strategy reference` needs atlc only; `cmdatl strategy new` needs neither.
