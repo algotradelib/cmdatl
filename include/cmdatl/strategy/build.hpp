@@ -246,7 +246,7 @@ inline std::set<std::string> files_under(const std::filesystem::path& dir) {
     !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)
   ) {
     if (it->is_regular_file(ec)) {
-      out.insert(std::filesystem::relative(it->path(), dir, ec).generic_string());
+      out.insert(it->path().lexically_relative(dir).generic_string());
     }
   }
   return out;
