@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <iterator>
@@ -37,10 +36,6 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#endif
 
 namespace cmdatl {
 namespace spec {
@@ -2906,20 +2901,8 @@ inline Read read_text(const std::string& text, const std::string& file) {
  */
 inline Read read_file(const std::string& path, std::string& program) {
   Read read;
-#if defined(_WIN32)
   std::string text;
   const auto got = read_whole(path, MAX_SPEC_BYTES, text);
-#else
-  ScopedFd fd(open_lifted(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
-  if (fd.get() < 0) {
-    read.errors_.push_back(
-      Error::file(path, std::string("cannot read the run spec: ") + std::strerror(errno), "unreadable")
-    );
-    return read;
-  }
-  std::string text;
-  const auto got = read_whole(fd.get(), MAX_SPEC_BYTES, text);
-#endif
   if (got.status_ != FileRead::Status::OK) {
     read.errors_.push_back(Error::file(path, "cannot read the run spec: " + got.text(MAX_SPEC_BYTES), "unreadable"));
     return read;

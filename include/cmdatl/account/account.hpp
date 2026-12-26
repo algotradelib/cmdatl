@@ -810,12 +810,8 @@ private:
     const auto bad = [&path](const std::string& what) {
       return error_reply(Exit::FAILED, "mock.data", "the mock bars " + path + " " + what, "fix the bars file");
     };
-    ScopedFd fd(open_lifted(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
-    if (fd.get() < 0) {
-      return bad(std::string("cannot be opened: ") + std::strerror(errno));
-    }
     std::string text;
-    const auto read = read_whole(fd.get(), MAX_BARS_BYTES, text);
+    const auto read = read_whole(path, MAX_BARS_BYTES, text);
     if (read.status_ != FileRead::Status::OK) {
       return bad("were not read: " + read.text(MAX_BARS_BYTES));
     }

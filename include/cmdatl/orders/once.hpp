@@ -39,7 +39,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -49,12 +48,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 namespace cmdatl {
 namespace sending {
@@ -1009,17 +1002,13 @@ inline constexpr std::size_t MAX_APPROVAL_BYTES = 64u << 10;
 
 #if !defined(_WIN32)
 /**
- * @brief Reads the operator's approval file through one descriptor: a regular file, at most 64 KiB, read to its size.
+ * @brief Reads the operator's approval file: a regular file, at most 64 KiB, read to its size.
  * @param path The file.
  * @param text Where its bytes go.
  * @return Why it is refused, or empty.
  */
 inline std::string read_approval(const std::string& path, std::string& text) {
-  ScopedFd fd(open_lifted(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
-  if (fd.get() < 0) {
-    return "the approval file " + path + " cannot be opened: " + std::strerror(errno);
-  }
-  const auto read = read_whole(fd.get(), MAX_APPROVAL_BYTES, text);
+  const auto read = read_whole(path, MAX_APPROVAL_BYTES, text);
   if (read.status_ != FileRead::Status::OK) {
     return "the approval file " + path + " was not read: " + read.text(MAX_APPROVAL_BYTES);
   }

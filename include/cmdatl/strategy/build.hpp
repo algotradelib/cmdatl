@@ -208,25 +208,12 @@ inline std::vector<std::string> own_environment() {
   return out;
 }
 
-#if !defined(_WIN32)
-/**
- * @brief Reads a whole regular file, not followed through a link.
- * @param path The file.
- * @param text Set to its bytes.
- * @return Whether it was read.
- */
+/** @brief Reads a whole file; whether it was read. */
 inline bool read_file(const std::filesystem::path& path, std::string& text) {
-  ScopedFd fd(open_lifted(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
-  if (fd.get() < 0) {
-    return false;
-  }
-  struct stat info{};
-  if (::fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode)) {
-    return false;
-  }
-  return read_whole(fd.get(), static_cast<std::size_t>(info.st_size) + 1, text).status_ == FileRead::Status::OK;
+  return read_whole(path, text.max_size(), text).status_ == FileRead::Status::OK;
 }
 
+#if !defined(_WIN32)
 /**
  * @brief A temporary's name beside a file: `.<name>.<pid>.<16 hex>.tmp`, so no fixed name can block a later write.
  * @param target The file.
@@ -276,11 +263,6 @@ inline int replace_file(const std::filesystem::path& target, const std::string& 
 }
 
 #else
-/** @brief Reads a whole file; whether it was read. */
-inline bool read_file(const std::filesystem::path& path, std::string& text) {
-  return read_whole(path, text.max_size(), text).status_ == FileRead::Status::OK;
-}
-
 /** @brief Writes a file: 0, or an error number. */
 inline int replace_file(const std::filesystem::path& target, const std::string& text) {
   std::ofstream out(target, std::ios::binary);

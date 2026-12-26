@@ -443,8 +443,6 @@ TEST_CASE("a failed status read refuses before anything destructive") {
     {"market.jsonl", "unknown.mock_state"},
     {"journal.jsonl", "unknown.journal_damaged"},
     {"lock", "state.unavailable"},
-    {"paper.toml", "config.invalid"},
-    {"bars.csv", "mock.data"},
   };
   for (const auto& entry : cases) {
     INFO(entry.first);

@@ -30,11 +30,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 
 /** @brief The largest operator's file, in bytes. */
@@ -879,28 +874,13 @@ inline ConfigSnapshot load_operator_config() {
     snapshot.error_ = {"config.invalid", std::move(message), line, column};
     return snapshot;
   };
-#if defined(_WIN32)
   std::string text;
   const auto read = read_whole(snapshot.path_, MAX_CONFIG_BYTES, text);
-  if (read.error_ == ENOENT) {
+  if (read.error_ == ENOENT || read.error_ == ENOTDIR) {
     snapshot.state_ = ConfigSnapshot::State::MISSING;
     snapshot.error_ = {"config.missing", "CMDATL_CONFIG names " + snapshot.path_ + ", which does not exist", 0, 0};
     return snapshot;
   }
-#else
-  ScopedFd fd(open_lifted(named, O_RDONLY | O_NONBLOCK | O_CLOEXEC));
-  if (fd.get() < 0) {
-    const int error = errno;
-    if (error == ENOENT || error == ENOTDIR) {
-      snapshot.state_ = ConfigSnapshot::State::MISSING;
-      snapshot.error_ = {"config.missing", "CMDATL_CONFIG names " + snapshot.path_ + ", which does not exist", 0, 0};
-      return snapshot;
-    }
-    return invalid("the operator's file " + snapshot.path_ + " cannot be opened: " + std::strerror(error));
-  }
-  std::string text;
-  const auto read = read_whole(fd.get(), MAX_CONFIG_BYTES, text);
-#endif
   if (read.status_ != FileRead::Status::OK) {
     return invalid("the operator's file " + snapshot.path_ + " was not read: " + read.text(MAX_CONFIG_BYTES));
   }

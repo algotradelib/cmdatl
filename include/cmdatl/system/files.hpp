@@ -1,6 +1,6 @@
 #pragma once
 
-// Reading and writing the operator's file, the bars and the account's state files through descriptors, and where
+// Reading and writing the operator's file, the bars and the account's state files, and where
 // cmdatl's cache is.
 
 #include "./syscalls.hpp"
@@ -12,17 +12,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
+#include <system_error>
 
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#else
-#include <fstream>
-#include <iterator>
-#include <system_error>
 #endif
 
 namespace cmdatl {
@@ -268,21 +266,6 @@ inline bool single_regular(int fd, int& error) noexcept {
   error = 0;
   return S_ISREG(info.st_mode) && info.st_nlink == 1;
 }
-
-/**
- * @brief Flushes a directory's entries to disk, so a file created in it survives a killed process with its name.
- * @param dir The directory.
- * @return 0, or the error number.
- */
-inline int sync_directory(const std::string& dir) noexcept {
-  const int fd = open_lifted(dir.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY);
-  if (fd < 0) {
-    return errno;
-  }
-  const int synced = sys::fsync(fd) == 0 ? 0 : errno;
-  ::close(fd);
-  return synced;
-}
 #else
 /** @brief Creates a folder and its missing parents: 0, or the system's error number. */
 inline int make_private_folders(const std::filesystem::path& folder) {
@@ -290,22 +273,42 @@ inline int make_private_folders(const std::filesystem::path& folder) {
   std::filesystem::create_directories(folder, error);
   return error.value();
 }
-
-/** @brief Reads a whole file of at most `limit` bytes. */
-inline FileRead read_whole(const std::filesystem::path& path, std::size_t limit, std::string& out) {
-  FileRead read;
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
-    read.status_ = FileRead::Status::FAILED;
-    read.error_ = errno;
-    return read;
-  }
-  out.assign(std::istreambuf_iterator<char>(in), {});
-  if (out.size() > limit) {
-    read.status_ = FileRead::Status::TOO_LARGE;
-  }
-  return read;
-}
 #endif
+
+/**
+ * @brief Reads a regular file whole, following a link: its size first, then one read, which must end at that size.
+ * @param path The file.
+ * @param limit The largest size accepted.
+ * @param out Where the bytes go.
+ * @return How it ended.
+ */
+inline FileRead read_whole(const std::filesystem::path& path, std::size_t limit, std::string& out) {
+  std::error_code ec;
+  const auto status = std::filesystem::status(path, ec);
+  if (std::filesystem::exists(status) && !std::filesystem::is_regular_file(status)) {
+    return {FileRead::Status::NOT_REGULAR};
+  }
+  const auto size = std::filesystem::file_size(path, ec);
+  if (ec) {
+    return {FileRead::Status::FAILED, ec.default_error_condition().value()};
+  }
+  if (size > limit) {
+    return {FileRead::Status::TOO_LARGE};
+  }
+  errno = 0;
+  std::ifstream in(path, std::ios::binary);
+  // One byte more than the size, so a file that grew does not match.
+  out.resize(static_cast<std::size_t>(size) + 1);
+  in.read(out.data(), static_cast<std::streamsize>(out.size()));
+  if (!in.is_open() || in.bad()) {
+    return {FileRead::Status::FAILED, errno != 0 ? errno : EIO};
+  }
+  const auto got = static_cast<std::uintmax_t>(in.gcount());
+  out.resize(static_cast<std::size_t>(size));
+  if (got != size) {
+    return {got < size ? FileRead::Status::SHORT : FileRead::Status::CHANGED};
+  }
+  return {};
+}
 
 } // namespace cmdatl
