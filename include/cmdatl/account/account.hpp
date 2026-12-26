@@ -816,25 +816,18 @@ private:
   }
 
   /**
-   * @brief Opens a state file for a check, without following a link or blocking.
+   * @brief Checks a state file, no link followed.
    * @param name The file's name.
    * @param why Set to why it is refused.
    * @return Whether it is a regular file with one name.
    */
   bool state_file_ok(const std::string& name, std::string& why) const {
-    ScopedFd fd(open_lifted((dir() + "/" + name).c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
-    if (fd.get() < 0) {
-      why = name + " cannot be opened: " + std::strerror(errno);
-      return false;
+    std::error_code ec;
+    if (single_regular(dir() + "/" + name, ec)) {
+      return true;
     }
-    int error = 0;
-    if (!single_regular(fd.get(), error)) {
-      why = error != 0 ?
-        name + "'s status cannot be read: " + std::strerror(error) :
-        name + " is not a regular file with one name";
-      return false;
-    }
-    return true;
+    why = name + (ec ? "'s status cannot be read: " + ec.message() : " is not a regular file with one name");
+    return false;
   }
 
   /**

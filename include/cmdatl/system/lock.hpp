@@ -57,18 +57,14 @@ struct LockCalls {
 using LockIdentity = algotradelib::runner::LockIdentity;
 
 /**
- * @brief Reads the owner record beside a lock, without the lock: opened without following a link or blocking, a
- *   regular file of at most 4 KiB, one JSON object.
+ * @brief Reads the owner record beside a lock, without the lock: a regular file
+ *   with one name, of at most 4 KiB, one JSON object.
  * @param dir The account's directory.
  * @return The record, or nothing when it is absent or not readable as one.
  */
 inline std::optional<boost::json::object> read_owner_record(const std::string& dir) {
-  ScopedFd fd(open_lifted((dir + "/owner.json").c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
-  if (fd.get() < 0) {
-    return std::nullopt;
-  }
   std::string text;
-  if (read_whole(fd.get(), MAX_OWNER_BYTES, text).status_ != FileRead::Status::OK) {
+  if (read_state_file(dir + "/owner.json", MAX_OWNER_BYTES, text).status_ != FileRead::Status::OK) {
     return std::nullopt;
   }
   boost::system::error_code error;
@@ -249,28 +245,21 @@ inline bool write_owner_record(const OwnerLock& lock, const std::string& what) n
       {"since", algotradelib::format_iso8601_utc(std::chrono::system_clock::now())},
     };
     const auto text = boost::json::serialize(body) + "\n";
-    const auto temporary = lock.dir() + "/owner." + std::to_string(::getpid()) + ".tmp";
-    const auto record = lock.dir() + "/owner.json";
+    const std::filesystem::path temporary = lock.dir() + "/owner." + std::to_string(::getpid()) + ".tmp";
+    const std::filesystem::path record = lock.dir() + "/owner.json";
     if (!lock.still_at_path()) {
       return false;
     }
-    ScopedFd fd(open_lifted(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
-    if (fd.get() < 0) {
+    if (algotradelib::network::write_private_file(temporary, text) != 0) {
       return true;
     }
-    std::size_t written = 0;
-    const bool ok = write_whole(fd.get(), text.data(), text.size(), written) == 0;
-    fd.reset();
-    if (!ok) {
-      ::unlink(temporary.c_str());
-      return true;
-    }
+    std::error_code ec;
     if (!lock.still_at_path()) {
-      ::unlink(temporary.c_str());
+      std::filesystem::remove(temporary, ec);
       return false;
     }
-    if (sys::rename(temporary.c_str(), record.c_str()) != 0) {
-      ::unlink(temporary.c_str());
+    if (sys::rename(temporary, record)) {
+      std::filesystem::remove(temporary, ec);
     }
   } catch (...) {
     // A description only: an allocation failing here leaves the last holder's record.

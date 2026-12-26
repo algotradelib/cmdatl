@@ -286,24 +286,17 @@ public:
 
 #if !defined(_WIN32)
   /**
-   * @brief Reads the book in a directory: a missing file is an empty book; one that fails the descriptor checks or any
-   *   rule is an empty book marked damaged.
+   * @brief Reads the book in a directory: a missing file is an empty book; one that is no regular file with one name
+   *   or fails any rule is an empty book marked damaged.
    * @param dir The account's directory.
    * @return The book.
    */
   static PlanBook load(const std::string& dir) {
     PlanBook book(dir);
-    ScopedFd fd(open_lifted(book.path().c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    if (fd.get() < 0) {
-      book.damaged_ = errno != ENOENT;
-      return book;
-    }
-    int error = 0;
     std::string text;
-    if (
-      !single_regular(fd.get(), error) || read_whole(fd.get(), MAX_PLAN_BYTES, text).status_ != FileRead::Status::OK
-    ) {
-      book.damaged_ = true;
+    const auto read = read_state_file(book.path(), MAX_PLAN_BYTES, text);
+    if (read.status_ != FileRead::Status::OK) {
+      book.damaged_ = read.error_ != ENOENT;
       return book;
     }
     auto plans = parse(text);
@@ -427,35 +420,26 @@ public:
     const auto content = text();
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto salt = fnv1a(std::to_string(stamp) + "|" + std::to_string(::getpid()) + "|" + content);
-    const auto temporary = dir_ + "/plans." + std::to_string(::getpid()) + "." + hex_digits(salt, 16) + ".tmp";
+    const std::filesystem::path temporary =
+      dir_ + "/plans." + std::to_string(::getpid()) + "." + hex_digits(salt, 16) + ".tmp";
+    const std::filesystem::path book = path();
     if (!lock.still_at_path()) {
       written.lock_lost_ = true;
       return written;
     }
-    ScopedFd fd(open_lifted(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
-    if (fd.get() < 0) {
-      written.error_ = errno;
-      return written;
-    }
-    std::size_t count = 0;
-    int error = write_whole(fd.get(), content.data(), content.size(), count);
-    if (error == 0 && sys::fsync(fd.get()) != 0) {
-      error = errno;
-    }
-    fd.reset();
+    written.error_ = algotradelib::network::write_private_file(temporary, content);
     sys::kill_point("plans.written");
-    if (error == 0 && !lock.still_at_path()) {
-      ::unlink(temporary.c_str());
-      written.lock_lost_ = true;
+    if (written.error_ != 0) {
       return written;
     }
-    if (error == 0 && sys::rename(temporary.c_str(), path().c_str()) != 0) {
-      error = errno;
+    written.lock_lost_ = !lock.still_at_path();
+    if (!written.lock_lost_) {
+      written.error_ = sys::rename(temporary, book).default_error_condition().value();
     }
-    if (error != 0) {
-      ::unlink(temporary.c_str());
+    if (written.lock_lost_ || written.error_ != 0) {
+      std::error_code ec;
+      std::filesystem::remove(temporary, ec);
     }
-    written.error_ = error;
     return written;
   }
 #endif

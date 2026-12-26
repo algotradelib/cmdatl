@@ -1119,7 +1119,7 @@ OnceResult release(
     }
     result.released_ = wanted;
     const auto used = approval_file + ".used-" + std::to_string(once_detail::nanos(std::chrono::system_clock::now()));
-    if (sys::rename(approval_file.c_str(), used.c_str()) != 0) {
+    if (sys::rename(approval_file, used)) {
       result.approval_kept_ = true;
     }
     return answer(OnceExit::DONE, "released", "settled placement(s) that lacked verified settlement");
@@ -1154,7 +1154,7 @@ OnceResult release(
   }
   result.released_ = wanted;
   const auto used = approval_file + ".used-" + std::to_string(once_detail::nanos(std::chrono::system_clock::now()));
-  if (sys::rename(approval_file.c_str(), used.c_str()) != 0) {
+  if (sys::rename(approval_file, used)) {
     result.approval_kept_ = true;
   }
   return answer(OnceExit::DONE, "released", released);

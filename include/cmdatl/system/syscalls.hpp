@@ -7,11 +7,13 @@
 // its own definitions: so no translation unit sees both an inline definition and the test's, and no shipping binary
 // carries a fault switch.
 
+#include <filesystem>
+#include <system_error>
+
 #if !defined(_WIN32)
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
-#include <cstdio>
 
 namespace cmdatl {
 namespace sys {
@@ -34,37 +36,12 @@ ssize_t read(int fd, void* buffer, std::size_t size);
  */
 ssize_t write(int fd, const void* buffer, std::size_t size);
 /**
- * @brief `fsync(2)`, or the fault test's stand-in.
- * @param fd The descriptor.
- * @return As `fsync`.
- */
-int fsync(int fd);
-/**
- * @brief `ftruncate(2)`, or the fault test's stand-in.
- * @param fd The descriptor.
- * @param size The new size.
- * @return As `ftruncate`.
- */
-int ftruncate(int fd, off_t size);
-/**
- * @brief `rename(2)`, or the fault test's stand-in.
- * @param from The old name.
- * @param to The new name.
- * @return As `rename`.
- */
-int rename(const char* from, const char* to);
-/**
  * @brief `fstat(2)`, or the fault test's stand-in.
  * @param fd The descriptor.
  * @param info Where the status goes.
  * @return As `fstat`.
  */
 int fstat(int fd, struct stat* info);
-/**
- * @brief A point the fault test may kill the process at; nothing in cmdatl.
- * @param name The point, such as `advance.synced`.
- */
-void kill_point(const char* name);
 #else
 /**
  * @brief `read(2)`.
@@ -89,35 +66,6 @@ inline ssize_t write(int fd, const void* buffer, std::size_t size) {
 }
 
 /**
- * @brief `fsync(2)`.
- * @param fd The descriptor.
- * @return As `fsync`.
- */
-inline int fsync(int fd) {
-  return ::fsync(fd);
-}
-
-/**
- * @brief `ftruncate(2)`.
- * @param fd The descriptor.
- * @param size The new size.
- * @return As `ftruncate`.
- */
-inline int ftruncate(int fd, off_t size) {
-  return ::ftruncate(fd, size);
-}
-
-/**
- * @brief `rename(2)`.
- * @param from The old name.
- * @param to The new name.
- * @return As `rename`.
- */
-inline int rename(const char* from, const char* to) {
-  return std::rename(from, to);
-}
-
-/**
  * @brief `fstat(2)`.
  * @param fd The descriptor.
  * @param info Where the status goes.
@@ -126,23 +74,38 @@ inline int rename(const char* from, const char* to) {
 inline int fstat(int fd, struct stat* info) {
   return ::fstat(fd, info);
 }
-
-/**
- * @brief A point the fault test may kill the process at; nothing here.
- * @param name The point.
- */
-inline void kill_point(const char* name) noexcept {
-  (void)name;
-}
 #endif
 
 } // namespace sys
 } // namespace cmdatl
-#else
+#endif
+
 namespace cmdatl {
 namespace sys {
-/** @brief The fault test's point; there is no fault test on Windows. */
+
+#if defined(CMDATL_FAULT_HOOKS)
+/** @brief `std::filesystem::rename`, or the fault test's stand-in. @param from The old name. @param to The new name. */
+std::error_code rename(const std::filesystem::path& from, const std::filesystem::path& to);
+/** @brief `std::filesystem::symlink_status`, or the fault test's stand-in. @param path The path. @param ec The error. */
+std::filesystem::file_status symlink_status(const std::filesystem::path& path, std::error_code& ec) noexcept;
+/** @brief A point the fault test may kill the process at; nothing in cmdatl. @param name Such as `plans.written`. */
+void kill_point(const char* name);
+#else
+/** @brief `std::filesystem::rename`. @param from The old name. @param to The new name. @return The error, if any. */
+inline std::error_code rename(const std::filesystem::path& from, const std::filesystem::path& to) {
+  std::error_code ec;
+  std::filesystem::rename(from, to, ec);
+  return ec;
+}
+
+/** @brief `std::filesystem::symlink_status`. @param path The path. @param ec The error, if any. @return The status. */
+inline std::filesystem::file_status symlink_status(const std::filesystem::path& path, std::error_code& ec) noexcept {
+  return std::filesystem::symlink_status(path, ec);
+}
+
+/** @brief A point the fault test may kill the process at; nothing here. */
 inline void kill_point(const char*) noexcept {}
+#endif
+
 } // namespace sys
 } // namespace cmdatl
-#endif

@@ -394,7 +394,7 @@ TEST_CASE("KIS's setup builds its sessions without sending, and answers busy bes
   CHECK(code_of(ran.out_) == "busy.locked");
   CHECK(logins.asked_ == std::vector<std::string>{"kis/demo", "kis/real"});
   CHECK(std::filesystem::is_empty(tokens));
-  CHECK(std::filesystem::is_empty(fixture.paper_.dir() / "cache" / "cmdatl" / "calendars"));
+  CHECK(!std::filesystem::exists(fixture.paper_.dir() / "cache" / "cmdatl" / "calendars"));
 }
 
 TEST_CASE("every login refusal of KIS's setup is declared by the four reads") {

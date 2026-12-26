@@ -12,15 +12,13 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <unistd.h>
-#endif
 
 namespace cmdatl {
 
@@ -105,16 +103,17 @@ bool append_accepted(
     return false;
   }
   const auto text = accepted_line(scope, order);
-  const int fd = open_lifted(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
-  if (fd < 0) {
+  const std::filesystem::path file(path);
+  std::FILE* out = std::fopen(path.c_str(), "ab");
+  if (out == nullptr) {
     return false;
   }
-  int error = 0;
-  std::size_t written = 0;
-  const bool ok =
-    single_regular(fd, error) && write_whole(fd, text.data(), text.size(), written) == 0 && sys::fsync(fd) == 0;
-  ::close(fd);
-  return ok;
+  using std::filesystem::perms;
+  std::error_code ec;
+  std::filesystem::permissions(file, perms::owner_read | perms::owner_write, ec);
+  const bool ok = !ec && std::fwrite(text.data(), 1, text.size(), out) == text.size() &&
+    algotradelib::runner::journal_detail::flush_to_disk(out);
+  return std::fclose(out) == 0 && ok;
 }
 #endif
 
@@ -133,17 +132,10 @@ AcceptedRecord<Tag> read_accepted(const std::string& path, const std::string& sc
   (void)scope;
   return record;
 #else
-  const int fd = open_lifted(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-  if (fd < 0) {
-    record.ok_ = errno == ENOENT;
-    return record;
-  }
   std::string text;
-  int error = 0;
-  const bool whole =
-    single_regular(fd, error) && read_whole(fd, ACCEPTED_RECORD_MAX, text).status_ == FileRead::Status::OK;
-  ::close(fd);
-  if (!whole || (!text.empty() && text.back() != '\n')) {
+  const auto read = read_state_file(path, ACCEPTED_RECORD_MAX, text);
+  if (read.status_ != FileRead::Status::OK || (!text.empty() && text.back() != '\n')) {
+    record.ok_ = read.error_ == ENOENT;
     return record;
   }
   std::size_t start = 0;

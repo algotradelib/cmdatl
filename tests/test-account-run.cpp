@@ -3203,18 +3203,18 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
     const auto folder = dir.path() / "cache" / "cmdatl" / "tokens";
     CHECK(cmdatl::token_folder() == folder.string());
     const auto store = cmdatl::run_client_stores().tokens_;
+    const auto id = atl::network::token_identity("kis", "demo", "KEY");
+    {
+      const auto held = store->lock(id);
+      REQUIRE(held);
+      REQUIRE(!store->publish(id, {"fake-token", std::chrono::system_clock::now() + std::chrono::hours(1)}));
+    }
     for (const auto& made : {dir.path() / "cache", dir.path() / "cache" / "cmdatl", folder}) {
       INFO(made);
       REQUIRE(std::filesystem::is_directory(made));
       CHECK(
         (std::filesystem::status(made).permissions() & std::filesystem::perms::all) == std::filesystem::perms::owner_all
       );
-    }
-    const auto id = atl::network::token_identity("kis", "demo", "KEY");
-    {
-      const auto held = store->lock(id);
-      REQUIRE(held);
-      REQUIRE(!store->publish(id, {"fake-token", std::chrono::system_clock::now() + std::chrono::hours(1)}));
     }
     const auto token_file = folder / (id + ".token");
     CHECK(

@@ -59,7 +59,7 @@ inline std::string token_store_next(const std::string& reason, const std::string
   return "the operator checks " + folder + ", then " + then;
 }
 
-/** @brief How reading a whole file through its descriptor ended. */
+/** @brief How reading a whole file ended. */
 struct FileRead {
   /** @brief What happened. */
   enum class Status {
@@ -249,21 +249,6 @@ inline int write_whole(int fd, const char* data, std::size_t size, std::size_t& 
   return 0;
 }
 
-/**
- * @brief Whether a descriptor's file is a regular file with one name.
- * @param fd The descriptor.
- * @param error Set to the error number when its status cannot be read.
- * @return Whether it is; false when its status cannot be read.
- */
-inline bool single_regular(int fd, int& error) noexcept {
-  struct stat info{};
-  if (sys::fstat(fd, &info) != 0) {
-    error = errno;
-    return false;
-  }
-  error = 0;
-  return S_ISREG(info.st_mode) && info.st_nlink == 1;
-}
 #endif
 
 /**
@@ -300,6 +285,32 @@ inline FileRead read_whole(const std::filesystem::path& path, std::size_t limit,
     return {got < size ? FileRead::Status::SHORT : FileRead::Status::CHANGED};
   }
   return {};
+}
+
+/**
+ * @brief Whether a path, no link followed, is a regular file with one name.
+ * @param path The path.
+ * @param ec Set when its status cannot be read, also when nothing is there.
+ * @return Whether it is.
+ */
+inline bool single_regular(const std::filesystem::path& path, std::error_code& ec) noexcept {
+  return std::filesystem::is_regular_file(sys::symlink_status(path, ec)) &&
+    std::filesystem::hard_link_count(path, ec) == 1;
+}
+
+/**
+ * @brief `read_whole` for a file of the account's folder: a link or a file with a second name is `NOT_REGULAR`.
+ * @param path The file.
+ * @param limit The largest size accepted.
+ * @param out Where the bytes go.
+ * @return How it ended; `FAILED` with `ENOENT` when there is none.
+ */
+inline FileRead read_state_file(const std::filesystem::path& path, std::size_t limit, std::string& out) {
+  std::error_code ec;
+  if (!single_regular(path, ec)) {
+    return {ec ? FileRead::Status::FAILED : FileRead::Status::NOT_REGULAR, ec.default_error_condition().value()};
+  }
+  return read_whole(path, limit, out);
 }
 
 } // namespace cmdatl

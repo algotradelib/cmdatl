@@ -35,7 +35,7 @@ namespace fault {
 
 /** @brief One injected failure: which call, on which file, how, after how many matching calls, how many times. */
 struct Plan {
-  /** @brief `read`, `write`, `fsync`, `ftruncate`, `rename` or `fstat`; empty for none. */
+  /** @brief `read`, `write`, `rename` or `fstat` (a status read, by descriptor or path); empty for none. */
   std::string call_;
   /** @brief The file's name the call is on (its last component); empty for any. */
   std::string file_;
@@ -103,10 +103,10 @@ inline std::string name_of(int fd) {
 
 /**
  * @brief Replaces the `lock` beside a descriptor's file with a new file, as another process taking the account would.
- * @param fd The descriptor.
+ * @param file The file.
  */
-inline void replace_lock_beside(int fd) {
-  const auto dir = path_of(fd).parent_path();
+inline void replace_lock_beside(const std::filesystem::path& file) {
+  const auto dir = file.parent_path();
   const auto fresh = dir / "lock.replacement";
   {
     std::ofstream out(fresh);
@@ -200,34 +200,33 @@ ssize_t write(int fd, const void* buffer, std::size_t size) {
   return ::write(fd, buffer, size);
 }
 
-int fsync(int fd) {
-  if (fault::hit("fsync", fault::name_of(fd))) {
-    errno = fault::plan.error_;
-    return -1;
+std::error_code rename(const std::filesystem::path& from, const std::filesystem::path& to) {
+  if (fault::hit("rename", to.filename().string())) {
+    return {fault::plan.error_, std::generic_category()};
   }
-  return ::fsync(fd);
+  std::error_code ec;
+  std::filesystem::rename(from, to, ec);
+  return ec;
 }
 
-int ftruncate(int fd, off_t size) {
-  if (fault::hit("ftruncate", fault::name_of(fd))) {
-    errno = fault::plan.error_;
-    return -1;
+std::filesystem::file_status symlink_status(const std::filesystem::path& path, std::error_code& ec) noexcept {
+  if (fault::hit("fstat", path.filename().string())) {
+    if (fault::plan.mode_ != "replace-lock") {
+      ec = {fault::plan.error_, std::generic_category()};
+      return {};
+    }
+    fault::replace_lock_beside(path);
+    if (fault::after_replace) {
+      fault::after_replace();
+    }
   }
-  return ::ftruncate(fd, size);
-}
-
-int rename(const char* from, const char* to) {
-  if (fault::hit("rename", std::filesystem::path(to).filename().string())) {
-    errno = fault::plan.error_;
-    return -1;
-  }
-  return std::rename(from, to);
+  return std::filesystem::symlink_status(path, ec);
 }
 
 int fstat(int fd, struct stat* info) {
   if (fault::hit("fstat", fault::name_of(fd))) {
     if (fault::plan.mode_ == "replace-lock") {
-      fault::replace_lock_beside(fd);
+      fault::replace_lock_beside(fault::path_of(fd));
       if (fault::after_replace) {
         fault::after_replace();
       }
@@ -1096,8 +1095,8 @@ TEST_CASE("a former lock holder never publishes its plan book over a newer holde
         std::vector<std::string>{"order", "plan", "005930", "--target", "20", "--limit", "75000"};
       Answer answer;
       if (std::string(when) == "before the save") {
-        // The book's third status read comes after it was read, before it is written.
-        const fault::Scoped scoped({"fstat", "plans.json", "replace-lock", 2, 1, 0});
+        // The book's status read comes before the book is read, and both before it is written.
+        const fault::Scoped scoped({"fstat", "plans.json", "replace-lock", 0, 1, 0});
         fault::after_replace = newer_holder;
         answer = ask_checked(fixture, line);
         REQUIRE(fault::injected == 1);
