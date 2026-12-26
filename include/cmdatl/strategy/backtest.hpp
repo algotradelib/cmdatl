@@ -16,15 +16,13 @@
 #include "./strategy.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
+#include <random>
 #include <string>
 #include <system_error>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <stdlib.h>
-#endif
 
 namespace cmdatl {
 
@@ -155,7 +153,7 @@ inline std::optional<json::object> read_fetch_outcome(const std::filesystem::pat
 class ScratchCopy {
 public:
   /**
-   * @brief Makes it: `<cache>/cmdatl/backtests/XXXXXX`, private.
+   * @brief Makes it: `<cache>/cmdatl/backtests/<8 random hex digits>`.
    * @param root The drivers' cache root (`<cache>/cmdatl/drivers`).
    */
   explicit ScratchCopy(const std::string& root) {
@@ -163,14 +161,15 @@ public:
     if (make_private_folders(parent) != 0) {
       return;
     }
-    std::string pattern = (parent / "XXXXXX").string();
-#if defined(_WIN32)
+    std::random_device random;
     std::error_code ec;
-    if (::_mktemp_s(pattern.data(), pattern.size() + 1) == 0 && std::filesystem::create_directory(pattern, ec)) {
-#else
-    if (::mkdtemp(pattern.data()) != nullptr) {
-#endif
-      path_ = pattern;
+    // Another name when one is taken.
+    while (path_.empty() && !ec) {
+      char name[9];
+      std::snprintf(name, sizeof name, "%08x", random());
+      if (std::filesystem::create_directory(parent / name, ec)) {
+        path_ = parent / name;
+      }
     }
   }
 

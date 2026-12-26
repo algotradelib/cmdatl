@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <random>
 #include <regex>
 #include <set>
 #include <string>
@@ -44,7 +45,6 @@
 #include <vector>
 
 #if !defined(_WIN32)
-#include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -80,24 +80,18 @@ inline bool valid_offset(const std::string& text) {
 }
 
 /**
- * @brief A fresh run id: `r` and 12 lowercase hex digits from 6 random bytes; no clock in it.
- * @return The id, or nothing when no random bytes could be read.
+ * @brief A fresh run id: `r` and 12 random lowercase hex digits; no clock in it.
+ * @return The id, or nothing when the system gives no random numbers.
  */
 inline std::optional<std::string> new_run_id() {
-#if defined(_WIN32)
-  return std::nullopt;
-#else
-  ScopedFd fd(open_lifted("/dev/urandom", O_RDONLY | O_CLOEXEC));
-  unsigned char bytes[6];
-  if (fd.get() < 0 || ::read(fd.get(), bytes, sizeof bytes) != static_cast<ssize_t>(sizeof bytes)) {
+  try {
+    std::random_device random;
+    char text[16];
+    std::snprintf(text, sizeof text, "r%08x%04x", random(), random() & 0xffffu);
+    return std::string(text);
+  } catch (const std::exception&) {
     return std::nullopt;
   }
-  char text[16];
-  std::snprintf(
-    text, sizeof text, "r%02x%02x%02x%02x%02x%02x", bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]
-  );
-  return std::string(text);
-#endif
 }
 
 #if !defined(_WIN32)
