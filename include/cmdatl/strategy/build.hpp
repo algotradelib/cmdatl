@@ -70,6 +70,7 @@ inline const std::vector<std::string> KEY_VARIABLES{
   "LDFLAGS",
   "CMAKE_GENERATOR",
   "CMAKE_TOOLCHAIN_FILE",
+  "CMAKE_PREFIX_PATH",
   "OPENSSL_ROOT_DIR",
   "BOOST_ROOT",
   "Boost_ROOT",
@@ -163,7 +164,7 @@ inline std::string shape_name(
 
 /**
  * @brief The environment a build's children run with: cmdatl's own, without the locators the key does not hold
- *   (`CMAKE_PREFIX_PATH` and every other `*_ROOT` or `*_DIR` variable), so a package's dependencies are never found
+ *   (every other `*_ROOT` or `*_DIR` variable), so a package's dependencies are never found
  *   through a variable that does not name the shape.
  * @param entries The environment, `NAME=VALUE`.
  * @param kept Further variables the shape's key holds, kept too.
@@ -180,7 +181,7 @@ inline std::vector<std::string> child_environment(
     const auto ends = [&name](const std::string& suffix) {
       return name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
     };
-    if (!keyed && (name == "CMAKE_PREFIX_PATH" || ends("_ROOT") || ends("_DIR"))) {
+    if (!keyed && (ends("_ROOT") || ends("_DIR"))) {
       continue;
     }
     out.push_back(entry);

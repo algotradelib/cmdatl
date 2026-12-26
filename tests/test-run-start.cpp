@@ -586,7 +586,7 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
     env = {{name, ""}};
     CHECK(build::shape_name("/p/a.atls", "A", "incremental", lookup, "/pkg") != base);
   }
-  env = {{"CMAKE_PREFIX_PATH", "/x"}, {"PATH", "/y"}};
+  env = {{"PATH", "/y"}};
   CHECK(build::shape_name("/p/a.atls", "A", "incremental", lookup, "/pkg") == base);
   // The order stream is its own shape on a broker's account, and changes nothing where it is not built.
   build::Request request{"atlc", "1", "/p/a.atls", "A", "incremental"};
@@ -613,7 +613,12 @@ TEST_CASE("a build's children run without the locators the key does not hold") {
     {"PATH=/bin", "CMAKE_PREFIX_PATH=/x", "algotradelib_DIR=/y", "ALGOTRADELIB_ROOT=/z", "OPENSSL_ROOT_DIR=/o",
       "BOOST_ROOT=/b", "Foo_DIR=/f", "HOME=/h", "CXX=clang++"}
   );
-  CHECK(out == std::vector<std::string>{"PATH=/bin", "OPENSSL_ROOT_DIR=/o", "BOOST_ROOT=/b", "HOME=/h", "CXX=clang++"});
+  CHECK(
+    out ==
+    std::vector<std::string>{
+      "PATH=/bin", "CMAKE_PREFIX_PATH=/x", "OPENSSL_ROOT_DIR=/o", "BOOST_ROOT=/b", "HOME=/h", "CXX=clang++"
+    }
+  );
 }
 
 TEST_CASE("the build writes a file only when its bytes change, and clears a killed build's temporaries") {

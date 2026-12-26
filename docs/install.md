@@ -3,10 +3,10 @@
 Backtests and runs compile each strategy at run time, so they also need CMake and a C++17 compiler, the algotradelib cmdatl was built against, and `atlc`, the atls compiler, on `PATH` or named by `CMDATL_ATLC` ([its install](https://github.com/algotradelib/atlc#install): `cargo install --git https://github.com/algotradelib/atlc`, with a Rust toolchain).
 Those builds find algotradelib where cmdatl was built against it.
 When it is not there, as with a downloaded cmdatl, CMake searches for exactly the same version, also beside each `bin` folder on `PATH`: with `~/.local/bin` on `PATH`, in `~/.local/lib/cmake/algotradelib`.
-Neither goes through `CMAKE_PREFIX_PATH`: of the variables that locate packages they pass on only `OPENSSL_ROOT_DIR`, `BOOST_ROOT`, `Boost_ROOT` and `Eigen3_ROOT` (and `DUCKDB_ROOT` for a store).
-Export them, for a build of cmdatl from source and for every backtest and run, only when OpenSSL, Boost or Eigen live outside the library's prefix and the system's paths.
+CMake finds Boost, OpenSSL and Eigen in the prefix algotradelib is installed in, in `CMAKE_PREFIX_PATH`, and in the system's paths.
+Export `CMAKE_PREFIX_PATH`, for a build of cmdatl from source and for every backtest and run, only when they live elsewhere; a changed value builds each strategy once more.
+`OPENSSL_ROOT_DIR`, `BOOST_ROOT`, `Boost_ROOT` and `Eigen3_ROOT` (and `DUCKDB_ROOT` for a store) each name one package's folder.
 Install Eigen if a strategy uses `roll_ols` with `build.indicators = "naive"`, or if a run spec's header includes Eigen.
-A fresh build finds Eigen in `Eigen3_ROOT`, then in the prefix algotradelib is installed in, then in CMake's usual locations.
 The Homebrew tap's cmdatl installs Eigen as a dependency, which CMake's usual search finds.
 A changed `Eigen3_ROOT` builds the program in a new cache entry, and `cmdatl cache clean` makes the next build look for Eigen again; either finds it only where it is installed.
 atlc only translates a program to C++; cmdatl builds that once per program, keeps the build, and replays it.
