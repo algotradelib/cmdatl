@@ -79,7 +79,11 @@ inline std::optional<std::string> cache_dir() {
  * @return The reply.
  */
 inline Reply unresolved_reply() {
+#if defined(_WIN32)
+  return error_reply(Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor LOCALAPPDATA is an absolute path");
+#else
   return error_reply(Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor HOME names an absolute directory");
+#endif
 }
 
 /**

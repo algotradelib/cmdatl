@@ -46,6 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/algotradelib/install/main/install.s
 This installs cmdatl with the atlc and algotradelib it needs.
 The [installer](https://github.com/algotradelib/install) has the supported systems, the options and what else to install.
 [Broker logins](docs/logins.md) are in the keychain on macOS and in environment variables on Linux.
+On Windows, build cmdatl from source: this version [backtests strategies on CSV files](docs/install.md#windows) there, and does not trade yet.
 
 ## Documentation
 

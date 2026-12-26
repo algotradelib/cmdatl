@@ -472,7 +472,11 @@ inline std::optional<Reply> driver_argv(
     const auto root = build::cache_root();
     if (!root) {
       return error_reply(
+#if defined(_WIN32)
+        Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor LOCALAPPDATA is an absolute path"
+#else
         Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor HOME names an absolute directory"
+#endif
       );
     }
     scratch.emplace(*root);

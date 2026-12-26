@@ -700,7 +700,11 @@ inline std::vector<Command> command_list() {
 
   add(make_command({"cache", "dir"}, "Cache", "where cmdatl's build cache is")
     .example("cmdatl cache dir")
+#if defined(_WIN32)
+    .returns("path", "the cache's folder: $XDG_CACHE_HOME/cmdatl, else %LOCALAPPDATA%/cmdatl")
+#else
     .returns("path", "the cache's folder: $XDG_CACHE_HOME/cmdatl, else ~/.cache/cmdatl")
+#endif
     .error("cache.unavailable")
     .error("unavailable.platform")
     .runs([](const Invocation&, const Table&, Output&) {

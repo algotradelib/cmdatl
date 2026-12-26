@@ -1,4 +1,5 @@
 # Builds cmdatl against the installed algotradelib and atlc that the organization's actions pull, and runs the whole suite, the real-atlc acceptance cases included (a skipped one fails the job).
+# On Windows it runs test-windows alone, whose cases include a backtest with the real atlc: the other test programs do not compile there yet.
 on:
   workflow_dispatch:
   push:
@@ -40,6 +41,7 @@ jobs:
         config:
           - {os: ubuntu-latest}
           - {os: macos-latest}
+          - {os: windows-latest}
 
     name: ${{ matrix.config.os }}
 
@@ -54,11 +56,13 @@ jobs:
 
       # atlbroker and its examples from one commit, built here: its package carries no examples, and its tag can lag.
       - uses: actions/checkout@v7
+        if: runner.os != 'Windows'
         with:
           repository: algotradelib/atlbroker
           path: atlbroker-src
 
       - name: atlbroker
+        if: runner.os != 'Windows'
         run: cargo build --release --locked --manifest-path atlbroker-src/Cargo.toml
 
       # Eigen, which the generated drivers find themselves (naive roll_ols, headers that include it): on Linux on the
@@ -75,6 +79,7 @@ jobs:
 
       # DuckDB's prebuilt C library, for the replay's store loader (test-replay-store) and the store backtests.
       - name: DuckDB
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           case "$RUNNER_OS" in Linux) z=libduckdb-linux-amd64.zip ;; macOS) z=libduckdb-osx-universal.zip ;; esac
@@ -90,6 +95,7 @@ jobs:
             CMDATL_BUILD_TESTS=ON
             CMDATL_FETCH_DEPS=ON
             "CMAKE_PREFIX_PATH=${{ steps.atl.outputs.path }}"
+          build-args: ${{ runner.os == 'Windows' && '--config Release' || '' }}
 
       - uses: threeal/ctest-action@v1.1.0
         env:
@@ -99,10 +105,12 @@ jobs:
           CMDATL_TEST_ATLBROKER_EXAMPLES: ${{ github.workspace }}/atlbroker-src/examples
         with:
           test-dir: build
+          build-config: ${{ runner.os == 'Windows' && 'Release' || '' }}
           args: -E ^test-acceptance$
 
       # ctest passes test-acceptance when only some of its cases skip; the script fails on any skipped case.
       - name: Acceptance
+        if: runner.os != 'Windows'
         env:
           CMDATL_TEST_ATLC: ${{ steps.atlc.outputs.atlc }}
           CMDATL_TEST_PREFIX: ${{ steps.atl.outputs.path }}
