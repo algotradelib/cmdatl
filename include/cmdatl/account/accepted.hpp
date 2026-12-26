@@ -109,9 +109,12 @@ bool append_accepted(
   }
   using std::filesystem::perms;
   std::error_code ec;
-  std::filesystem::permissions(file, perms::owner_read | perms::owner_write, ec);
-  const bool ok = !ec && std::fwrite(text.data(), 1, text.size(), out) == text.size() &&
-    algotradelib::runner::journal_detail::flush_to_disk(out);
+  bool ok = single_regular(file, ec);
+  if (ok) {
+    std::filesystem::permissions(file, perms::owner_read | perms::owner_write, ec);
+    ok = !ec && std::fwrite(text.data(), 1, text.size(), out) == text.size() &&
+      algotradelib::runner::journal_detail::flush_to_disk(out);
+  }
   return std::fclose(out) == 0 && ok;
 }
 
