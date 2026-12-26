@@ -1069,6 +1069,32 @@ TEST_CASE("cache clean clears each build under its lock and nothing else, never 
   CHECK(slurp(drivers / "CACHEDIR.TAG").rfind("Signature: 8a477f597d28d172789f06886806bc55\n", 0) == 0);
 }
 
+TEST_CASE("cache clean reports a build it cannot clear and goes on with the next") {
+  const ScratchDir dir;
+  const ScopedVariable cache("XDG_CACHE_HOME", (dir.path() / "cache").string());
+  const auto drivers = dir.path() / "cache" / "cmdatl" / "drivers";
+  const auto stuck = drivers / "Dip-0123456789abcdef";
+  const auto next = drivers / "Dip-fedcba9876543210";
+  for (const auto& shape : {stuck, next}) {
+    std::filesystem::create_directories(shape / "build" / "deep");
+    spit(shape / "lock", "");
+    spit(shape / "build" / "deep" / "driver", "x");
+  }
+  ::chmod((stuck / "build" / "deep").c_str(), 0500);
+  // Root deletes the file anyway: then nothing to check.
+  if (::access((stuck / "build" / "deep").c_str(), W_OK) != 0) {
+    const auto ran = run({"--json", "cache", "clean"});
+    CHECK(ran.exit_ == 1);
+    CHECK(code_of(ran.out_) == "cache.partial");
+    const auto reply = reply_of(ran.out_);
+    CHECK(reply.at("cleared").as_int64() == 1);
+    REQUIRE(reply.at("failed").as_array().size() == 1);
+    CHECK(reply.at("failed").at(0).at("path").as_string() == stuck.string());
+    CHECK(!std::filesystem::exists(next / "build"));
+  }
+  ::chmod((stuck / "build" / "deep").c_str(), 0700);
+}
+
 TEST_CASE("cache clean refuses a drivers folder that is a link and touches nothing") {
   const ScratchDir dir;
   const ScopedVariable cache("XDG_CACHE_HOME", (dir.path() / "cache").string());

@@ -6,46 +6,24 @@
 // A clean touches only what looks like a shape `build_driver` makes under `drivers/`: a real directory named as
 // `shape_name` names one, holding its `lock`. Under that lock, taken without waiting, it removes the shape's `src/`,
 // `next/` and `build/`, which the next build of the shape makes again; the shape's folder and its lock stay, so a build
-// waiting on the lock gets the same file when the clean lets go. Every step goes through descriptors opened without
-// following a link, from the validated `drivers/` down, and never enters a directory on another file system than
-// `drivers/`'s. A name and a lock show the layout, not who made it: `drivers/` is reserved for cmdatl's builds, as the
-// docs say.
+// waiting on the lock gets the same file when the clean lets go. A name and a lock show the layout, not who made it:
+// `drivers/` is reserved for cmdatl's builds, as the docs say.
 
 #include "../core/reply.hpp"
-#include "../system/files.hpp"
+#include "../system/lock.hpp"
 #include "../system/process.hpp"
 #include "./build.hpp"
 #include "./spec.hpp"
 
 #include <algorithm>
-#include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
-// openat2(2), Linux 5.6 and later: its RESOLVE_NO_XDEV refuses to cross any mount, a bind mount of the same file
-// system included, which a device number cannot show.
-#if defined(__linux__) && defined(__has_include)
-#if __has_include(<linux/openat2.h>)
-#include <linux/openat2.h>
-#include <sys/syscall.h>
-#if defined(SYS_openat2)
-#define CMDATL_HAS_OPENAT2 1
-#endif
-#endif
-#endif
 
 namespace cmdatl {
 namespace cache {
@@ -55,9 +33,6 @@ inline constexpr const char* BUCKETS[] = {"drivers", "backtests", "calendars", "
 
 /** @brief The folders inside a shape that a clean removes: what the next build makes again. */
 inline constexpr const char* CLEARED_FOLDERS[] = {"src", "next", "build"};
-
-/** @brief How deep a removal or a measurement goes before it stops with an error. */
-inline constexpr int MAX_DEPTH = 128;
 
 /** @brief What `cache.partial` tells its caller to do. */
 inline constexpr const char* PARTIAL_NEXT = "read failed[].error; a permission error needs the operator";
@@ -84,14 +59,6 @@ inline Reply unresolved_reply() {
 #else
   return error_reply(Exit::FAILED, "cache.unavailable", "neither XDG_CACHE_HOME nor HOME names an absolute directory");
 #endif
-}
-
-/**
- * @brief The refusal on a platform the cache commands do not run on.
- * @return The reply.
- */
-inline Reply platform_reply() {
-  return error_reply(Exit::FAILED, "unavailable.platform", "the cache commands run on macOS and Linux only");
 }
 
 /**
@@ -125,186 +92,21 @@ inline Reply dir_reply() {
   return reply;
 }
 
-#if !defined(_WIN32)
-/** @brief Closes a directory stream, its descriptor with it. */
-struct DirCloser {
-  /**
-   * @brief Closes it.
-   * @param stream The stream.
-   */
-  void operator()(DIR* stream) const noexcept {
-    ::closedir(stream);
-  }
-};
-
-/** @brief Why a walk stopped at a directory nested too deep. */
-inline constexpr const char* TOO_DEEP = "more than 128 folders deep; not entered";
-static_assert(MAX_DEPTH == 128, "TOO_DEEP names MAX_DEPTH");
-
-/** @brief Why a clean stopped at a directory on another file system than `drivers/`. */
-inline constexpr const char* OTHER_FILE_SYSTEM = "on another file system (a mount); not entered";
-
-/** @brief Why a clean stopped at a mount point openat2 refused to cross. */
-inline constexpr const char* MOUNT_POINT = "crosses a mount point; not entered";
-
-/** @brief Why a clean on Linux refuses to start without openat2. */
-inline constexpr const char* NO_OPENAT2 =
-  "this system cannot check mount points (openat2, Linux 5.6 or later, is unavailable)";
-
 /**
- * @brief The names in a directory, but `.` and `..`, sorted.
- * @param dir The directory's descriptor, which stays open.
- * @param names Set to the names.
- * @return 0, or the error number.
+ * @brief Whether a path is a real folder, not a link to one.
+ * @param path The path.
+ * @param why Set to the reason it is not; left empty when nothing is there.
+ * @return Whether it is.
  */
-inline int names_in(int dir, std::vector<std::string>& names) {
-  names.clear();
-  const int copy = ::fcntl(dir, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-  if (copy < 0) {
-    return errno;
+inline bool real_folder(const std::filesystem::path& path, std::string& why) {
+  std::error_code ec;
+  const auto status = std::filesystem::symlink_status(path, ec);
+  if (!std::filesystem::status_known(status)) {
+    why = ec.message();
+  } else if (std::filesystem::exists(status) && !std::filesystem::is_directory(status)) {
+    why = "it is not a directory (or is a symbolic link)";
   }
-  const std::unique_ptr<DIR, DirCloser> stream(::fdopendir(copy));
-  if (!stream) {
-    const int error = errno;
-    ::close(copy);
-    return error;
-  }
-  int error = 0;
-  for (;;) {
-    errno = 0;
-    const dirent* entry = ::readdir(stream.get());
-    if (entry == nullptr) {
-      error = errno;
-      break;
-    }
-    const std::string name = entry->d_name;
-    if (name != "." && name != "..") {
-      names.push_back(name);
-    }
-  }
-  std::sort(names.begin(), names.end());
-  return error;
-}
-
-/**
- * @brief Opens a directory inside another, never through a link.
- * @param parent The parent's descriptor.
- * @param name The directory's name.
- * @return The descriptor, or -1 with `errno` set (`ELOOP` or `ENOTDIR` for a link or another kind of file).
- */
-inline int open_directory_at(int parent, const std::string& name) noexcept {
-  return openat_lifted(parent, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-}
-
-/** @brief How a clean opens a directory below `drivers/`. */
-inline constexpr int DIRECTORY_FLAGS = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
-
-/** @brief How a clean opens a shape's lock: never created, never through a link, never blocking on a FIFO. */
-inline constexpr int LOCK_FLAGS = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
-
-/**
- * @brief Opens a file or a directory inside a directory for a clean, never through a link nor across a mount: on Linux
- *   only with openat2's `RESOLVE_NO_XDEV`, which sees a bind mount of the same file system (without openat2 it opens
- *   nothing: `ENOSYS`); elsewhere with `openat`, and the caller compares devices.
- * @param parent The parent's descriptor.
- * @param name The name.
- * @param flags The open flags: `DIRECTORY_FLAGS` or `LOCK_FLAGS`.
- * @return The descriptor, or -1 with `errno` set (`EXDEV` for a mount point, `ENOSYS` without openat2).
- */
-inline int open_inside(int parent, const std::string& name, int flags) noexcept {
-#if defined(CMDATL_HAS_OPENAT2)
-  open_how how{};
-  how.flags = static_cast<std::uint64_t>(flags);
-  how.resolve = RESOLVE_NO_XDEV | RESOLVE_NO_SYMLINKS;
-  const int fd = static_cast<int>(::syscall(SYS_openat2, parent, name.c_str(), &how, sizeof how));
-  if (fd < 0 || fd > STDERR_FILENO) {
-    return fd;
-  }
-  const int lifted = ::fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-  const int error = errno;
-  ::close(fd);
-  errno = error;
-  return lifted;
-#elif defined(__linux__)
-  (void)parent;
-  (void)name;
-  (void)flags;
-  errno = ENOSYS;
-  return -1;
-#else
-  return openat_lifted(parent, name.c_str(), flags);
-#endif
-}
-
-/**
- * @brief Why a clean could not open a directory.
- * @param error The error number.
- * @return The text: `MOUNT_POINT` for a mount point, `NO_OPENAT2` without openat2.
- */
-inline std::string open_failure(int error) {
-  if (error == EXDEV) {
-    return MOUNT_POINT;
-  }
-  return error == ENOSYS ? std::string(NO_OPENAT2) + "; not entered" : std::string(std::strerror(error));
-}
-
-/**
- * @brief Removes a directory and everything in it, relative to its parent's descriptor: a link inside is removed as a
- *   link, never followed, and a directory on another file system than `drivers/` is never entered; it goes on past a
- *   failure and removes what it can.
- * @param parent The parent's descriptor.
- * @param name The directory's name.
- * @param path The directory's path in the shape, for a failure's text.
- * @param depth How deep this directory is.
- * @param device The file system of `drivers/`.
- * @param failure Set to the first failure, `<path>: <reason>`, when it is empty.
- * @return Whether the directory was removed whole.
- */
-inline bool remove_tree(
-  int parent, const std::string& name, const std::string& path, int depth, dev_t device, std::string& failure
-) {
-  const auto fail = [&failure](const std::string& at, const std::string& why) -> bool {
-    if (failure.empty()) {
-      failure = at + ": " + why;
-    }
-    return false;
-  };
-  if (depth >= MAX_DEPTH) {
-    return fail(path, TOO_DEEP);
-  }
-  const ScopedFd dir(open_inside(parent, name, DIRECTORY_FLAGS));
-  if (dir.get() < 0) {
-    const int error = errno;
-    return fail(path, open_failure(error));
-  }
-  struct stat info{};
-  if (::fstat(dir.get(), &info) != 0) {
-    const int error = errno;
-    return fail(path, std::strerror(error));
-  }
-  if (info.st_dev != device) {
-    return fail(path, OTHER_FILE_SYSTEM);
-  }
-  std::vector<std::string> names;
-  bool whole = true;
-  if (const int error = names_in(dir.get(), names)) {
-    whole = fail(path, std::strerror(error));
-  }
-  for (const auto& entry : names) {
-    const auto at = path + "/" + entry;
-    // Anything but a directory, a link included, is unlinked; one whose type cannot be read is tried as a file.
-    if (::fstatat(dir.get(), entry.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(info.st_mode)) {
-      whole = remove_tree(dir.get(), entry, at, depth + 1, device, failure) && whole;
-    } else if (::unlinkat(dir.get(), entry.c_str(), 0) != 0) {
-      const int error = errno;
-      whole = fail(at, std::strerror(error));
-    }
-  }
-  if (whole && ::unlinkat(parent, name.c_str(), AT_REMOVEDIR) != 0) {
-    const int error = errno;
-    whole = fail(path, std::strerror(error));
-  }
-  return whole;
+  return std::filesystem::is_directory(status);
 }
 
 /** @brief A folder's size as `cache size` reports it. */
@@ -319,46 +121,32 @@ struct Measured {
 
 /**
  * @brief Adds a directory's regular files' sizes to a measurement, links never followed.
- * @param dir The directory's descriptor.
- * @param path The directory's path, for a failure's text.
- * @param depth How deep this directory is.
+ * @param dir The directory.
+ * @param top Whether its entries are counted.
  * @param measured Where the sizes and the first failure go.
  */
-inline void measure_tree(int dir, const std::string& path, int depth, Measured& measured) {
-  const auto fail = [&measured](const std::string& at, const std::string& why) {
-    if (measured.error_.empty()) {
-      measured.error_ = at + ": " + why;
+inline void measure_tree(const std::filesystem::path& dir, bool top, Measured& measured) {
+  const auto note = [&measured](const std::filesystem::path& at, const std::error_code& ec) {
+    if (ec && measured.error_.empty()) {
+      measured.error_ = at.string() + ": " + ec.message();
     }
   };
-  std::vector<std::string> names;
-  if (const int error = names_in(dir, names)) {
-    fail(path, std::strerror(error));
-  }
-  if (depth == 0) {
-    measured.entries_ = names.size();
-  }
-  for (const auto& name : names) {
-    const auto at = path + "/" + name;
-    struct stat info{};
-    if (::fstatat(dir, name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
-      fail(at, std::strerror(errno));
-    } else if (S_ISREG(info.st_mode)) {
-      measured.bytes_ += static_cast<std::uint64_t>(info.st_size);
-    } else if (S_ISDIR(info.st_mode)) {
-      if (depth + 1 >= MAX_DEPTH) {
-        fail(at, TOO_DEEP);
-        continue;
-      }
-      const ScopedFd inner(open_directory_at(dir, name));
-      if (inner.get() < 0) {
-        fail(at, std::strerror(errno));
-      } else {
-        measure_tree(inner.get(), at, depth + 1, measured);
-      }
+  std::error_code listing;
+  std::filesystem::directory_iterator entry(dir, listing);
+  for (; !listing && entry != std::filesystem::directory_iterator(); entry.increment(listing)) {
+    measured.entries_ += top ? 1 : 0;
+    std::error_code ec;
+    const auto status = entry->symlink_status(ec);
+    if (std::filesystem::is_directory(status)) {
+      measure_tree(entry->path(), false, measured);
+    } else if (std::filesystem::is_regular_file(status)) {
+      const auto size = entry->file_size(ec);
+      measured.bytes_ += ec ? 0 : size;
     }
+    note(entry->path(), ec);
   }
+  note(dir, listing);
 }
-#endif
 
 /**
  * @brief `cmdatl cache size`: each folder's bytes and entries, links never followed; it reads only.
@@ -366,33 +154,22 @@ inline void measure_tree(int dir, const std::string& path, int depth, Measured& 
  *   a part could not be read, so a partial count never reads as a success.
  */
 inline Reply size_reply() {
-#if defined(_WIN32)
-  return platform_reply();
-#else
   const auto dir = cache_dir();
   if (!dir) {
     return unresolved_reply();
   }
   Reply reply;
   reply.body_["path"] = *dir;
-  const ScopedFd root(open_lifted(dir->c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-  const int root_error = root.get() < 0 ? errno : 0;
   std::uint64_t total = 0;
   std::string first_error;
   for (const std::string bucket : BUCKETS) {
-    const auto path = *dir + "/" + bucket;
     Measured measured;
-    if (root_error != 0) {
-      if (root_error != ENOENT) {
-        measured.error_ = *dir + ": " + std::strerror(root_error);
-      }
-    } else {
-      const ScopedFd folder(open_directory_at(root.get(), bucket));
-      if (folder.get() >= 0) {
-        measure_tree(folder.get(), path, 0, measured);
-      } else if (errno != ENOENT) {
-        measured.error_ = path + ": " + std::strerror(errno);
-      }
+    std::string at = *dir;
+    std::string why;
+    if (real_folder(at, why) && real_folder(at += "/" + bucket, why)) {
+      measure_tree(at, true, measured);
+    } else if (!why.empty()) {
+      measured.error_ = at + ": " + why;
     }
     json::object out;
     out["bytes"] = measured.bytes_;
@@ -418,38 +195,6 @@ inline Reply size_reply() {
     failed.body_[field.key()] = field.value();
   }
   return failed;
-#endif
-}
-
-#if !defined(_WIN32)
-/**
- * @brief Opens a folder of the cache for a clean: a real directory, not a link, owned by this user.
- * @param parent The parent's descriptor, or `AT_FDCWD` for an absolute path.
- * @param name The folder's name or path.
- * @param fd Set to its descriptor.
- * @param why Set to the reason it was refused.
- * @return 0, `ENOENT` when it does not exist, or another error number.
- */
-inline int open_owned(int parent, const std::string& name, ScopedFd& fd, std::string& why) {
-  fd.reset(open_directory_at(parent, name));
-  if (fd.get() < 0) {
-    const int error = errno;
-    why = error == ELOOP || error == ENOTDIR ? "it is not a directory (or is a symbolic link)" : std::strerror(error);
-    return error;
-  }
-  struct stat info{};
-  if (::fstat(fd.get(), &info) != 0) {
-    const int error = errno;
-    why = std::strerror(error);
-    fd.reset();
-    return error;
-  }
-  if (!S_ISDIR(info.st_mode) || info.st_uid != ::getuid()) {
-    why = "it is not a directory owned by this user";
-    fd.reset();
-    return EPERM;
-  }
-  return 0;
 }
 
 /** @brief What one shape's clean came to. */
@@ -468,96 +213,57 @@ enum class ShapeClean {
 
 /**
  * @brief Clears one entry of `drivers/` if it is a shape: its `src/`, `next/` and `build/`, under its lock.
- * @param drivers The descriptor of `drivers/`.
- * @param device The file system of `drivers/`: a shape or a folder in it on another is not entered.
- * @param name The entry's name.
+ * @param shape The entry.
  * @param error Set to the failure, for `FAILED`.
  * @return What happened.
  */
-inline ShapeClean clean_shape(int drivers, dev_t device, const std::string& name, std::string& error) {
-  if (!shape_named(name)) {
+inline ShapeClean clean_shape(const std::filesystem::path& shape, std::string& error) {
+  std::error_code ec;
+  const auto folder = std::filesystem::symlink_status(shape, ec);
+  if (
+    !shape_named(shape.filename().string()) ||
+    (std::filesystem::status_known(folder) && !std::filesystem::is_directory(folder))
+  ) {
     return ShapeClean::IGNORED;
   }
-  struct stat info{};
-  if (::fstatat(drivers, name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
-    if (errno == ENOENT) {
-      return ShapeClean::IGNORED;
-    }
-    error = std::strerror(errno);
+  // The lock as build_driver makes it, never created here.
+  const auto file = std::filesystem::symlink_status(shape / "lock", ec);
+  if (!std::filesystem::status_known(file)) {
+    error = "lock: " + ec.message();
     return ShapeClean::FAILED;
   }
-  if (!S_ISDIR(info.st_mode)) {
+  if (!std::filesystem::is_regular_file(file)) {
     return ShapeClean::IGNORED;
   }
-  if (info.st_dev != device) {
-    error = OTHER_FILE_SYSTEM;
+  using Lock = algotradelib::runner::FileLock<LockCalls>;
+  Lock lock((shape / "lock").string());
+  const auto no = []() {
+    return false;
+  };
+  const auto taken = lock.acquire(std::chrono::milliseconds(0), build::SHAPE_LOCK_STEP, no, no);
+  if (taken == Lock::Outcome::BUSY) {
+    return ShapeClean::IN_USE;
+  }
+  if (taken != Lock::Outcome::HELD) {
+    error = "lock: " +
+      std::string(
+        taken == Lock::Outcome::NOT_SINGLE ?
+          "it is not a regular file with one name" :
+          std::strerror(lock.error_number())
+      );
     return ShapeClean::FAILED;
   }
-  const ScopedFd shape(open_inside(drivers, name, DIRECTORY_FLAGS));
-  if (shape.get() < 0) {
-    const int failed = errno;
-    if (failed == ENOENT || failed == ELOOP || failed == ENOTDIR) {
-      return ShapeClean::IGNORED;
-    }
-    error = open_failure(failed);
-    return ShapeClean::FAILED;
-  }
-  // The directory opened, not the name checked above: a mount made in between is caught before its lock is touched.
-  if (::fstat(shape.get(), &info) != 0) {
-    error = std::strerror(errno);
-    return ShapeClean::FAILED;
-  }
-  if (!S_ISDIR(info.st_mode) || info.st_dev != device) {
-    error = OTHER_FILE_SYSTEM;
-    return ShapeClean::FAILED;
-  }
-  // The lock as build_driver makes it, never created here: a regular file, not reached through a link nor a mount, so
-  // the clean locks the file a builder locks.
-  const ScopedFd lock(open_inside(shape.get(), "lock", LOCK_FLAGS));
-  if (lock.get() < 0) {
-    const int failed = errno;
-    if (failed == ENOENT || failed == ELOOP || failed == EISDIR || failed == ENXIO) {
-      return ShapeClean::IGNORED;
-    }
-    error = "lock: " + open_failure(failed);
-    return ShapeClean::FAILED;
-  }
-  if (::fstat(lock.get(), &info) != 0) {
-    error = std::string("lock: ") + std::strerror(errno);
-    return ShapeClean::FAILED;
-  }
-  if (info.st_dev != device) {
-    error = std::string("lock: ") + MOUNT_POINT;
-    return ShapeClean::FAILED;
-  }
-  if (!S_ISREG(info.st_mode)) {
-    return ShapeClean::IGNORED;
-  }
-  int locked = 0;
-  do {
-    locked = ::flock(lock.get(), LOCK_EX | LOCK_NB);
-  } while (locked != 0 && errno == EINTR);
-  if (locked != 0) {
-    if (errno == EWOULDBLOCK) {
-      return ShapeClean::IN_USE;
-    }
-    error = std::string("lock: ") + std::strerror(errno);
-    return ShapeClean::FAILED;
-  }
-  // Under the lock: only the three folders, each only when it is a real directory. The lock goes when `lock` closes.
   bool removed = false;
-  for (const std::string folder : CLEARED_FOLDERS) {
-    if (::fstatat(shape.get(), folder.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
-      if (errno != ENOENT && error.empty()) {
-        error = folder + ": " + std::strerror(errno);
-      }
+  for (const std::string name : CLEARED_FOLDERS) {
+    const auto status = std::filesystem::symlink_status(shape / name, ec);
+    if (std::filesystem::is_directory(status)) {
+      std::filesystem::remove_all(shape / name, ec);
+      removed = removed || !ec;
+    } else if (std::filesystem::status_known(status)) {
       continue;
     }
-    if (!S_ISDIR(info.st_mode)) {
-      continue;
-    }
-    if (remove_tree(shape.get(), folder, folder, 0, device, error)) {
-      removed = true;
+    if (ec && error.empty()) {
+      error = name + ": " + ec.message();
     }
   }
   if (!error.empty()) {
@@ -565,7 +271,6 @@ inline ShapeClean clean_shape(int drivers, dev_t device, const std::string& name
   }
   return removed ? ShapeClean::CLEARED : ShapeClean::EMPTY;
 }
-#endif
 
 /**
  * @brief The reply's counts: what a clean came to.
@@ -591,9 +296,6 @@ inline void put_counts(
  *   could not be cleared.
  */
 inline Reply clean_reply() {
-#if defined(_WIN32)
-  return platform_reply();
-#else
   const auto dir = cache_dir();
   if (!dir) {
     return unresolved_reply();
@@ -606,43 +308,33 @@ inline Reply clean_reply() {
       "the operator checks " + path
     );
   };
-  ScopedFd root;
-  std::string why;
-  if (const int error = open_owned(AT_FDCWD, *dir, root, why)) {
-    return error == ENOENT ? done : refuse(*dir, why);
-  }
-  const auto drivers_path = *dir + "/drivers";
-  ScopedFd drivers;
-  if (const int error = open_owned(root.get(), "drivers", drivers, why)) {
-    return error == ENOENT ? done : refuse(drivers_path, why);
-  }
-  struct stat bucket{};
-  if (::fstat(drivers.get(), &bucket) != 0) {
-    return refuse(drivers_path, std::strerror(errno));
-  }
-  // On Linux every folder below drivers/ is opened with openat2, so it is tried once first: without it nothing is
-  // touched, as a bind mount would go unseen.
-#if defined(__linux__)
-  {
-    const ScopedFd probe(open_inside(drivers.get(), ".", DIRECTORY_FLAGS));
-    if (probe.get() < 0) {
-      const int error = errno;
-      auto reply = refuse(drivers_path, error == ENOSYS ? NO_OPENAT2 : "openat2: " + std::string(std::strerror(error)));
-      put_counts(reply, 0, 0, 0, json::array{});
-      return reply;
+  const std::string drivers = *dir + "/drivers";
+  for (const auto& path : {*dir, drivers}) {
+    std::string why;
+    if (!real_folder(path, why)) {
+      return why.empty() ? done : refuse(path, why);
     }
   }
-#endif
-  build::write_cache_tag(drivers.get());
-  std::vector<std::string> names;
-  if (const int error = names_in(drivers.get(), names)) {
-    return refuse(drivers_path, std::strerror(error));
+  build::write_cache_tag(drivers);
+  std::vector<std::filesystem::path> shapes;
+  std::error_code ec;
+  for (
+    std::filesystem::directory_iterator entry(drivers, ec); !ec && entry != std::filesystem::directory_iterator();
+    entry.increment(ec)
+  ) {
+    if (entry->path().filename() != build::CACHE_TAG_NAME) {
+      shapes.push_back(entry->path());
+    }
   }
+  if (ec) {
+    return refuse(drivers, ec.message());
+  }
+  std::sort(shapes.begin(), shapes.end());
   std::uint64_t cleared = 0;
   std::uint64_t in_use = 0;
   std::uint64_t ignored = 0;
   json::array failed;
-  for (const auto& name : names) {
+  for (const auto& shape : shapes) {
     // Ctrl-C, SIGTERM or SIGHUP stops the clean between two shapes, never inside one.
     if (interrupted()) {
       auto reply = error_reply(
@@ -652,11 +344,8 @@ inline Reply clean_reply() {
       put_counts(reply, cleared, in_use, ignored, std::move(failed));
       return reply;
     }
-    if (name == build::CACHE_TAG_NAME) {
-      continue;
-    }
     std::string error;
-    switch (clean_shape(drivers.get(), bucket.st_dev, name, error)) {
+    switch (clean_shape(shape, error)) {
       case ShapeClean::CLEARED:
         ++cleared;
         break;
@@ -669,7 +358,7 @@ inline Reply clean_reply() {
         ++ignored;
         break;
       case ShapeClean::FAILED:
-        failed.push_back(json::object{{"path", drivers_path + "/" + name}, {"error", error}});
+        failed.push_back(json::object{{"path", shape.string()}, {"error", error}});
         break;
     }
   }
@@ -684,7 +373,6 @@ inline Reply clean_reply() {
   );
   put_counts(reply, cleared, in_use, ignored, std::move(failed));
   return reply;
-#endif
 }
 
 } // namespace cache
