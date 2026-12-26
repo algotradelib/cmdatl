@@ -42,9 +42,7 @@ inline std::optional<std::string> token_folder() {
   return cache_folder("tokens");
 }
 
-#if !defined(_WIN32)
 using algotradelib::network::make_private_folders;
-#endif
 
 /**
  * @brief What the operator does after the token store refused: `chmod` only when the reason is that the folder or a
@@ -265,13 +263,6 @@ inline bool single_regular(int fd, int& error) noexcept {
   }
   error = 0;
   return S_ISREG(info.st_mode) && info.st_nlink == 1;
-}
-#else
-/** @brief Creates a folder and its missing parents: 0, or the system's error number. */
-inline int make_private_folders(const std::filesystem::path& folder) {
-  std::error_code error;
-  std::filesystem::create_directories(folder, error);
-  return error.value();
 }
 #endif
 
