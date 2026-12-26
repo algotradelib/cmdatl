@@ -623,6 +623,7 @@ Precheck precheck(
 
 } // namespace orders_detail
 
+#if !defined(_WIN32)
 /**
  * @brief `cmdatl order plan SYMBOL --target N --limit P`: what `order place` would send, checked, with a plan id.
  * @tparam Desk The desk.
@@ -849,6 +850,7 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
   }
   return finish(account, from_once(result, std::move(body)), plan->symbol_);
 }
+#endif
 
 /**
  * @brief `cmdatl order cancel SYMBOL`: withdraws every working order on the symbol; never places, needs no armed file,

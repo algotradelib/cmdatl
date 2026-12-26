@@ -138,4 +138,11 @@ inline void kill_point(const char* name) noexcept {
 
 } // namespace sys
 } // namespace cmdatl
+#else
+namespace cmdatl {
+namespace sys {
+/** @brief The fault test's point; there is no fault test on Windows. */
+inline void kill_point(const char*) noexcept {}
+} // namespace sys
+} // namespace cmdatl
 #endif

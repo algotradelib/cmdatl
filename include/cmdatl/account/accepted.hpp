@@ -87,6 +87,7 @@ std::string accepted_line(const std::string& scope, const AcceptedOrder<Tag>& or
   return boost::json::serialize(line) + "\n";
 }
 
+#if !defined(_WIN32)
 /**
  * @brief Appends one acknowledged placement and flushes it, while the account's lock is held.
  * @tparam Tag The broker's tag.
@@ -115,6 +116,7 @@ bool append_accepted(
   ::close(fd);
   return ok;
 }
+#endif
 
 /**
  * @brief Reads the record: an absent file is empty; anything not read whole and valid is not `ok_`.
@@ -126,6 +128,11 @@ bool append_accepted(
 template <typename Tag>
 AcceptedRecord<Tag> read_accepted(const std::string& path, const std::string& scope) {
   AcceptedRecord<Tag> record;
+#if defined(_WIN32)
+  (void)path;
+  (void)scope;
+  return record;
+#else
   const int fd = open_lifted(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
   if (fd < 0) {
     record.ok_ = errno == ENOENT;
@@ -185,6 +192,7 @@ AcceptedRecord<Tag> read_accepted(const std::string& path, const std::string& sc
   }
   record.ok_ = true;
   return record;
+#endif
 }
 
 } // namespace cmdatl

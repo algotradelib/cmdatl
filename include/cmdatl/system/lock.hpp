@@ -282,6 +282,27 @@ inline bool write_owner_record(const OwnerLock& lock, const std::string& what) n
   }
   return true;
 }
+#else
+/** @brief An account's lock, never held: the account commands refuse on Windows. */
+class OwnerLock {
+public:
+  explicit OwnerLock(std::string dir) : dir_(std::move(dir)) {}
+
+  bool held() const noexcept {
+    return false;
+  }
+
+  bool still_at_path() const noexcept {
+    return false;
+  }
+
+  const std::string& dir() const noexcept {
+    return dir_;
+  }
+
+private:
+  std::string dir_;
+};
 #endif
 
 } // namespace cmdatl

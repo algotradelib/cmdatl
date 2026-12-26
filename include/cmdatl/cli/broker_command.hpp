@@ -58,6 +58,12 @@ Reply broker_command_reply(
   const auto stopped = [&setup] {
     return setup.stopped();
   };
+#if defined(_WIN32)
+  (void)stopped;
+  return error_reply(
+    Exit::FAILED, "unavailable.platform", "account commands run on macOS and Linux only in this version"
+  );
+#else
   using Desk = BrokerDesk<std::decay_t<decltype(setup.trading())>, std::decay_t<decltype(setup.market())>>;
   auto opened = BasicAccount<Desk>::open_broker(
     effective, output, stopped, [&setup, &stopped](const OperatorConfig& file, const OwnerLock& lock) {
@@ -107,6 +113,7 @@ Reply broker_command_reply(
     reply = lock_lost_reply();
   }
   return reply;
+#endif
 }
 
 } // namespace cmdatl

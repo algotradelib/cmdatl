@@ -313,6 +313,12 @@ inline Reply environment_store_reply() {
  * @return Why the token may remain, for the reply, or none when it is gone or there was none.
  */
 inline std::optional<std::string> remove_token(const Broker& broker, const std::string& name, CredentialStore& store) {
+#if defined(_WIN32)
+  (void)broker;
+  (void)name;
+  (void)store;
+  return std::nullopt;
+#else
   const auto folder = token_folder();
   struct stat info{};
   if (
@@ -346,6 +352,7 @@ inline std::optional<std::string> remove_token(const Broker& broker, const std::
     warning += ", which the operator makes private (chmod 700 on it, chmod 600 on each file in it)";
   }
   return warning;
+#endif
 }
 
 /**

@@ -20,9 +20,13 @@ using algotradelib::network::run_paced_client;
  * @return The token store and the calendar cache.
  */
 inline algotradelib::network::ClientStores run_client_stores() {
+#if defined(_WIN32)
+  return {};
+#else
   return algotradelib::network::file_stores(
     token_folder().value_or(std::string()), cache_folder("calendars").value_or(std::string())
   );
+#endif
 }
 
 } // namespace cmdatl
