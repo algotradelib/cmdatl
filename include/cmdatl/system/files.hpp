@@ -9,6 +9,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace cmdatl {
 
@@ -93,6 +95,27 @@ struct FileRead {
   }
 };
 
+/**
+ * @brief Whether a path, no link followed, is a regular file with one name.
+ * @param path The path.
+ * @param ec Set when its status cannot be read, also when nothing is there.
+ * @return Whether it is.
+ */
+inline bool single_regular(const std::filesystem::path& path, std::error_code& ec) noexcept {
+  return std::filesystem::is_regular_file(sys::symlink_status(path, ec)) &&
+    std::filesystem::hard_link_count(path, ec) == 1;
+}
+
+/** @brief What a path names, no link followed (`path_facts`). */
+struct PathFacts {
+  /** @brief Whether it is a regular file with one name. */
+  bool single_regular_{false};
+  /** @brief Its size in bytes. */
+  std::uintmax_t size_{0};
+  /** @brief Which file it is: its device and inode. */
+  std::pair<std::uint64_t, std::uint64_t> identity_{0, 0};
+};
+
 } // namespace cmdatl
 
 #if defined(_WIN32)
@@ -137,17 +160,6 @@ inline FileRead read_whole(const std::filesystem::path& path, std::size_t limit,
     return {got < size ? FileRead::Status::SHORT : FileRead::Status::CHANGED};
   }
   return {};
-}
-
-/**
- * @brief Whether a path, no link followed, is a regular file with one name.
- * @param path The path.
- * @param ec Set when its status cannot be read, also when nothing is there.
- * @return Whether it is.
- */
-inline bool single_regular(const std::filesystem::path& path, std::error_code& ec) noexcept {
-  return std::filesystem::is_regular_file(sys::symlink_status(path, ec)) &&
-    std::filesystem::hard_link_count(path, ec) == 1;
 }
 
 /**

@@ -7,6 +7,7 @@
 // value of another TOML type, and any value outside its range, with the file, the line and the column.
 
 #include "../core/builtins.hpp"
+#include "../core/home.hpp"
 #include "../core/options.hpp"
 #include "../core/reply.hpp"
 #include "../core/runs.hpp"
@@ -956,11 +957,7 @@ inline Reply config_reply(const ConfigSnapshot& snapshot) {
  * @return The root, or nothing.
  */
 inline std::optional<std::string> state_root() {
-#if defined(_WIN32)
-  return algotradelib::network::user_folder("XDG_STATE_HOME", "", "cmdatl/state");
-#else
-  return algotradelib::network::user_folder("XDG_STATE_HOME", ".local/state", "cmdatl");
-#endif
+  return algotradelib::network::user_folder("XDG_STATE_HOME", STATE_BELOW_HOME, STATE_FOLDER);
 }
 
 /**

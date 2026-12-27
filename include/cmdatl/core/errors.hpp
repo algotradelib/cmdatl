@@ -1,18 +1,12 @@
 #pragma once
 
+#include "./home.hpp"
 #include "./reply.hpp"
 
 #include <string>
 #include <vector>
 
 namespace cmdatl {
-
-/** @brief The variable that names the user's folder where no `XDG` one is set. */
-#if defined(_WIN32)
-inline constexpr const char* HOME_VARIABLE = "LOCALAPPDATA";
-#else
-inline constexpr const char* HOME_VARIABLE = "HOME";
-#endif
 
 /** @brief One error code: what it means for the caller. */
 struct ErrorSpec {

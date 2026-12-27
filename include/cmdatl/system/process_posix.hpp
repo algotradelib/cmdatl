@@ -3,6 +3,7 @@
 // Processes and signals on macOS and Linux, included by process.hpp.
 
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -339,6 +340,50 @@ inline int lifted_pipe(int (&fds)[2]) noexcept {
   fds[0] = read_end;
   fds[1] = write_end;
   return 0;
+}
+
+/**
+ * @brief Writes a text whole, waiting while the reader is slow; once a stop is noted, a write that cannot go ahead
+ *   within a second fails instead. Stopping, it writes at most `PIPE_BUF` bytes at a time: a pipe or socket that polls
+ *   writable takes that many without blocking, though a whole line may not fit. A descriptor left non-blocking by the
+ *   caller waits as a slow reader does.
+ * @param text The text.
+ * @param out Where.
+ * @param written Set to how many bytes were written.
+ * @return Whether it was written whole.
+ */
+inline bool write_or_stop(const std::string& text, std::FILE* out, std::size_t& written) noexcept {
+  const int fd = ::fileno(out);
+  written = 0;
+  while (written < text.size()) {
+    if (interrupted()) {
+      pollfd ready{fd, POLLOUT, 0};
+      if (::poll(&ready, 1, 1000) <= 0) {
+        return false;
+      }
+    }
+    const std::size_t left = text.size() - written;
+    const std::size_t size = interrupted() ? std::min<std::size_t>(left, PIPE_BUF) : left;
+    const auto n = sys::write(fd, text.data() + written, size);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        pollfd ready{fd, POLLOUT, 0};
+        if (::poll(&ready, 1, interrupted() ? 1000 : -1) <= 0 && interrupted()) {
+          return false;
+        }
+        continue;
+      }
+      return false;
+    }
+    if (n == 0) {
+      return false;
+    }
+    written += static_cast<std::size_t>(n);
+  }
+  return true;
 }
 
 /** @brief A child's login: a descriptor it receives as descriptor 3. */

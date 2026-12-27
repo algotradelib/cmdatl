@@ -2,6 +2,7 @@
 
 #include "../account/reads.hpp"
 #include "../auth/login.hpp"
+#include "../core/home.hpp"
 #include "../core/table.hpp"
 #include "../orders/orders.hpp"
 #include "../strategy/atlbroker.hpp"
@@ -699,11 +700,7 @@ inline std::vector<Command> command_list() {
 
   add(make_command({"cache", "dir"}, "Cache", "where cmdatl's build cache is")
     .example("cmdatl cache dir")
-#if defined(_WIN32)
-    .returns("path", "the cache's folder: $XDG_CACHE_HOME/cmdatl, else %LOCALAPPDATA%/cmdatl")
-#else
-    .returns("path", "the cache's folder: $XDG_CACHE_HOME/cmdatl, else ~/.cache/cmdatl")
-#endif
+    .returns("path", std::string("the cache's folder: $XDG_CACHE_HOME/cmdatl, else ") + CACHE_SHOWN)
     .error("cache.unavailable")
     .runs([](const Invocation&, const Table&, Output&) {
       return cache::dir_reply();

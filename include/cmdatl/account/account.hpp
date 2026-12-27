@@ -32,12 +32,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 
 /**
@@ -561,17 +555,9 @@ public:
    * @return Whether it is.
    */
   bool journal_unchanged() const {
-#if defined(_WIN32)
-    std::error_code ec;
-    return single_regular(journal_path(), ec) && std::filesystem::file_size(journal_path(), ec) > 0 && !ec;
-#else
-    struct stat info{};
-    if (::lstat(journal_path().c_str(), &info) != 0) {
-      return false;
-    }
-    return S_ISREG(info.st_mode) && info.st_nlink == 1 && info.st_size > 0 && journal_identity_ &&
-      info.st_dev == journal_identity_->first && info.st_ino == journal_identity_->second;
-#endif
+    const auto found = path_facts(journal_path());
+    return found && found->single_regular_ && found->size_ > 0 && journal_identity_ &&
+      found->identity_ == *journal_identity_;
   }
 
   /** @brief Whether a broker's account had no journal at open, and no command has started one since. */
@@ -745,12 +731,9 @@ private:
 
   /** @brief Records the journal's identity at its path, for `journal_unchanged`. */
   void note_journal() {
-#if !defined(_WIN32)
-    struct stat identity{};
-    if (::lstat(journal_path().c_str(), &identity) == 0) {
-      journal_identity_ = std::make_pair(identity.st_dev, identity.st_ino);
+    if (const auto found = path_facts(journal_path())) {
+      journal_identity_ = found->identity_;
     }
-#endif
   }
 
   /**
@@ -940,9 +923,7 @@ private:
   std::optional<Readiness> readiness_;
   std::optional<std::string> phase_;
   bool journal_absent_{false};
-#if !defined(_WIN32)
-  std::optional<std::pair<dev_t, ino_t>> journal_identity_;
-#endif
+  std::optional<std::pair<std::uint64_t, std::uint64_t>> journal_identity_;
 };
 
 /** @brief The mock account, the one the account and order commands open without a broker's setup. */

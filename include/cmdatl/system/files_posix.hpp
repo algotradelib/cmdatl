@@ -224,6 +224,23 @@ inline int write_whole(int fd, const char* data, std::size_t size, std::size_t& 
   return 0;
 }
 
+/**
+ * @brief Describes what a path names, from one `lstat`.
+ * @param path The path.
+ * @return The description, or nothing when its status cannot be read.
+ */
+inline std::optional<PathFacts> path_facts(const std::filesystem::path& path) {
+  struct stat info{};
+  if (::lstat(path.c_str(), &info) != 0) {
+    return std::nullopt;
+  }
+  PathFacts facts;
+  facts.single_regular_ = S_ISREG(info.st_mode) && info.st_nlink == 1;
+  facts.size_ = static_cast<std::uintmax_t>(info.st_size);
+  facts.identity_ = {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
+  return facts;
+}
+
 /** @brief The calls the account's lock makes: `open_lifted`, and `sys::fstat` for the fault test. */
 struct LockCalls {
   /** @brief `open_lifted`. @param path The path. @param flags The flags. @param mode The mode. @return As `open`. */

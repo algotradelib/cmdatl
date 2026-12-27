@@ -6,12 +6,24 @@
 #include <cstring>
 #include <limits>
 
+namespace cmdatl {
+namespace replay {
+
+/** @brief What one read of standard input gave. */
+struct Arrived {
+  /** @brief How many bytes, 0 at the end of the stream; none when nothing came within the wait. */
+  std::optional<std::size_t> size_;
+  /** @brief Why it failed, or empty. */
+  std::string problem_{};
+};
+
+} // namespace replay
+} // namespace cmdatl
+
 #if defined(_WIN32)
-#include <io.h>
+#include "./stdin_windows.hpp"
 #else
-#include <fcntl.h>
-#include <poll.h>
-#include <unistd.h>
+#include "./stdin_posix.hpp"
 #endif
 
 /**
@@ -77,29 +89,16 @@ public:
       if (fd_ < 0) {
         throw broken("standard input is not open");
       }
-#if defined(_WIN32)
-      const auto n = ::_read(fd_, buffer_.data(), static_cast<unsigned>(buffer_.size()));
-#else
-      pollfd ready{fd_, POLLIN, 0};
-      const int got = ::poll(&ready, 1, 100);
-      if (got == 0 || (got < 0 && errno == EINTR)) {
+      const auto arrived = read_arrived(fd_, buffer_.data(), buffer_.size());
+      if (!arrived.problem_.empty()) {
+        throw broken(arrived.problem_);
+      }
+      if (!arrived.size_) {
         continue;
       }
-      // macOS answers POLLNVAL for a device it cannot poll (`< /dev/null`): only a closed descriptor is broken.
-      if (got < 0 || ((ready.revents & POLLNVAL) != 0 && ::fcntl(fd_, F_GETFD) < 0)) {
-        throw broken(got < 0 ? std::strerror(errno) : "standard input is not open");
-      }
-      const auto n = ::read(fd_, buffer_.data(), buffer_.size());
-      if (n < 0 && (errno == EINTR || errno == EAGAIN)) {
-        continue;
-      }
-#endif
-      if (n < 0) {
-        throw broken(std::strerror(errno));
-      }
-      ended_ = n == 0;
+      ended_ = *arrived.size_ == 0;
       at_ = 0;
-      size_ = static_cast<std::size_t>(n);
+      size_ = *arrived.size_;
     }
   }
 

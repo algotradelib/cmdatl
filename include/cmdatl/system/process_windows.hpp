@@ -115,6 +115,18 @@ inline void handle_signals() noexcept {
   std::signal(SIGBREAK, note_interruption);
 }
 
+/**
+ * @brief Writes a text whole.
+ * @param text The text.
+ * @param out Where.
+ * @param written Set to 0: how much of a failed write went out is not known here.
+ * @return Whether it was written whole.
+ */
+inline bool write_or_stop(const std::string& text, std::FILE* out, std::size_t& written) noexcept {
+  written = 0;
+  return std::fwrite(text.data(), 1, text.size(), out) == text.size() && std::fflush(out) == 0;
+}
+
 /** @brief A child's framed login, written to its stdin; empty for none. */
 using ChildLogin = std::string;
 /** @brief No login. */

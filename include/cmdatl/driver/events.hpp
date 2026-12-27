@@ -24,11 +24,6 @@
 #include <string>
 #include <utility>
 
-#if !defined(_WIN32)
-#include <poll.h>
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 namespace driver {
 
@@ -68,56 +63,21 @@ inline bool& line_cut() noexcept {
 
 /**
  * @brief Writes a line whole, waiting while the reader is slow; once a stop is noted, a write that cannot go ahead
- *   within a second fails instead, so a reader that stopped reading never keeps a stopped run from withdrawing.
- *   Stopping, it writes at most `PIPE_BUF` bytes at a time: a pipe or socket that polls writable takes that many
- *   without blocking, though a whole line may not fit. A descriptor left non-blocking by the caller waits as a slow
- *   reader does.
+ *   within a second fails instead, so a reader that stopped reading never keeps a stopped run from withdrawing
+ *   (`write_or_stop`).
  * @param line The line.
  * @param out Where: stdout by default.
  * @return Whether it was written whole.
  */
 inline bool write_line(const std::string& line, std::FILE* out = stdout) noexcept {
-#if defined(_WIN32)
-  return std::fwrite(line.data(), 1, line.size(), out) == line.size() && std::fflush(out) == 0;
-#else
-  const int fd = ::fileno(out);
   std::size_t written = 0;
-  const auto give_up = [&written, out]() {
-    if (written > 0 && out == stdout) {
-      line_cut() = true;
-    }
-    return false;
-  };
-  while (written < line.size()) {
-    if (interrupted()) {
-      pollfd ready{fd, POLLOUT, 0};
-      if (::poll(&ready, 1, 1000) <= 0) {
-        return give_up();
-      }
-    }
-    const std::size_t left = line.size() - written;
-    const std::size_t size = interrupted() ? std::min<std::size_t>(left, PIPE_BUF) : left;
-    const auto n = sys::write(fd, line.data() + written, size);
-    if (n < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      if (errno == EAGAIN || errno == EWOULDBLOCK) {
-        pollfd ready{fd, POLLOUT, 0};
-        if (::poll(&ready, 1, interrupted() ? 1000 : -1) <= 0 && interrupted()) {
-          return give_up();
-        }
-        continue;
-      }
-      return give_up();
-    }
-    if (n == 0) {
-      return give_up();
-    }
-    written += static_cast<std::size_t>(n);
+  if (write_or_stop(line, out, written)) {
+    return true;
   }
-  return true;
-#endif
+  if (written > 0 && out == stdout) {
+    line_cut() = true;
+  }
+  return false;
 }
 
 /** @brief The run's events on stdout; a line that cannot be written is remembered, and the run withdraws. */
