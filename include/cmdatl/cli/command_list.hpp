@@ -245,7 +245,7 @@ inline std::vector<Command> command_list() {
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"
     )
-    .returns("environment_variables", "per broker, which of its login variables were set at start (names only)")
+    .returns("environment_variables", "per built-in broker, which of its login variables were set at start (names only)")
     .error("usage.bad_value")
     .error("auth.no_store")
     .error("auth.store_locked")

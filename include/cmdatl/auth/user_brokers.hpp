@@ -282,15 +282,15 @@ inline std::optional<std::string> read_broker_toml(const std::string& name, cons
           return at(refuse(where, "the variable " + variable + " is given twice"));
         }
       }
-    } else if (!out.default_ && !unnamed) {
-      unnamed = refuse(field->source(), "the field " + key + " needs a variable, as another field has one");
+    } else if (prefix && !out.default_ && !unnamed) {
+      unnamed = refuse(field->source(), "the field " + out.json_ + " needs a variable, as another field has one");
     }
     broker.entry_.fields_.push_back(std::move(out));
   }
   if (prefix && variables.empty()) {
     return at(refuse(root.get("variables")->source(), "variables needs a field with variable"));
   }
-  if (prefix && unnamed) {
+  if (unnamed) {
     return at(*unnamed);
   }
   if (auto bad = options::read_declared(root, seen, broker.options_)) {

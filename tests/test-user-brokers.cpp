@@ -386,6 +386,14 @@ TEST_CASE("broker.toml is read strictly, each refusal at its line") {
   CHECK_FALSE(auth::read_broker_toml("x", BROKER_TOML, broker));
   CHECK(broker.entry_.fields_.size() == 3);
   CHECK(broker.entry_.fields_[2].default_ == std::optional<std::string>("kr"));
+  const auto unnamed = auth::read_broker_toml(
+    "x",
+    "display = \"x\"\nvariables = \"X\"\n" + field +
+      "variable = \"K\"\n[[fields]]\nname = \"api_token\"\nprompt = \"The API token of this vendor's account: \"\n",
+    broker
+  );
+  REQUIRE(unnamed);
+  CHECK(unnamed->find("the field api_token needs a variable") != std::string::npos);
 }
 
 TEST_CASE("broker.toml declares its adapter's options strictly, each refusal at its line, never a login's field") {
