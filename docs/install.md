@@ -14,11 +14,13 @@ A backtest that reads a Parquet store also needs DuckDB's C library, named by th
 `cmdatl strategy reference` needs atlc only; `cmdatl strategy new` needs neither.
 A broker named by an [atlbroker spec](brokers.md#a-broker-named-by-its-spec) also needs [atlbroker](https://github.com/algotradelib/atlbroker), on `PATH`, named by `CMDATL_ATLBROKER`, or by the operator's file's `atlbroker` key.
 
+On Linux, `cmdatl auth login` needs libsecret (`libsecret-1-0` on Debian and Ubuntu) and a keyring such as GNOME Keyring, which desktops usually bring.
+
 ## Windows
 
 On Windows 10 version 1903 or later, cmdatl backtests, reads accounts, places orders and runs strategies as on macOS and Linux.
 
-- Broker logins come from [environment variables](logins.md#logins-from-environment-variables): this version has no credential store on Windows, so `cmdatl auth login` keeps none.
+- `cmdatl auth login` keeps [broker logins](logins.md) in Credential Manager.
 - [Broker folders and atlbroker specs](brokers.md) do not work yet.
 - Stop a run with Ctrl-C or Ctrl-Break, and wait for its reply.
   Closing the window gives it about 5 seconds, and `taskkill /F` none, so its orders can stay: `cmdatl order list` shows them.

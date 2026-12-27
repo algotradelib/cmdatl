@@ -15,7 +15,7 @@ cmdatl auth logout --broker kis --env demo
   `auth status` shows it masked under `hts_id` (`null` without one).
   Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
 - `--with-secret` reads the broker's JSON credential document from standard input instead, as algotradelib's `from_json` reads a file; without a terminal nothing is asked, and a missing flag is exit 2.
-- One login per broker and environment, in the macOS keychain; on other systems this version has no store, and `auth login` refuses.
+- One login per broker and environment, in the macOS keychain, the default keyring on Linux, or Windows' Credential Manager.
   Without a stored login, cmdatl reads the broker's [environment variables](#logins-from-environment-variables).
   A login replaces a stored one only when you answer yes, or with `--force`.
 - The document is checked with algotradelib's loaders, not with the broker: `auth status` shows `checked: false` until a run first uses the key.
@@ -24,7 +24,12 @@ cmdatl auth logout --broker kis --env demo
   On a terminal without `--broker`, only the built-in brokers are offered.
 - A built-in broker as a backtest's bar source (`bars.source = "kis"`) reads that broker's real login (Alpaca's paper login, `alpaca/demo`, whose keys read the same bars and cannot spend real money; Binance's testnet login, `binance/demo`), a trading login, on the same descriptor-3 path a broker folder's fetch uses, into a driver that also compiles the C++ a run spec names (its `header` and market-price rule): run only specs you trust.
 - No command prints a secret.
-  Without a terminal, or without a graphical session, cmdatl never waits on the keychain's own dialog: it answers `auth.store_locked`.
+  Without a terminal, or without a graphical session, cmdatl never waits on the store's own dialog: it answers `auth.store_locked`.
+- On Linux the keyring is the Secret Service (GNOME Keyring, KWallet), reached through `libsecret-1.so.0`.
+  Without that library, a session bus or the service there is no store, and `auth login` refuses.
+  Where no dialog can be shown, any locked keyring answers `auth.store_locked` for a login that is not found, and before a change.
+  A login kept in two keyrings is refused: remove one with the keyring's own program.
+- On Windows a login holds at most 2,560 bytes, and a session without credentials (some SSH logins) has no store.
 - A run saves each key's access token in `$XDG_CACHE_HOME/cmdatl/tokens/`, else `~/.cache/cmdatl/tokens/` (on Windows `%LOCALAPPDATA%\cmdatl\tokens`): one file per broker, environment and key, and every run on that key uses it until the token expires.
 - An Alpaca, Kiwoom or Toss login also stores the number of the account its keys trade, which `auth login` asks the broker for (one read); a login the broker refuses, or one for the other environment, is not stored (`auth.account_unread`).
   A Kiwoom login stored before this, which has no number, is refused when its account is used, with the `auth login` to run again.
@@ -45,7 +50,7 @@ cmdatl auth logout --broker kis --env demo
 
 ## Logins from environment variables
 
-A login that is not stored is read from its environment variables, as in a shell that has no keychain.
+A login that is not stored is read from its environment variables, as on a server without a keyring.
 
 | Broker | Real | Demo |
 | --- | --- | --- |
