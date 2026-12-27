@@ -18,7 +18,7 @@ enum class StoreStatus {
   LOCKED,
   /** @brief The store cannot be used (none running, or it failed). */
   UNAVAILABLE,
-  /** @brief The system has no store in this version. */
+  /** @brief The system has no store. */
   NONE,
 };
 
@@ -56,8 +56,8 @@ struct StoreList {
 inline Reply no_store_reply() {
   return error_reply(
     Exit::FAILED, "auth.no_store", "this cmdatl has no credential store, so no login can be kept; nothing changed",
-    "logins are kept in the macOS keychain; on other systems the operator sets the broker's environment variables "
-    "before cmdatl starts (docs/logins.md)"
+    "logins need the macOS keychain, a Linux keyring or Windows' Credential Manager; without one, the operator sets the "
+    "broker's environment variables before cmdatl starts (docs/logins.md)"
   );
 }
 
@@ -73,7 +73,7 @@ public:
 
   /**
    * @brief Names the store, for `auth status`.
-   * @return `keychain`.
+   * @return `keychain`, `keyring` or `credential manager`.
    */
   virtual std::string kind() const = 0;
 

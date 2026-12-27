@@ -253,7 +253,7 @@ inline Reply store_failure(
   if (status == StoreStatus::LOCKED) {
     return error_reply(
       Exit::FAILED, "auth.store_locked",
-      "the " + kind + " needs approving or unlocking, and nobody can be asked here (" + detail + "); nothing changed",
+      "the " + kind + " needs approving or unlocking (" + detail + "); nothing changed",
       "approve or unlock it from a local graphical login session: run cmdatl auth status there once"
     );
   }

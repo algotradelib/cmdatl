@@ -170,12 +170,12 @@ inline std::vector<Command> command_list() {
       "--with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
-      "macOS keychain (no other store in this version), one login per broker and environment. A stored login\n"
-      "comes before the broker's environment variables (docs/logins.md). Nothing is sent to\n"
+      "macOS keychain, the Linux keyring or Windows' Credential Manager, one login per broker and environment. A\n"
+      "stored login comes before the broker's environment variables (docs/logins.md). Nothing is sent to\n"
       "the broker but, for one that lists its accounts (Alpaca, Kiwoom, Toss), one read of the account, whose number is stored\n"
       "with the login; otherwise the key is first used, and so first checked, by a demo or real run. Without a\n"
       "terminal nothing\n"
-      "is asked. A macOS keychain dialog is the system's: a signal does not dismiss it.\n"
+      "is asked. The store's own dialog is the system's: a signal does not dismiss it.\n"
       "A broker or data vendor cmdatl was not built for is a broker folder, named by its path with --adapter: its\n"
       "broker.toml says what is asked, and its document is stored unchecked, bound to the folder's path, and read\n"
       "by the folder's adapter at a run or a backtest that names the same folder. An atlbroker spec (a .toml path)\n"
@@ -205,7 +205,7 @@ inline std::vector<Command> command_list() {
     )
     .returns("hts_id", "KIS's HTS ID, masked, or null when the login has none")
     .returns("adapter", "a broker folder's login: the folder it is bound to, canonical (no field of the login is shown)")
-    .returns("store", "keychain")
+    .returns("store", "keychain, keyring or credential manager")
     .returns("checked", "false: the broker has not seen the login")
     .returns("replaced", "whether a stored login was replaced")
     .returns("token_warning", "present when the old login's saved access token may remain, usable until it expires")
@@ -235,12 +235,12 @@ inline std::vector<Command> command_list() {
     .example("cmdatl auth status --broker kis --env demo")
     .option("broker", "NAME", "only this broker's logins")
     .option("env", "ENV", "only demo or only real logins")
-    .returns("store", "keychain; null where cmdatl has no credential store")
+    .returns("store", "keychain, keyring or credential manager; null where the system has none")
     .returns(
       "logins",
       "one per login: broker, environment, key (masked), account (masked, where the login has one; an Upbit or "
       "Binance login's name, whole), hts_id "
-      "(KIS: masked, or null), store (keychain, or environment for a login from variables, all of it ****), checked, and "
+      "(KIS: masked, or null), store (as above, or environment for a login from variables, all of it ****), checked, and "
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"
     )
