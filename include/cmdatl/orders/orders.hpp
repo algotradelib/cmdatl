@@ -683,10 +683,13 @@ Reply plan_reply(const Invocation& invocation, BasicAccount<Desk>& account, Outp
       risk_limits<FRACTIONAL<Desk>>(account.config(), {symbol}, left, Desk::Session::Caps::has_buying_power)
     );
     config.dry_run_ = true;
-    sending::OnceRequest request;
+    sending::OnceRequestOf<Desk> request;
     request.instrument_ = instrument_of(account.market(), symbol);
     request.target_quantity_ = algotradelib::Decimal64::parse(target);
     request.limit_ = algotradelib::Decimal64::parse(limit);
+    if constexpr (builtin::fractional_asked<typename Desk::Session::Traits>) {
+      request.fractional_ = trades_fraction<Desk>(target);
+    }
     result = sending::once(account.desk(), *opened.journal_, account.lock(), request, config);
   }
   if (held) {
@@ -850,10 +853,13 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
       account.config(),
       risk_limits<FRACTIONAL<Desk>>(account.config(), {plan->symbol_}, left, Desk::Session::Caps::has_buying_power)
     );
-    sending::OnceRequest request;
+    sending::OnceRequestOf<Desk> request;
     request.instrument_ = instrument_of(account.market(), plan->symbol_);
     request.target_quantity_ = algotradelib::Decimal64::parse(plan->target_);
     request.limit_ = algotradelib::Decimal64::parse(plan->limit_);
+    if constexpr (builtin::fractional_asked<typename Desk::Session::Traits>) {
+      request.fractional_ = trades_fraction<Desk>(plan->target_);
+    }
     result = sending::once(account.desk(), *opened.journal_, account.lock(), request, config);
   }
   sys::kill_point("order.after_once");
@@ -917,7 +923,7 @@ Reply cancel_reply(const Invocation& invocation, BasicAccount<Desk>& account, Ou
     );
     config.withdraw_only_ = true;
     config.limits_.max_orders_per_window_ = 0;
-    sending::OnceRequest request;
+    sending::OnceRequestOf<Desk> request;
     request.instrument_ = instrument_of(account.market(), symbol);
     request.target_quantity_ = algotradelib::Decimal64(0, 0);
     result = sending::once(account.desk(), *opened.journal_, account.lock(), request, config);
@@ -989,7 +995,7 @@ Reply reconcile_reply(const Invocation& invocation, BasicAccount<Desk>& account,
         config.dry_run_ = true;
         // Reconcile never sends: no phase stands between it and the confirmations holdings support.
         config.limits_.permitted_phases_.reset();
-        sending::OnceRequest request;
+        sending::OnceRequestOf<Desk> request;
         request.instrument_ = instrument_of(account.market(), symbol);
         request.target_quantity_ = *held;
         const auto result = sending::once(account.desk(), *opened.journal_, account.lock(), request, config);

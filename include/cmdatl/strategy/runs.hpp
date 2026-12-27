@@ -460,8 +460,8 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     if (resolved.quantities_ && !builtin::takes_fractions(config.broker_)) {
       auto reply = error_reply(
         Exit::USAGE, "spec.invalid",
-        "quantities = \"fractional\" is for a broker that takes a fraction of a share or coin; a " + config.broker_ +
-          " account trades whole shares",
+        "quantities = \"fractional\" is for a broker that takes a fraction of a share or coin; this account trades whole "
+        "shares",
         "fix the run spec"
       );
       reply.body_["key"] = "quantities";

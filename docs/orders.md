@@ -12,8 +12,8 @@ cmdatl order release 005930 --reason "read the order list and holdings"
 ```
 
 - A target is a position, not a quantity: `--target 0` sells out, and a target the holding and the working orders already meet sends nothing (`met`).
-- A target is in whole shares, or a decimal of at most nine places on a broker that takes fractions ([Upbit](runs.md#an-upbit-account), [Binance](runs.md#a-binance-account), and [Alpaca](runs.md#an-alpaca-account) when the target is written with a decimal point).
-  There the order is rounded down to the instrument's step, and a target less than one step away is `met`.
+- A target is in whole shares, or a decimal of at most nine places on a broker that takes fractions ([Upbit](runs.md#an-upbit-account), [Binance](runs.md#a-binance-account), and [Alpaca](runs.md#an-alpaca-account) when the target is written with a decimal point, such as `10.0`).
+  There the order is rounded down to the instrument's step, and a target less than one step away is `met`; the daily and value limits are checked first, on the change before it is rounded down.
 - Every limit comes from the operator's file at the moment of sending; no option of an order command names a limit, phase, collar or order type.
   Every placement is a limit order inside `limits.collar` of the last price and on the tick grid.
 - A plan id is bound to what the plan saw: the account, the request, the holding and working orders of the symbol, the cash and the journal's size.

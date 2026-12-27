@@ -63,6 +63,13 @@ struct AlpacaSetup {
   /** @brief The session. */
   std::unique_ptr<algotradelib::BlockingSession<alpaca::AlpacaBlockingClient>> session_;
 
+  /** @brief Alpaca's row of a holding of SPY. @param held The shares. @return The row. */
+  static std::string position(const std::string& held) {
+    return R"({"symbol":"SPY","asset_class":"us_equity","side":"long","qty":")" + held + R"(","qty_available":")" +
+      held + R"(","avg_entry_price":"700","current_price":"700","cost_basis":"1","market_value":"1",)" +
+      R"("unrealized_pl":"0","unrealized_plpc":"0"})";
+  }
+
   /**
    * @brief Scripts the account.
    * @param held The shares held.
@@ -70,12 +77,8 @@ struct AlpacaSetup {
    * @param fractionable Whether Alpaca calls the stock fractionable.
    */
   AlpacaSetup(const std::string& held, bool fractional, bool fractionable = true) {
-    const auto position = R"({"symbol":"SPY","asset_class":"us_equity","side":"long","qty":")" + held +
-      R"(","qty_available":")" + held +
-      R"(","avg_entry_price":"700","current_price":"700","cost_basis":"1","market_value":"1",)"
-      R"("unrealized_pl":"0","unrealized_plpc":"0"})";
-    server_.script("/v2/positions", 200, "[" + position + "]");
-    server_.script("/v2/positions/SPY", 200, position);
+    server_.script("/v2/positions", 200, "[" + position(held) + "]");
+    server_.script("/v2/positions/SPY", 200, position(held));
     server_.script(
       "/v2/assets/SPY", 200,
       std::string(R"({"class":"us_equity","exchange":"ARCA","symbol":"SPY","name":"SPY","status":"active",)") +
@@ -141,6 +144,29 @@ struct AlpacaSetup {
     INFO(placed.out_);
     REQUIRE(placed.exit_ == 0);
     return {std::move(plan), reply_of(placed.out_)};
+  }
+
+  /**
+   * @brief Plans a target at 700 dollars and places the plan, the holding changing after the placement's snapshot.
+   * @param target The target, as typed.
+   * @param before The shares held until then.
+   * @param after The shares held from then on.
+   * @return The placement's exit and reply.
+   */
+  std::pair<int, json::object> trade_moved(
+    const std::string& target, const std::string& before, const std::string& after
+  ) {
+    const auto planned = run_on(*this, {"order", "plan", "SPY", "--target", target, "--limit", "700"});
+    INFO(planned.out_);
+    REQUIRE(planned.exit_ == 0);
+    // The placement's check and its snapshot read the holdings first, then the send.
+    server_.respond("/v2/positions", [before, after](const Recorded&, std::size_t read) {
+      return Scripted{200, "[" + position(read <= 2 ? before : after) + "]", {}};
+    });
+    const auto placed =
+      run_on(*this, {"order", "place", std::string(reply_of(planned.out_).at("plan_id").as_string())});
+    UNSCOPED_INFO(placed.out_);
+    return {placed.exit_, reply_of(placed.out_)};
   }
 
   /** @brief The orders sent, each as its body without the journal's id. @return The bodies. */
@@ -218,4 +244,23 @@ TEST_CASE("an order command trades a fraction of a share where the target has a 
   CHECK(met.exit_ == 0);
   CHECK(reply_of(met.out_).at("reason") == "met");
   CHECK(setup.sent().empty());
+}
+
+TEST_CASE("a placement whose holding changed after its snapshot sends no fraction that was not asked for") {
+  SECTION("less than one step from the target") {
+    const AlpacaFixture fixture;
+    AlpacaSetup setup("12", true, false);
+    const auto [exit, placed] = setup.trade_moved("10.5", "12", "11");
+    CHECK(exit == 0);
+    CHECK(placed.at("reason") == "met");
+    CHECK(setup.sent().empty());
+  }
+  SECTION("a fraction, with a target typed whole") {
+    const AlpacaFixture fixture;
+    AlpacaSetup setup("20", true);
+    const auto [exit, placed] = setup.trade_moved("10", "20", "19.75");
+    CHECK(exit == 3);
+    CHECK(placed.at("error").at("code") == "refused.fractional_holding");
+    CHECK(setup.sent().empty());
+  }
 }

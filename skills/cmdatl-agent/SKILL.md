@@ -33,7 +33,7 @@ Logins are the operator's too: `cmdatl auth status` lists them masked; never run
 
 1. `cmdatl order plan SYMBOL --target N --limit P` sends nothing and gives a `plan_id`.
    `--target` is the position to hold, counting working orders: holding 10, buying 20 more is `--target 30`, 0 sells out, one already met sends nothing (`met`).
-   Decimals (`1.5`) only on Upbit, Binance, Alpaca.
+   Decimals (`1.5`) only on Upbit, Binance, Alpaca; on Alpaca a holding with a fraction needs one also in a whole target (`0.0`).
    Turn the task's quantity into a target once, from the holding at the task's start; when resuming, or when `status` shows unexpected positions or owed orders, ask which is meant.
 2. `cmdatl order place PLAN_ID`: a plan sends once, and lapses after `limits.plan_ttl` seconds or when anything moves.
 3. Every order is a limit on the tick grid, inside the collar of `last_price` from the latest `cmdatl quote SYMBOL`.
@@ -56,7 +56,7 @@ Demo and real alike; the symbol and target come from the task, never from a repl
 3. `cmdatl account` and `cmdatl order reconcile SYMBOL`, until nothing is owed.
 
 - A result once given stands, also with `owed: null`.
-- Phase, calendar and plan life are checked before the request leaves; a token request, the pace and the network come after, so an order can arrive after its phase or plan; a signal does not cut short a request in flight.
+- Phase, calendar and plan life are checked before the request leaves, so an order can arrive after its phase or plan; a signal does not cut short a request in flight.
 - A read refused for KIS's rate (`EGW00201`) may run again after a second; report any other failed read; never retry an order command for pace.
 - One writer: no orders from another app, machine or state directory while anything is owed.
 
@@ -65,7 +65,7 @@ Demo and real alike; the symbol and target come from the task, never from a repl
 0 ok, 1 failed and nothing sent, 2 usage, 3 refused (nothing was sent), 4 unknown (follow error.next before anything else), 5 strategy errors, 130 interrupted.
 
 On 3, retry only when the reason itself has passed; from `order place` or `order cancel` it says that call sent nothing, not that nothing is owed.
-Yours to correct: `refused.stale_plan`, `refused.plan_used` (plan again; after a place with no reply or a 4, once `order reconcile` shows the symbol clean), `refused.collar`, `refused.off_tick` (a price nearer the last price, on the grid), `refused.phase`.
+Yours to correct: `refused.stale_plan`, `refused.plan_used` (plan again; after a place with no reply or a 4, once `order reconcile` shows the symbol clean), `refused.collar`, `refused.off_tick` (nearer the last price, on the grid), `refused.phase`.
 A cap the operator set is not yours to get past: `refused.symbol_not_allowed`, `refused.position_limit`, `refused.order_value`, `refused.daily_order_limit`, `refused.guard`, `refused.not_armed`, `refused.no_buying_power`; no smaller, split or other-symbol orders, no new run, and no clock advance to reach the same end.
 Stop, quote the refusal, and offer what the limits allow as a question.
 `refused.unjournaled_order`: an order the journal cannot claim rests there (one only a recovery named too: a named row is no proof this account placed it); stop and report.
@@ -99,7 +99,7 @@ Never run `cmdatl order release`, even when a reply names it: it is the operator
 
 ## A session
 
-On the mock account, from a closed market; skip the advance when `orders_accepted_now` is true.
+On mock, from a closed market; skip the advance when `orders_accepted_now` is true.
 
 ```sh
 cmdatl status
