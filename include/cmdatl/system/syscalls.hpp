@@ -10,89 +10,8 @@
 #include <filesystem>
 #include <system_error>
 
-#if defined(_WIN32)
-#include <process.h>
-#else
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-
 namespace cmdatl {
 namespace sys {
-
-#if defined(CMDATL_FAULT_HOOKS)
-/**
- * @brief `read(2)`, or the fault test's stand-in.
- * @param fd The descriptor.
- * @param buffer Where the bytes go.
- * @param size How many at most.
- * @return As `read`.
- */
-ssize_t read(int fd, void* buffer, std::size_t size);
-/**
- * @brief `write(2)`, or the fault test's stand-in.
- * @param fd The descriptor.
- * @param buffer The bytes.
- * @param size How many.
- * @return As `write`.
- */
-ssize_t write(int fd, const void* buffer, std::size_t size);
-/**
- * @brief `fstat(2)`, or the fault test's stand-in.
- * @param fd The descriptor.
- * @param info Where the status goes.
- * @return As `fstat`.
- */
-int fstat(int fd, struct stat* info);
-#else
-/**
- * @brief `read(2)`.
- * @param fd The descriptor.
- * @param buffer Where the bytes go.
- * @param size How many at most.
- * @return As `read`.
- */
-inline ssize_t read(int fd, void* buffer, std::size_t size) {
-  return ::read(fd, buffer, size);
-}
-
-/**
- * @brief `write(2)`.
- * @param fd The descriptor.
- * @param buffer The bytes.
- * @param size How many.
- * @return As `write`.
- */
-inline ssize_t write(int fd, const void* buffer, std::size_t size) {
-  return ::write(fd, buffer, size);
-}
-
-/**
- * @brief `fstat(2)`.
- * @param fd The descriptor.
- * @param info Where the status goes.
- * @return As `fstat`.
- */
-inline int fstat(int fd, struct stat* info) {
-  return ::fstat(fd, info);
-}
-#endif
-
-} // namespace sys
-} // namespace cmdatl
-#endif
-
-namespace cmdatl {
-namespace sys {
-
-/** @brief This process's id. @return It. */
-inline int process_id() noexcept {
-#if defined(_WIN32)
-  return ::_getpid();
-#else
-  return ::getpid();
-#endif
-}
 
 #if defined(CMDATL_FAULT_HOOKS)
 /** @brief `std::filesystem::rename`, or the fault test's stand-in. @param from The old name. @param to The new name. */

@@ -24,13 +24,6 @@
 #include <optional>
 #include <string>
 
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 
 /** @brief How long an account command waits for the account, at most. */
@@ -39,20 +32,6 @@ inline constexpr std::chrono::milliseconds LOCK_WAIT{10000};
 inline constexpr std::chrono::milliseconds LOCK_STEP{20};
 /** @brief The largest owner record read, in bytes. */
 inline constexpr std::size_t MAX_OWNER_BYTES = 4096;
-
-/** @brief The calls the account's lock makes: `open_lifted`, and `sys::fstat` for the fault test; none on Windows. */
-struct LockCalls {
-#if !defined(_WIN32)
-  /** @brief `open_lifted`. @param path The path. @param flags The flags. @param mode The mode. @return As `open`. */
-  static int open(const char* path, int flags, mode_t mode) {
-    return open_lifted(path, flags, mode);
-  }
-  /** @brief `sys::fstat`. @param fd The descriptor. @param info Where the status goes. @return As `fstat`. */
-  static int fstat(int fd, struct stat* info) {
-    return sys::fstat(fd, info);
-  }
-#endif
-};
 
 /** @brief The file a held lock is on (`runner::LockIdentity`). */
 using LockIdentity = algotradelib::runner::LockIdentity;
