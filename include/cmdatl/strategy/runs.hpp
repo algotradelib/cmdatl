@@ -44,12 +44,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <signal.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
 namespace cmdatl {
 namespace runs {
 
@@ -632,77 +626,28 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       }
     }
     const auto driver = (dir / "driver").string();
-    auto argv_owned = driver_args(
+    auto argv = driver_args(
       driver, *id, broker, options_text, found.folder_ && found.folder_->snapshot_.spec_ ? config.env_ : "", args,
       opening, broker && resolved.record_depth_
     );
-    std::vector<std::string> envp_owned;
+    std::vector<std::string> environment;
     for (auto& entry : build::own_environment()) {
       if (entry.rfind("CMDATL_CONFIG=", 0) != 0) {
-        envp_owned.push_back(std::move(entry));
+        environment.push_back(std::move(entry));
       }
     }
-    envp_owned.push_back("CMDATL_CONFIG=" + config.path_);
+    environment.push_back("CMDATL_CONFIG=" + config.path_);
     output.progress("cmdatl: run " + *id + " in " + dir.string());
     std::cout.flush();
     std::cerr.flush();
-#if defined(_WIN32)
-    const auto payload = broker ? sys::frame_credentials(logins) : std::string();
-    if (!payload) {
-      return error_reply(
-        Exit::FAILED, "run.failed", "the logins could not be handed to the driver: they are too long",
-        next_for("run.failed")
-      );
-    }
-    const auto error = run_in_place(argv_owned, envp_owned, *payload);
-    if (error == ERROR_CANCELLED) {
+    const auto failure = become_driver(argv, environment, broker ? &logins : nullptr);
+    if (failure.kind_ == DriverFailure::Kind::INTERRUPTED) {
       return interrupted_reply();
     }
-    const auto why = std::system_category().message(static_cast<int>(error));
-#else
-    std::vector<char*> argv;
-    for (auto& arg : argv_owned) {
-      argv.push_back(arg.data());
-    }
-    argv.push_back(nullptr);
-    std::vector<char*> envp;
-    for (auto& entry : envp_owned) {
-      envp.push_back(entry.data());
-    }
-    envp.push_back(nullptr);
-    // The stops are blocked from the last check through the exec: one arriving in between stays pending, and the
-    // driver receives it once it has noted its own handlers (`handle_signals` unblocks them).
-    const sigset_t stops = stop_signals();
-    sigset_t before;
-    ::sigprocmask(SIG_BLOCK, &stops, &before);
-    if (interrupted()) {
-      ::sigprocmask(SIG_SETMASK, &before, nullptr);
-      return interrupted_reply();
-    }
-    // A broker's logins on descriptor 3, staged last so no build child inherited them.
-    if (broker) {
-      const auto payload = sys::frame_credentials(logins);
-      const int staged = payload ? sys::stage_credentials(*payload) : EMSGSIZE;
-      if (staged != 0) {
-        ::sigprocmask(SIG_SETMASK, &before, nullptr);
-        return error_reply(
-          Exit::FAILED, "run.failed",
-          "the logins could not be handed to the driver: " + std::string(std::strerror(staged)), next_for("run.failed"),
-          true
-        );
-      }
-    }
-    ::execve(driver.c_str(), argv.data(), envp.data());
-    const int error = errno;
-    if (broker) {
-      ::close(sys::CREDENTIAL_FD);
-    }
-    ::sigprocmask(SIG_SETMASK, &before, nullptr);
-    const std::string why = std::strerror(error);
-#endif
-    return error_reply(
-      Exit::FAILED, "run.failed", "the driver could not be started: " + why, next_for("run.failed"), true
-    );
+    const std::string what = failure.kind_ == DriverFailure::Kind::NOT_HANDED ?
+      "the logins could not be handed to the driver: " :
+      "the driver could not be started: ";
+    return error_reply(Exit::FAILED, "run.failed", what + failure.error_, next_for("run.failed"), failure.retry_);
   } catch (const std::exception& error) {
     return error_reply(
       Exit::FAILED, "internal.error", error.what(), "nothing was started; report the defect with the command line"
