@@ -82,11 +82,13 @@ struct Calls {
   Call<void(List*, void (*)(void*))> free_list_{"g_list_free_full"};
   Call<void*(void*, const void*)> look_up_{"g_hash_table_lookup"};
   Call<void(void*)> unref_table_{"g_hash_table_unref"};
-  Call<int(const Schema*, const char*, const char*, const char*, void*, Error**, ...)> store_{
-    "secret_password_store_sync"
+  // The service's own calls: the password calls can choose a file instead, as in a Snap's terminal.
+  Call<void*(const Schema*, ...)> attributes_{"secret_attributes_build"};
+  Call<int(void*, const Schema*, void*, const char*, const char*, void*, void*, Error**)> store_{
+    "secret_service_store_sync"
   };
-  Call<List*(const Schema*, int, void*, Error**, ...)> search_{"secret_password_search_sync"};
-  Call<int(const Schema*, void*, Error**, ...)> clear_{"secret_password_clear_sync"};
+  Call<List*(void*, const Schema*, void*, int, void*, Error**)> search_{"secret_service_search_sync"};
+  Call<int(void*, const Schema*, void*, void*, Error**)> clear_{"secret_service_clear_sync"};
   Call<void*(int, void*, Error**)> service_{"secret_service_get_sync"};
   Call<List*(void*)> collections_{"secret_service_get_collections"};
   Call<int(void*)> collection_locked_{"secret_collection_get_locked"};
@@ -95,11 +97,12 @@ struct Calls {
   Call<void*(void*)> item_attributes_{"secret_item_get_attributes"};
   Call<int(void*, void*, Error**)> load_secret_{"secret_item_load_secret_sync"};
   Call<void*(void*)> item_secret_{"secret_item_get_secret"};
+  Call<void*(const char*, std::ptrdiff_t, const char*)> new_secret_{"secret_value_new"};
   Call<const char*(void*, std::size_t*)> secret_bytes_{"secret_value_get"};
   Call<void(void*)> unref_secret_{"secret_value_unref"};
 };
 
-/** @brief The functions. @return Them; none may be called where `search_`, the newest (libsecret 0.19), is null. */
+/** @brief The functions. @return Them; none may be called where `library()` is null. */
 inline const Calls& calls() {
   static const Calls found;
   return found;
@@ -212,9 +215,10 @@ public:
       return *refused;
     }
     Error* error = nullptr;
+    const auto attributes = attributes_of(&name);
+    const Owned<> secret(calls().new_secret_(value.c_str(), -1, "text/plain"), calls().unref_secret_);
     if (!calls().store_(
-          &SCHEMA, "default", ("cmdatl " + name).c_str(), value.c_str(), nullptr, &error, "service", SERVICE, "account",
-          name.c_str(), END
+          nullptr, &SCHEMA, attributes.get(), "default", ("cmdatl " + name).c_str(), secret.get(), nullptr, &error
         )) {
       return failure(error);
     }
@@ -232,7 +236,7 @@ public:
       return *refused;
     }
     Error* error = nullptr;
-    if (!calls().clear_(&SCHEMA, nullptr, &error, "service", SERVICE, "account", name.c_str(), END)) {
+    if (!calls().clear_(nullptr, &SCHEMA, attributes_of(&name).get(), nullptr, &error)) {
       return failure(error);
     }
     auto after = search(&name).answer_;
@@ -256,6 +260,17 @@ private:
     secret_detail::Owned<secret_detail::List> items_{nullptr, &secret_detail::release_list};
   };
 
+  // What marks every login's item, or one login's when `name` is given.
+  static secret_detail::Owned<> attributes_of(const std::string* name) {
+    using namespace secret_detail;
+    return Owned<>(
+      name != nullptr ?
+        calls().attributes_(&SCHEMA, "service", SERVICE, "account", name->c_str(), END) :
+        calls().attributes_(&SCHEMA, "service", SERVICE, END),
+      calls().unref_table_
+    );
+  }
+
   // Every login's item, or one login's when `name` is given; no secret is read.
   Found search(const std::string* name) const {
     using namespace secret_detail;
@@ -263,19 +278,14 @@ private:
     constexpr int ALL = 1 << 1;
     constexpr int UNLOCK = 1 << 2;
     Found found;
-    const bool usable = calls().search_ != nullptr;
-    const Owned<> bus(usable ? calls().bus_(SESSION_BUS, nullptr, nullptr) : nullptr, calls().unref_);
+    const Owned<> bus(library() != nullptr ? calls().bus_(SESSION_BUS, nullptr, nullptr) : nullptr, calls().unref_);
     if (bus == nullptr) {
       found.answer_ = {StoreStatus::NONE, {}, {}};
       return found;
     }
     const int flags = interaction_ ? ALL | UNLOCK : ALL;
     Error* error = nullptr;
-    found.items_.reset(
-      name != nullptr ?
-        calls().search_(&SCHEMA, flags, nullptr, &error, "service", SERVICE, "account", name->c_str(), END) :
-        calls().search_(&SCHEMA, flags, nullptr, &error, "service", SERVICE, END)
-    );
+    found.items_.reset(calls().search_(nullptr, &SCHEMA, attributes_of(name).get(), flags, nullptr, &error));
     if (error != nullptr) {
       found.answer_ = failure(error);
       return found;
