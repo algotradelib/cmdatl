@@ -1,12 +1,11 @@
 #pragma once
 
-// A run's order stream as cmdatl wraps and reports it. Names no library stream API, so a driver without
-// `build.order_stream` builds against an algotradelib that has none; the inbox's text is never printed. The trades'
-// minute counts name the library's `FlowGap`, so they are compiled only with `CMDATL_TRADE_STREAM`; the books' record
-// names `DepthSnapshot::valid_until_`, so it is compiled only with `CMDATL_DEPTH_STREAM`.
+// A run's order stream as cmdatl wraps and reports it; the inbox's text is never printed.
 
 #include "../system/process.hpp"
 #include "./events.hpp"
+
+#include <algotradelib/core>
 
 #include <boost/json.hpp>
 
@@ -22,10 +21,6 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-
-#if defined(CMDATL_TRADE_STREAM) || defined(CMDATL_DEPTH_STREAM)
-#include <algotradelib/core>
-#endif
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
 #include <future>
@@ -372,7 +367,6 @@ private:
   bool gave_up_{false};
 };
 
-#if defined(CMDATL_TRADE_STREAM)
 /**
  * @brief The trades' minutes so far, for the heartbeat and the end: `attached` got flow, `missing` did not, counted
  *   at each symbol's REST read of a one-minute bar (the library's `FlowBuckets::count`).
@@ -391,9 +385,7 @@ json::object flow_minutes(const Flow& flow) {
     {"missing", static_cast<std::uint64_t>(missing)},
   };
 }
-#endif
 
-#if defined(CMDATL_DEPTH_STREAM)
 /**
  * @brief Writes the books a run samples to `books.jsonl`, one line per book new since the last sample, at most once a
  *   second between broker calls: books in between are skipped, and a gap in `sequence` counts them. A failed open or
@@ -522,7 +514,6 @@ private:
   std::FILE* file_{nullptr};
   bool stopped_{false};
 };
-#endif
 
 #if defined(CMDATL_RUN_TEST_HOOKS)
 /** @brief Test-only: a stream whose worker idles until `stop()`, for the mock run's driver. */

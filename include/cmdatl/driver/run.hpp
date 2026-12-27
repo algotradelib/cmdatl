@@ -693,7 +693,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
     std::string thrown;
     std::string thrown_code;
     try {
-      traded = trade_on_rails(
+      traded = trade_on_rails<false>(
         session, journal, std::move(*strategy), wiring, stop, clock, on_ready,
         [&market]() {
           return market.working_orders().orders_.empty();

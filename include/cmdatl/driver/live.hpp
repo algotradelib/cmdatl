@@ -431,7 +431,7 @@ private:
 };
 
 // cmdatl's part of a run, between the library's steps (`live::trade`).
-template <typename Ready, typename Closed, typename Stream>
+template <bool AskedDepth, typename Ready, typename Closed, typename Stream>
 struct RailHooks : atl::live::RunHooks {
   const Wiring* wiring_;
   Ready* ready_;
@@ -523,8 +523,7 @@ struct RailHooks : atl::live::RunHooks {
       }
       loop.set_data_poll(atl::mock::DataFeed<Record>(std::move(entries)));
     }
-#if defined(CMDATL_DEPTH_STREAM)
-    if constexpr (atl::is_depth_stream<Stream>) {
+    if constexpr (AskedDepth && atl::is_depth_stream<Stream>) {
       if (wiring_->book_sync_ != nullptr && wiring_->book_counts_ != nullptr) {
         *wiring_->book_sync_ = [&source, counts = wiring_->book_counts_]() {
           counts->attached_ = source.tops_attached();
@@ -537,7 +536,6 @@ struct RailHooks : atl::live::RunHooks {
         return BookSync(wiring_->book_sync_);
       }
     }
-#endif
     static_cast<void>(source);
     return BookSync(nullptr);
   }
@@ -592,6 +590,7 @@ struct RailHooks : atl::live::RunHooks {
  * **This places orders**, through the session (the run's placement boundary). A program with `on_fill` is refused.
  * Exceptions from the clock (the bound, a halted market) and the session propagate: the caller treats them as an
  * unknown outcome.
+ * @tparam AskedDepth Whether the run spec asked for the depth stream (`build.depth_stream`).
  * @tparam Strategy The strategy type.
  * @tparam Session The session type, with `close()` stopping later placements.
  * @tparam MarketData The market-data session type.
@@ -616,8 +615,8 @@ struct RailHooks : atl::live::RunHooks {
  * @return How it ended.
  */
 template <
-  typename Strategy, typename Session, typename MarketData, typename Journal, typename Clock, typename Ready,
-  typename Rests, typename Closed, typename Stream = NoOrderStream
+  bool AskedDepth, typename Strategy, typename Session, typename MarketData, typename Journal, typename Clock,
+  typename Ready, typename Rests, typename Closed, typename Stream = NoOrderStream
 >
 Traded trade_on_rails(
   Session& session, MarketData& market_data, Journal& journal, Strategy strategy, const Wiring& wiring,
@@ -630,7 +629,7 @@ Traded trade_on_rails(
   );
   Traded traded;
   StartBudget own_budget;
-  live_detail::RailHooks<std::remove_reference_t<Ready>, std::remove_reference_t<Closed>, Stream> hooks;
+  live_detail::RailHooks<AskedDepth, std::remove_reference_t<Ready>, std::remove_reference_t<Closed>, Stream> hooks;
   hooks.wiring_ = &wiring;
   hooks.ready_ = &on_ready;
   hooks.closed_ = &on_closed;
@@ -655,6 +654,7 @@ Traded trade_on_rails(
 
 /**
  * @brief `trade_on_rails` with the market data read through the trading session itself.
+ * @tparam AskedDepth Whether the run spec asked for the depth stream.
  * @tparam Strategy The strategy type.
  * @tparam Session The session type.
  * @tparam Journal The journal.
@@ -675,13 +675,14 @@ Traded trade_on_rails(
  * @return How it ended.
  */
 template <
-  typename Strategy, typename Session, typename Journal, typename Clock, typename Ready, typename Rests, typename Closed
+  bool AskedDepth, typename Strategy, typename Session, typename Journal, typename Clock, typename Ready,
+  typename Rests, typename Closed
 >
 Traded trade_on_rails(
   Session& session, Journal& journal, Strategy strategy, const Wiring& wiring, atl::runner::StopSource& stop,
   Clock clock, Ready&& on_ready, Rests&& nothing_rests, Closed&& on_closed, std::ostream& err
 ) {
-  return trade_on_rails(
+  return trade_on_rails<AskedDepth>(
     session, session, journal, std::move(strategy), wiring, stop, clock, std::forward<Ready>(on_ready),
     std::forward<Rests>(nothing_rests), std::forward<Closed>(on_closed), err
   );

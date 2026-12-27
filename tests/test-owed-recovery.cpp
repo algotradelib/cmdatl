@@ -484,12 +484,13 @@ Ran owed_run(
       if (shape) {
         shape(without_times);
       }
-      code = cmdatl::driver::run_account(
+      code = cmdatl::driver::run_account<false, false>(
         run, *snapshot.config_, runtest::Program(run.ids_), without_times, without_times, make_clock
       );
     } else {
-      code =
-        cmdatl::driver::run_account(run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock);
+      code = cmdatl::driver::run_account<false, false>(
+        run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock
+      );
     }
     json::object held;
     if (const auto holdings = market.holdings()) {

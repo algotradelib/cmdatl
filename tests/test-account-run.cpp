@@ -78,7 +78,7 @@ struct BuiltinBrokerTest {
    * @return It.
    */
   template <typename Client>
-  static const auto& trading(const BuiltinAccountBroker<Client>& broker) {
+  static const auto& trading(const BuiltinAccountBroker<Client, false, false>& broker) {
     return broker.trading_config_;
   }
 
@@ -88,7 +88,7 @@ struct BuiltinBrokerTest {
    * @return It, or nothing.
    */
   template <typename Client>
-  static const auto& market(const BuiltinAccountBroker<Client>& broker) {
+  static const auto& market(const BuiltinAccountBroker<Client, false, false>& broker) {
     return broker.market_config_;
   }
 };
@@ -301,7 +301,6 @@ private:
   std::thread worker_;
 };
 
-#if defined(CMDATL_TRADE_STREAM)
 /** @brief How `run_account_child`'s stream carries trades: 0 not at all, 1 never acknowledged, 2 given up at start. */
 int& trades_mode() {
   static int mode = 0;
@@ -344,13 +343,12 @@ private:
 // The mask keeps the trades visible to the library's source, and adds none to a stream without them.
 static_assert(atl::is_trade_stream<cmdatl::driver::MaskedStream<TradeStream>>, "MaskedStream hides the trades");
 static_assert(!atl::is_trade_stream<cmdatl::driver::MaskedStream<WorkerStream>>, "MaskedStream invents trades");
-#endif
 
-#if defined(CMDATL_DEPTH_STREAM)
 /**
  * @brief How `run_account_child`'s stream carries books: 0 not at all; 1 acknowledged with an indicative book only;
  *   2 acknowledged, a usable book put before the placement's quote; 3 usable, then given up before the placement's quote;
- *   4 a program that does not read books, recording; 5 as 4, its directory missing; 6 as 1, holding two shares.
+ *   4 a program that does not read books, recording; 5 as 4, its directory missing; 6 as 1, holding two shares;
+ *   7 as 2, on a stream that also carries trades, which the run did not ask for and which are never acknowledged.
  */
 int& books_mode() {
   static int mode = 0;
@@ -407,6 +405,21 @@ private:
   atl::BookSlots books_;
 };
 
+/** @brief The depth stream, carrying trades too, as Kiwoom's does. */
+class BookAndTradeStream : public BookStream {
+public:
+  void set_trades(const std::vector<atl::InstrumentId>& universe) {
+    flow_.set_lanes(universe.size());
+  }
+
+  atl::FlowBuckets& flow() noexcept {
+    return flow_;
+  }
+
+private:
+  atl::FlowBuckets flow_;
+};
+
 /** @brief The script's program, reading the book fields. */
 struct BookProgram : runtest::Program {
   using runtest::Program::Program;
@@ -415,11 +428,15 @@ struct BookProgram : runtest::Program {
 
 // The mask keeps the books visible to the library's source; any stream but none carries notices.
 static_assert(atl::is_depth_stream<cmdatl::driver::MaskedStream<BookStream>>, "MaskedStream hides the books");
+static_assert(
+  atl::is_depth_stream<cmdatl::driver::MaskedStream<BookAndTradeStream>> &&
+    atl::is_trade_stream<cmdatl::driver::MaskedStream<BookAndTradeStream>>,
+  "MaskedStream hides the books or the trades"
+);
 static_assert(cmdatl::driver::has_order_notices<cmdatl::driver::MaskedStream<BookStream>>, "a stream without notices");
 static_assert(!cmdatl::driver::has_order_notices<cmdatl::driver::NoOrderStream>, "notices without a stream");
 static_assert(cmdatl::replay::reads_books<BookProgram>::value, "the book program reads no book");
 static_assert(!cmdatl::replay::reads_books<runtest::Program>::value, "the script's program reads the book");
-#endif
 
 /** @brief Whether `run_account_child` gives 005930 reference data in dollars, as a US share on a Toss account. */
 bool& dollar_reference() {
@@ -538,43 +555,37 @@ Ran run_account_child(
     };
     int code = 0;
     json::object masks;
-    bool traded = false;
-#if defined(CMDATL_TRADE_STREAM)
-    traded = stream && trades_mode() != 0;
-#endif
-    bool booked = false;
-#if defined(CMDATL_DEPTH_STREAM)
-    booked = books_mode() != 0;
-#endif
-    if (booked) {
-#if defined(CMDATL_DEPTH_STREAM)
+    if (books_mode() == 7) {
+      run.order_stream_ = "starting";
+      cmdatl::driver::MaskedStream<BookAndTradeStream> both;
+      code = cmdatl::driver::run_account<false, true>(
+        run, *snapshot.config_, BookProgram(run.ids_), session, session, make_clock, &both
+      );
+    } else if (books_mode() != 0) {
       run.order_stream_ = "starting";
       cmdatl::driver::MaskedStream<BookStream> books;
       if (books_mode() == 4 || books_mode() == 5) {
         run.record_depth_ = true;
         run.run_dir_ = books_mode() == 4 ? fixture.dir().string() : (fixture.dir() / "missing").string();
-        code = cmdatl::driver::run_account(
+        code = cmdatl::driver::run_account<false, true>(
           run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock, &books
         );
       } else {
-        code = cmdatl::driver::run_account(
+        code = cmdatl::driver::run_account<false, true>(
           run, *snapshot.config_, BookProgram(run.ids_), session, session, make_clock, &books
         );
       }
-#endif
-    } else if (traded) {
-#if defined(CMDATL_TRADE_STREAM)
+    } else if (stream && trades_mode() != 0) {
       run.order_stream_ = "starting";
       cmdatl::driver::MaskedStream<TradeStream> trades;
-      code = cmdatl::driver::run_account(
+      code = cmdatl::driver::run_account<true, false>(
         run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock, &trades
       );
-#endif
     } else if (stream) {
       run.order_stream_ = "starting";
       run.order_stream_text_ = "the test's warning";
       cmdatl::driver::MaskedStream<WorkerStream> worker;
-      code = cmdatl::driver::run_account(
+      code = cmdatl::driver::run_account<false, false>(
         run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock, &worker
       );
       masks["worker"] = worker_blocked().load();
@@ -583,16 +594,18 @@ Ran run_account_child(
       // As a broker folder's run trades: the adapter's errors scrubbed, an exception's text not shown.
       run.opaque_errors_ = true;
       cmdatl::driver::ScrubbedSession<atl::BlockingSession<atl::mock::MockClient>> opaque(session);
-      code =
-        cmdatl::driver::run_account(run, *snapshot.config_, runtest::Program(run.ids_), opaque, opaque, make_clock);
+      code = cmdatl::driver::run_account<false, false>(
+        run, *snapshot.config_, runtest::Program(run.ids_), opaque, opaque, make_clock
+      );
     } else if (own_market_data) {
       atl::BlockingSession<atl::mock::MockClient> market_data(client, atl::mock::MockAccount{});
-      code = cmdatl::driver::run_account(
+      code = cmdatl::driver::run_account<false, false>(
         run, *snapshot.config_, runtest::Program(run.ids_), session, market_data, make_clock
       );
     } else {
-      code =
-        cmdatl::driver::run_account(run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock);
+      code = cmdatl::driver::run_account<false, false>(
+        run, *snapshot.config_, runtest::Program(run.ids_), session, session, make_clock
+      );
     }
     // What the market holds after the run and what the program read, for the test to read.
     json::object held;
@@ -994,7 +1007,6 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
   }
 }
 
-#if defined(CMDATL_TRADE_STREAM)
 TEST_CASE("an account run with trades places nothing until every lane is acknowledged and withdraws without them") {
   // Never acknowledged: refused at the boundary, then withdrawn 60 s after the start. Given up: withdrawn at once.
   for (const int mode : {1, 2}) {
@@ -1049,11 +1061,9 @@ TEST_CASE("an account run with trades places nothing until every lane is acknowl
   );
   CHECK(std::string(cmdatl::driver::trade_stream_reason("the test's give-up").code_) == "failed");
 }
-#endif
 
-#if defined(CMDATL_DEPTH_STREAM)
 TEST_CASE("an account run with books places only on ready books, says a bar without a top, and records") {
-  for (const int mode : {1, 2, 3, 4, 5, 6}) {
+  for (const int mode : {1, 2, 3, 4, 5, 6, 7}) {
     INFO("mode " << mode);
     PaperFixture fixture;
     fixture.write_config(kis_config());
@@ -1063,7 +1073,7 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
     // A buy of one from flat; with two held (6), a sell of one, resting above the price.
     runtest::script().decisions_ = {{10, mode == 6 ? runtest::Decision{1, "1.03"} : runtest::Decision{1, "0.98"}}};
     books_mode() = mode;
-    // Before the placement's quote: a usable book (2, 5), or the give-up (3; also 4, which places regardless).
+    // Before the placement's quote: a usable book (2, 5, 7), or the give-up (3; also 4, which places regardless).
     static atl::mock::Market* market_seen = nullptr;
     const auto before = [mode](atl::mock::Market& market, atl::mock::MockClient&, auto& session) {
       market_seen = &market;
@@ -1083,7 +1093,7 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
         }
         if (mode == 3 || mode == 4) {
           live_books()->give_up("the test's give-up");
-        } else if (mode == 2 || mode == 5) {
+        } else if (mode == 2 || mode == 5 || mode == 7) {
           live_books()->put(0, book_of());
         }
       };
@@ -1106,7 +1116,7 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
     REQUIRE(ends.size() == 1);
     const auto placed = events_of(ran, "placed");
     const auto refused = events_of(ran, "refused");
-    if (mode <= 3 || mode == 6) {
+    if (mode <= 3 || mode >= 6) {
       CHECK(start.at("depth_record").is_null());
       // Bars from 2024 end before any book of the test's clock: each live bar is without a top, the first said once.
       const auto missing = events_of(ran, "book_missing");
@@ -1129,8 +1139,8 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
       CHECK(placed.front().at("side").as_string() == "sell");
       CHECK(refused.empty());
       CHECK(ran.reply_.at("stopped").as_string() == "signal");
-    } else if (mode == 2) {
-      // Ready at the placement: the bar without a top is said before it.
+    } else if (mode == 2 || mode == 7) {
+      // Ready at the placement: the bar without a top is said before it. Trades nobody asked for hold nothing back (7).
       REQUIRE(placed.size() == 1);
       std::size_t missing_at = 0;
       std::size_t placed_at = 0;
@@ -1142,6 +1152,8 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
       CHECK(missing_at < placed_at);
       CHECK(ran.reply_.at("stopped").as_string() == "signal");
       CHECK(ran.reply_.at("outcome").as_string() == "clean");
+      CHECK(start.at("trade_stream").is_null());
+      CHECK(!ends.front().contains("flow_minutes"));
     } else if (mode == 3) {
       // Given up at the placement: refused, then withdrawn, the give-up said once under a fixed code.
       CHECK(placed.empty());
@@ -1200,7 +1212,6 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
   CHECK(!cmdatl::driver::reduces_position(buy, atl::Decimal64(2, 0)));
   CHECK(cmdatl::driver::reduces_position(buy, atl::Decimal64(-3, 0)));
 }
-#endif
 
 TEST_CASE("an account run on minute bars warms up on the minutes so far and places on a live bar") {
   // Started at 09:05:30 with a warm-up of ten bars: the first read holds five closed minutes, fed as history; the run
@@ -1741,7 +1752,7 @@ TEST_CASE("a login is the operator file's account only with the same number, pro
 }
 
 TEST_CASE("a KIS run reads KRX's tape on every config it builds on demo and on real") {
-  using KisBroker = cmdatl::driver::BuiltinAccountBroker<atl::kis::KisBlockingClient>;
+  using KisBroker = cmdatl::driver::BuiltinAccountBroker<atl::kis::KisBlockingClient, false, false>;
   using cmdatl::driver::BuiltinBrokerTest;
   // Fake keys: identify only reads the documents, and nothing here connects.
   const std::string demo_login =
@@ -1785,7 +1796,7 @@ constexpr bool proves_day = atl::live::ProvesTradingDay<
 >::value;
 
 TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from a login that names its account") {
-  using KiwoomBroker = cmdatl::driver::BuiltinAccountBroker<atl::kiwoom::KiwoomBlockingClient>;
+  using KiwoomBroker = cmdatl::driver::BuiltinAccountBroker<atl::kiwoom::KiwoomBlockingClient, false, false>;
   using cmdatl::driver::BuiltinBrokerTest;
   // Fake keys: identify only reads the documents, and nothing here connects.
   const std::string demo =
@@ -1833,7 +1844,7 @@ TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from
 }
 
 TEST_CASE("an Alpaca account's number comes from its login, its paper keys save no token and read bars") {
-  using AlpacaBroker = cmdatl::driver::BuiltinAccountBroker<atl::alpaca::AlpacaBlockingClient>;
+  using AlpacaBroker = cmdatl::driver::BuiltinAccountBroker<atl::alpaca::AlpacaBlockingClient, false, false>;
   // Fake keys: identify only reads the documents, and nothing here connects.
   const std::string paper = R"({"key_id":"fake-key","secret_key":"fake-secret","demo":true})";
   const std::string live = R"({"key_id":"fake-key","secret_key":"fake-secret","demo":false})";

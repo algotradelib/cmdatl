@@ -337,7 +337,7 @@ public:
       const auto make_clock = [](std::function<void()> after_slice) {
         return WallClock(std::move(after_slice));
       };
-      return run_account(run, effective, std::forward<Program>(strategy), session, session, make_clock);
+      return run_account<false, false>(run, effective, std::forward<Program>(strategy), session, session, make_clock);
     } else {
       // `identify` refused such a client before anything was read.
       (void)effective;

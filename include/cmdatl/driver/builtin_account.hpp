@@ -43,10 +43,12 @@ void set_token_minute(AccountRun& run) {
  *
  * `BuiltinBrokerTest` is defined by the tests alone, to read the configs `identify` built.
  * @tparam Client The broker's blocking client.
+ * @tparam AskedTrades Whether the run spec asked for the trade stream (`build.trade_stream`).
+ * @tparam AskedDepth Whether the run spec asked for the depth stream (`build.depth_stream`).
  * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
  */
-template <typename Client, typename Stream = NoOrderStream, bool ASKED = false>
+template <typename Client, bool AskedTrades, bool AskedDepth, typename Stream = NoOrderStream, bool ASKED = false>
 class BuiltinAccountBroker {
 public:
   /** @brief Whether a second login, the real one, is read for market data on demo. */
@@ -150,11 +152,11 @@ public:
     if constexpr (!std::is_same<Stream, NoOrderStream>::value) {
       // Destroyed after the reply and before `sessions`, whose client and TLS context it borrows.
       Stream stream(sessions.tls(), sessions.client(), sessions.trading().account());
-      return run_account(
+      return run_account<AskedTrades, AskedDepth>(
         run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock, &stream
       );
     } else {
-      return run_account(
+      return run_account<AskedTrades, AskedDepth>(
         run, effective, std::forward<Program>(strategy), sessions.trading(), sessions.market(), make_clock
       );
     }
@@ -172,6 +174,8 @@ private:
  * @brief Runs a program on a built-in broker's account; see the file comment.
  * @tparam Program The program.
  * @tparam Client The broker's blocking client.
+ * @tparam AskedTrades Whether the run spec asked for the trade stream (`build.trade_stream`).
+ * @tparam AskedDepth Whether the run spec asked for the depth stream (`build.depth_stream`).
  * @tparam Stream The broker's order stream (`MaskedStream`), or `NoOrderStream`.
  * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
  * @tparam Symbols A callable from the run's arguments to its symbols.
@@ -183,11 +187,11 @@ private:
  * @return The exit.
  */
 template <
-  typename Program, typename Client, typename Stream = NoOrderStream, bool ASKED = false, typename Symbols,
-  typename Make
+  typename Program, typename Client, bool AskedTrades, bool AskedDepth, typename Stream = NoOrderStream,
+  bool ASKED = false, typename Symbols, typename Make
 >
 int builtin_account_main(int argc, char** argv, Symbols symbols_of, Make make) {
-  BuiltinAccountBroker<Client, Stream, ASKED> broker;
+  BuiltinAccountBroker<Client, AskedTrades, AskedDepth, Stream, ASKED> broker;
   return account_main<Program>(argc, argv, std::move(symbols_of), std::move(make), broker);
 }
 

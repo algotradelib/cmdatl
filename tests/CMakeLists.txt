@@ -124,16 +124,7 @@ target_link_libraries(driver-no-data-facts PRIVATE cmdatl_core)
 # A KIS, Kiwoom or Toss account's driver, compiled as a run's build compiles it, with the broker.hpp the build writes
 # (checked by a test); never run here (it would call the broker). Each as a run spec with build.order_stream builds
 # it, so its stream compiles.
-# Kiwoom's with build.trade_stream too, where the algotradelib has trade streams (`trade_stream_t`), as the driver's
-# own CMake checks.
-get_target_property(cmdatl_test_includes algotradelib::algotradelib INTERFACE_INCLUDE_DIRECTORIES)
-set(cmdatl_test_trades "")
-foreach(cmdatl_include IN LISTS cmdatl_test_includes)
-  if(EXISTS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp")
-    file(STRINGS "${cmdatl_include}/algotradelib/src/core/order_stream.hpp" cmdatl_test_trades
-      REGEX "using trade_stream_t")
-  endif()
-endforeach()
+# Kiwoom's with build.trade_stream too.
 if(CMDATL_BUILD_DRIVER_CHECKS)
   foreach(broker IN ITEMS kis kiwoom tossinvest)
     add_executable(driver-${broker} ${PROJECT_SOURCE_DIR}/driver/main.cpp)
@@ -143,7 +134,7 @@ if(CMDATL_BUILD_DRIVER_CHECKS)
     target_compile_definitions(driver-${broker} PRIVATE
       TOML_HEADER_ONLY=1 CMDATL_DRIVER_BUILTIN=1 CMDATL_DRIVER_BROKER="${broker}" CMDATL_ORDER_STREAM=1
     )
-    if(broker STREQUAL "kiwoom" AND cmdatl_test_trades)
+    if(broker STREQUAL "kiwoom")
       target_compile_definitions(driver-${broker} PRIVATE CMDATL_TRADE_STREAM=1)
     endif()
     target_link_libraries(driver-${broker} PRIVATE cmdatl_core)
@@ -243,21 +234,6 @@ target_compile_definitions(test-runs PRIVATE
   CMDATL_HOLD_LOCK="$<TARGET_FILE:hold-lock>"
 )
 add_test(NAME test-runs COMMAND test-runs)
-# The trade gate's case, against an algotradelib with trade flow (the run drivers' wiring comes with a broker's stream).
-foreach(cmdatl_include IN LISTS cmdatl_test_includes)
-  if(EXISTS "${cmdatl_include}/algotradelib/src/core/trade_flow.hpp")
-    target_compile_definitions(test-runs PRIVATE CMDATL_TRADE_STREAM=1)
-  endif()
-endforeach()
-# The book gate's case, against an algotradelib with the book fields, as the driver's CMake checks for them.
-foreach(cmdatl_include IN LISTS cmdatl_test_includes)
-  if(EXISTS "${cmdatl_include}/algotradelib/src/strategy/event.hpp")
-    file(STRINGS "${cmdatl_include}/algotradelib/src/strategy/event.hpp" cmdatl_test_books REGEX "top_of_book_")
-    if(cmdatl_test_books)
-      target_compile_definitions(test-runs PRIVATE CMDATL_DEPTH_STREAM=1)
-    endif()
-  endif()
-endforeach()
 if(NOT WIN32)
   # The whole command line on KIS's shipped setup, its clients pointed at loopback servers: never installed, and the
   # one test program that compiles the KIS client's transport replacement.
