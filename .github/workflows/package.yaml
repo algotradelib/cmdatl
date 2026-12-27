@@ -47,10 +47,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, platform: linux-x64, auth-env: 'ON'}
-          - {os: ubuntu-26.04-arm, platform: linux-arm64, auth-env: 'ON'}
-          - {os: macos-latest, platform: macos-arm64, auth-env: 'OFF'}
-          - {os: windows-latest, platform: windows-x64, auth-env: 'ON'}
+          - {os: ubuntu-latest, platform: linux-x64}
+          - {os: ubuntu-26.04-arm, platform: linux-arm64}
+          - {os: macos-latest, platform: macos-arm64}
+          - {os: windows-latest, platform: windows-x64}
 
     name: build (${{ matrix.platform }})
 
@@ -77,13 +77,10 @@ jobs:
           echo "OPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md-release" >> "$GITHUB_ENV"
 
       # Boost.JSON is compiled in, and CLI11 and toml++ are fetched, so that their licenses are at hand.
-      # Linux and Windows have no login store yet, so their cmdatl reads broker logins from environment variables.
       - name: Build
-        env:
-          AUTH_ENV: ${{ matrix.auth-env }}
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/work/cmdatl" \
-            -DBoost_USE_STATIC_LIBS=ON -DCMDATL_AUTH_ENV="$AUTH_ENV" -DCMDATL_FETCH_DEPS=ON \
+            -DBoost_USE_STATIC_LIBS=ON -DCMDATL_FETCH_DEPS=ON \
             -DOPENSSL_USE_STATIC_LIBS=${{ runner.os == 'Windows' && 'ON' || 'OFF' }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_CLI11=ON -DCMAKE_DISABLE_FIND_PACKAGE_tomlplusplus=ON
           cmake --build build --config Release --parallel 2
