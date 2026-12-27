@@ -211,8 +211,9 @@ cmdatl auth login --broker alpaca --env demo # the paper keys: the API key ID an
 - `buying_power` and `cash` are `null`.
 - An order cmdatl lets through is also refused by Alpaca's adapter while Alpaca's clock does not say the regular session (Alpaca's `market_closed`: nothing sent, exit 3 `refused.withheld`); a sell takes three reads (the asset, the position, the clock) before it is sent, at one request a second per host, so a few seconds.
   An order that reaches Alpaca after the regular close (16:00, earlier on an early close) is queued by Alpaca for the next trading day: the clock is read in those seconds before it, which bounds the window.
-- Quantities are whole shares, unless a run asks for fractions with `quantities = "fractional"` in its [run spec](run-spec.md#fractions-of-a-share-or-coin), in the stocks Alpaca calls fractionable; `limits.position` takes a decimal written as a string (`SPY = "2.5"`).
-  The order commands move whole shares, and refuse a symbol the account holds a fraction of (`refused.fractional_holding`, exit 3).
+- Quantities are whole shares unless fractions are asked for, in the stocks Alpaca calls fractionable: a run asks with `quantities = "fractional"` in its [run spec](run-spec.md#fractions-of-a-share-or-coin), an order command with a target written with a decimal point, `--target 1.5`, or `--target 10.0` for a whole one.
+  Without the point, a symbol the account holds a fraction of is refused (`refused.fractional_holding`, exit 3).
+  `limits.position` takes a decimal written as a string (`SPY = "2.5"`).
 - A run sends at one request a second per host, with one more of a burst kept for orders; a command at one request a second.
 - A run reads Alpaca's IEX bars (`1m` to `1h`, or `1d`), one request per symbol each read whatever the warm-up, up to 9,998 bars of warm-up (a read is at most 9,999 bars).
   Its intraday bars include pre- and post-market trades: under the default `limits.phases` only bars that began in the regular session send, so the 09:29 pre-market bar read at 09:30 does not.
@@ -245,8 +246,8 @@ cmdatl auth login --broker upbit # the access key and the secret key
   The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
 - Upbit has no day order: a limit rests until it fills or is cancelled.
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it in Upbit.
-- A run trades the fraction of a coin its program states, and `limits.position` takes one, to nine decimals; an order is rounded down to Upbit's step.
-  The order commands move whole units, and refuse a symbol the account holds a fraction of (`refused.fractional_holding`, exit 3), which the operator settles in the app.
+- Targets, holdings and `limits.position` take fractions of a coin, to nine decimals: `--target 0.25`, and a program's target as it states it.
+  An order is rounded down to Upbit's step; a target less than one step from the holding is `met`.
 - A run sends up to six requests a second sustained per client, after a burst of six with two kept for orders; a command one request a second.
 - Upbit's client refuses before sending what Upbit would not take as cmdatl sends it, as any broker's refusal: a market buy (Upbit sizes it in won, a target in units), a total below 5,000 or above 1,000,000,000 KRW, a price off Upbit's grid.
   So a run's buys need `[orders] type = "limit"` in its spec.
@@ -287,11 +288,11 @@ cmdatl auth login --broker binance --env demo # the API key and its Ed25519 priv
 - A run sends up to eight reads back to back, two more kept for orders, then one request a second; a command one request a second.
 - Binance has no day order: a limit is sent good till cancelled.
   An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on Binance.
-- A run trades the fraction of a coin its program states, and `limits.position` takes one, to nine decimals; an order is rounded down to the symbol's step at Binance (`LOT_SIZE`).
-  The order commands move whole units, and refuse a symbol the account holds a fraction of (`refused.fractional_holding`, exit 3), which the operator settles in the app.
+- Targets, holdings and `limits.position` take fractions of a coin, to nine decimals: `--target 0.25`, and a program's target as it states it.
+  An order is rounded down to the symbol's step at Binance (`LOT_SIZE`); a target less than one step from the holding is `met`.
 - Binance takes a buy's fee from the bought coin, unless the account pays its fees in BNB: 1 ETH bought at 0.1 % holds 0.999.
   The run accounts for the order from its history row, and a run budget counts the 0.999.
-  A run whose target is still 1 orders the missing 0.001, which Binance refuses when it is worth less than its minimum order.
+  A target still at 1 then asks for the missing 0.001, which Binance refuses when it is worth less than its minimum order.
 - A fee paid in BNB leaves the bought coin whole, and is not in the run's profit: a run budget books it as zero, and the run's `filled` event states it.
   Those fees also come out of the BNB the account holds, so a sale of BNB itself (`BNBUSDT`) while they are paid in BNB is held for the operator.
 

@@ -159,16 +159,21 @@ inline bool valid_reason(std::string_view text) {
  * @brief Checks an order command's arguments before the account opens: `SYMBOL`, `--target`, `--limit`, `PLAN_ID` and
  *   `--reason`, each by its grammar.
  * @param invocation The arguments.
+ * @param fractions Whether the account's broker takes a fraction of a share or coin.
  * @return The refusal (exit 2), or nothing.
  */
-inline std::optional<Reply> check_order_args(const Invocation& invocation) {
+inline std::optional<Reply> check_order_args(const Invocation& invocation, bool fractions) {
   if (auto refused = check_symbols(invocation)) {
     return refused;
   }
   const auto bad = [](const std::string& message) {
     return error_reply(Exit::USAGE, "usage.bad_value", message, "");
   };
-  if (invocation.has("target") && !valid_target(invocation.get("target"))) {
+  if (fractions && invocation.has("target")) {
+    if (!valid_target<true>(invocation.get("target"))) {
+      return bad("--target is a decimal from 0 to 999999999.999999999, with no sign or leading zero");
+    }
+  } else if (invocation.has("target") && !valid_target(invocation.get("target"))) {
     return bad("--target is whole shares written 0 or 1 to 999999999, with no sign, fraction or leading zero");
   }
   if (invocation.has("limit") && !valid_limit(invocation.get("limit"))) {
@@ -527,6 +532,22 @@ Reply finish(BasicAccount<Desk>& account, Reply reply, const std::optional<std::
 template <typename Desk>
 inline constexpr bool FRACTIONAL = builtin::fractional_quantity<typename Desk::Session::Caps>;
 
+/**
+ * @brief Whether an order trades a fraction on a broker that takes them: always, but where its client asks first, only
+ *   for a target written with a decimal point, such as `10.0`.
+ * @tparam Desk The desk.
+ * @param target The target, as typed.
+ * @return Whether it may.
+ */
+template <typename Desk>
+bool trades_fraction(const std::string& target) {
+  if constexpr (builtin::fractional_asked<typename Desk::Session::Traits>) {
+    return target.find('.') != std::string::npos;
+  } else {
+    return true;
+  }
+}
+
 /** @brief A precheck's refusal. */
 struct Precheck {
   /** @brief The code, or empty when it passes. */
@@ -556,15 +577,14 @@ Precheck precheck(
   if (!config.allows(symbol)) {
     return {"refused.symbol_not_allowed", symbol + " is not in the operator's limits.symbols"};
   }
-  const auto wanted = std::stoll(target);
+  using Q = QuantityOf<typename Desk::Session::Caps>;
+  const auto wanted = Q::parse(target);
   const auto cap = config.limits_.position_.find(symbol);
-  constexpr std::int64_t unit = FRACTIONAL<Desk> ? FRACTION_PARTS : 1;
-  if (cap == config.limits_.position_.end() || wanted > cap->second / unit) {
+  if (cap == config.limits_.position_.end() || Q::above(wanted, Q::cap(cap->second))) {
     return {
       "refused.position_limit",
       "target " + target + " exceeds the operator's limit of " +
-        (cap == config.limits_.position_.end() ? std::string("0") : std::to_string(cap->second / unit)) + " for " +
-        symbol
+        (cap == config.limits_.position_.end() ? std::string("0") : Q::text(Q::cap(cap->second))) + " for " + symbol
     };
   }
   if (need_armed) {
@@ -578,19 +598,19 @@ Precheck precheck(
     return {"refused.holdings_unread", "the holdings could not be read"};
   }
   held = atl::decimal_normalized(*held);
-  if (held->scale() != 0) {
+  if (held->scale() != 0 && (!FRACTIONAL<Desk> || !trades_fraction<Desk>(target))) {
     return {
       "refused.fractional_holding",
       "the account holds " + held->str() + " of " + symbol + "; cmdatl's orders take whole shares"
     };
   }
-  const auto change = std::llabs(wanted - std::stoll(held->str()));
-  if (change == 0) {
+  const auto change = Q::change(wanted, Q::parse(held->str()));
+  if (change == typename Q::Number()) {
     return {};
   }
   // Without a buying-power figure or a run budget nothing bounds a buy (the guard would refuse it too): sells only.
   if constexpr (!Desk::Session::Caps::has_buying_power) {
-    if (config.limits_.budget_.empty() && wanted > std::stoll(held->str())) {
+    if (config.limits_.budget_.empty() && Q::above(wanted, Q::parse(held->str()))) {
       return {
         "refused.no_buying_power",
         "the broker states no buying power and the operator file writes no limits.budget, so cmdatl does not buy on "
@@ -606,12 +626,12 @@ Precheck precheck(
         std::to_string(config.limits_.daily_orders_)
     };
   }
-  const auto value = atl::decimal_multiply(atl::Decimal64(change, 0), atl::Decimal64::parse(limit));
+  const auto value = atl::decimal_multiply(Q::decimal(change), atl::Decimal64::parse(limit));
   const auto ceiling = atl::Decimal64::parse(config.limits_.order_value_);
   if (!value || atl::decimal_less(ceiling, *value)) {
     return {
       "refused.order_value",
-      "an order of " + std::to_string(change) + " shares at " + limit + " is " +
+      "an order of " + Q::text(change) + " shares at " + limit + " is " +
         (value ? value->str() : std::string("too large")) + " " + account.market().currency_.str() +
         "; the operator allows " + config.limits_.order_value_
     };
@@ -673,7 +693,7 @@ Reply plan_reply(const Invocation& invocation, BasicAccount<Desk>& account, Outp
     body["held"] = held->str();
   }
   if (result.exit_ == sending::OnceExit::DONE && result.reason_ == "plan") {
-    auto book = PlanBook::load(account.dir());
+    auto book = PlanBook::load<FRACTIONAL<Desk>>(account.dir());
     Plan plan;
     plan.symbol_ = symbol;
     plan.target_ = target;
@@ -706,7 +726,11 @@ Reply plan_reply(const Invocation& invocation, BasicAccount<Desk>& account, Outp
     }
     body["plan_id"] = id;
     body["would"] = result.plan_kind_;
-    if (result.plan_kind_ != "withdraw" && held) {
+    if constexpr (FRACTIONAL<Desk>) {
+      if (result.order_) {
+        body["quantity"] = result.order_->quantity_;
+      }
+    } else if (result.plan_kind_ != "withdraw" && held) {
       body["quantity"] = std::to_string(std::llabs(std::stoll(target) - std::stoll(held->str())));
     }
     body["expires_at"] = kst_iso(issued + std::chrono::seconds(account.config().limits_.plan_ttl_));
@@ -734,7 +758,7 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
   auto body = std::move(started.body_);
   const auto id = invocation.get("PLAN_ID");
   body["plan_id"] = id;
-  auto book = PlanBook::load(account.dir());
+  auto book = PlanBook::load<FRACTIONAL<Desk>>(account.dir());
   auto plan = book.find(id);
   if (!plan || plan->sim_ > nanos(account.desk().live_now())) {
     return finish(

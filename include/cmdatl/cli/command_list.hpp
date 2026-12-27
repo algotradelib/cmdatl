@@ -280,7 +280,10 @@ inline std::vector<Command> command_list() {
       "simulated second."
     )
     .arg("SYMBOL", "an instrument the operator allows")
-    .option("target", "N", "the position to hold, whole shares (0 to sell out)", true)
+    .option(
+      "target", "N",
+      "the position to hold, in whole shares, or a decimal where the broker takes fractions (0 to sell out)", true
+    )
     .option("limit", "P", "limit price, on the tick grid, inside the operator's collar", true)
     .returns("now", "the account's time, KST with its offset; on the mock account after the command's simulated second")
     .returns("symbol", "the instrument")
@@ -292,7 +295,7 @@ inline std::vector<Command> command_list() {
     .returns("held", "the position now")
     .returns("plan_id", "the plan, for order place")
     .returns("would", "buy, sell or withdraw")
-    .returns("quantity", "shares, for a buy or a sell")
+    .returns("quantity", "shares or coins, for a buy or a sell")
     .returns("expires_at", "when the plan id lapses, KST with its offset")
     .returns("next", "the command to run next")
     .returns("owed", "orders the journal still waits on, for this symbol")

@@ -31,7 +31,7 @@ add_executable(test-cli
   test-cli.cpp test-process.cpp test-strategy.cpp test-acceptance.cpp test-operator.cpp
   test-account.cpp test-paper.cpp test-mock-desk.cpp test-orders.cpp
   test-order-process.cpp test-run-start.cpp test-guides.cpp test-spec.cpp test-auth.cpp
-  test-user-brokers.cpp test-broker-reads.cpp
+  test-user-brokers.cpp test-broker-reads.cpp test-fractions.cpp
 )
 target_link_libraries(test-cli PRIVATE cmdatl_builtins Catch2::Catch2WithMain)
 # forkpty, for the terminal cases of test-auth.

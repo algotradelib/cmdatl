@@ -146,7 +146,7 @@ struct Command {
    */
   AccountKind account_{AccountKind::NONE};
   /** @brief An account command's checks of its arguments, before the account is opened; empty for none. */
-  std::function<std::optional<Reply>(const Invocation&)> check_account_;
+  std::function<std::optional<Reply>(const Invocation&, bool)> check_account_;
   /** @brief Whether it answers on a broker's account; every other account command is refused there. */
   bool broker_{false};
   /**
@@ -308,10 +308,11 @@ struct Command {
    * @brief Makes it an account command, which makes it available: it runs on the open account, its replies carry the
    *   account's environment, and its exit codes are `ACCOUNT_EXITS`.
    * @param kind Which account command it is.
-   * @param check Its checks of its arguments before the account is opened, or empty.
+   * @param check Its checks of its arguments before the account is opened, or empty; told whether the account's broker
+   *   takes a fraction of a share or coin.
    * @return The command.
    */
-  Command& on_account(AccountKind kind, std::function<std::optional<Reply>(const Invocation&)> check = {}) {
+  Command& on_account(AccountKind kind, std::function<std::optional<Reply>(const Invocation&, bool)> check = {}) {
     account_ = kind;
     check_account_ = std::move(check);
     env_ = "account";

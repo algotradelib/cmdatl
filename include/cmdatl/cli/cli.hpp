@@ -482,13 +482,15 @@ inline int run_on_account(
   };
   std::optional<ConfigSnapshot> snapshot;
   try {
+    snapshot = load_operator_config();
     if (command.check_account_) {
-      if (auto refused = command.check_account_(prepared.invocation_)) {
+      // An unread file names no broker, so its arguments are checked as a whole-share broker's.
+      const bool fractions = snapshot->config_ && builtin::takes_fractions(snapshot->config_->broker_);
+      if (auto refused = command.check_account_(prepared.invocation_, fractions)) {
         refused->body_["usage"] = "cmdatl " + join(command.path_) + " " + usage(command);
         return offline(*refused);
       }
     }
-    snapshot = load_operator_config();
   } catch (const std::exception& e) {
     return offline(error_reply(Exit::FAILED, "internal.error", e.what(), "report the defect with the command line"));
   }

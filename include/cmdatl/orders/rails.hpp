@@ -14,9 +14,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace cmdatl {
@@ -70,6 +73,72 @@ inline std::optional<atl::strategy::MarketPhase> phase_named(const std::string& 
 }
 
 } // namespace orders_detail
+
+/** @brief The order commands' arithmetic on a broker that trades whole shares. */
+struct WholeQuantity {
+  using Number = long long;
+  using Sum = double;
+  static Number parse(const std::string& text) {
+    return std::stoll(text);
+  }
+  static Number cap(std::int64_t limit) {
+    return limit;
+  }
+  static bool above(Number a, Number b) {
+    return a > b;
+  }
+  static Number change(Number wanted, Number held) {
+    return std::llabs(wanted - held);
+  }
+  static algotradelib::Decimal64 decimal(Number quantity) {
+    return algotradelib::Decimal64(quantity, 0);
+  }
+  static std::string text(Number quantity) {
+    return std::to_string(quantity);
+  }
+};
+
+/** @brief The same in exact decimals, for a broker that takes fractions. */
+struct FractionalQuantity {
+  using Number = algotradelib::Decimal64;
+  using Sum = std::optional<Number>;
+  static Number parse(const std::string& text) {
+    return algotradelib::decimal_normalized(Number::parse(text));
+  }
+  static Number cap(std::int64_t limit) {
+    return fraction(limit);
+  }
+  static bool above(const Number& a, const Number& b) {
+    return algotradelib::decimal_less(b, a);
+  }
+  /** @brief The size of the change; the largest number, which no limit allows, for one that does not fit. */
+  static Number change(const Number& wanted, const Number& held) {
+    const auto size =
+      above(wanted, held) ? algotradelib::decimal_subtract(wanted, held) : algotradelib::decimal_subtract(held, wanted);
+    return size.value_or(Number(std::numeric_limits<std::int64_t>::max(), 0));
+  }
+  static Number decimal(const Number& quantity) {
+    return quantity;
+  }
+  static std::string text(const Number& quantity) {
+    return quantity.str();
+  }
+  /** @brief Adds what an open order has left to fill, a sell's below zero; a sum that does not fit is nothing. */
+  static void add_open(Sum& sum, const algotradelib::OrderSnapshot& order) {
+    const auto left = algotradelib::decimal_subtract(order.quantity_, order.execution_.filled_quantity_);
+    if (sum && left) {
+      sum = order.side_ == algotradelib::OrderSide::BUY ?
+        algotradelib::decimal_add(*sum, *left) :
+        algotradelib::decimal_subtract(*sum, *left);
+    } else {
+      sum = std::nullopt;
+    }
+  }
+};
+
+/** @brief The arithmetic of a broker's quantities. */
+template <typename Caps>
+using QuantityOf = std::conditional_t<builtin::fractional_quantity<Caps>, FractionalQuantity, WholeQuantity>;
 
 /**
  * @brief The risk limits a call enforces, from the operator's file: the allowed universe, the smallest cap of the

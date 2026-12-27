@@ -38,10 +38,15 @@ inline constexpr std::size_t MAX_PLAN_BYTES = 64u << 10;
 
 /**
  * @brief Whether a text is a target: `0|[1-9][0-9]{0,8}`, whole shares, no sign, fraction, exponent or leading zero.
+ * @tparam FRACTIONAL Whether the broker takes fractions, so nine decimals may follow (`parse_fraction`).
  * @param text The text.
  * @return Whether it is.
  */
-inline bool valid_target(std::string_view text) {
+template <bool FRACTIONAL = false>
+bool valid_target(std::string_view text) {
+  if constexpr (FRACTIONAL) {
+    return parse_fraction(text).has_value();
+  }
   if (text.empty() || text.size() > 9 || (text.size() > 1 && text.front() == '0')) {
     return false;
   }
@@ -215,9 +220,11 @@ class PlanBook {
 public:
   /**
    * @brief Reads a book's text: exactly the members of format 1, in any order, none repeated, every value by its rule.
+   * @tparam FRACTIONAL Whether the account's broker takes fractions, so a target may be a decimal.
    * @param text The text.
    * @return The book, or nothing when any rule fails.
    */
+  template <bool FRACTIONAL = false>
   static std::optional<std::vector<std::pair<std::string, Plan>>> parse(const std::string& text) {
     namespace json = boost::json;
     boost::system::error_code error;
@@ -268,7 +275,7 @@ public:
       plan.sim_ = sim->as_int64();
       plan.used_ = used->as_bool();
       if (
-        !valid_symbol(plan.symbol_) || !valid_target(plan.target_) || !valid_limit(plan.limit_) ||
+        !valid_symbol(plan.symbol_) || !valid_target<FRACTIONAL>(plan.target_) || !valid_limit(plan.limit_) ||
         !valid_snapshot(plan.snapshot_) || !from_nanos(plan.sim_)
       ) {
         return std::nullopt;
@@ -281,9 +288,11 @@ public:
   /**
    * @brief Reads the book in a directory: a missing file is an empty book; one that is no regular file with one name
    *   or fails any rule is an empty book marked damaged.
+   * @tparam FRACTIONAL As `parse`'s.
    * @param dir The account's directory.
    * @return The book.
    */
+  template <bool FRACTIONAL = false>
   static PlanBook load(const std::string& dir) {
     PlanBook book(dir);
     std::string text;
@@ -292,7 +301,7 @@ public:
       book.damaged_ = read.error_ != ENOENT;
       return book;
     }
-    auto plans = parse(text);
+    auto plans = parse<FRACTIONAL>(text);
     if (!plans) {
       book.damaged_ = true;
       return book;

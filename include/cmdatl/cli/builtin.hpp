@@ -60,6 +60,10 @@ public:
     if (const auto mismatch = read_builtin_logins<Client>(config, documents, trading, account, market, effective)) {
       return error_reply(Exit::FAILED, "auth.account_mismatch", *mismatch, ACCOUNT_MISMATCH_NEXT);
     }
+    // A whole order is sent as without it, and cmdatl refuses a whole target for a fractional holding itself.
+    if constexpr (builtin::fractional_asked<algotradelib::BrokerTraits<Client>>) {
+      trading.fractional_ = true;
+    }
     sessions_.emplace(std::move(trading), std::move(account), std::move(market), effective, false);
     const auto check = sessions_->bind(effective.number_);
     if (!check.confirmed_) {

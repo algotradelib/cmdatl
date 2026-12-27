@@ -650,7 +650,7 @@ inline std::optional<std::int64_t> whole_in(const std::string& text, std::int64_
  * @param invocation The arguments.
  * @return The refusal, or nothing.
  */
-inline std::optional<Reply> check_advance(const Invocation& invocation) {
+inline std::optional<Reply> check_advance(const Invocation& invocation, bool = false) {
   int given = 0;
   for (const char* name : {"minutes", "hours", "to", "next-open"}) {
     given += invocation.has(name) ? 1 : 0;
@@ -680,7 +680,7 @@ inline std::optional<Reply> check_advance(const Invocation& invocation) {
  * @param invocation The arguments.
  * @return The refusal, or nothing.
  */
-inline std::optional<Reply> check_symbols(const Invocation& invocation) {
+inline std::optional<Reply> check_symbols(const Invocation& invocation, bool = false) {
   for (const char* name : {"SYMBOL", "symbol"}) {
     const auto found = invocation.values_.find(name);
     if (found == invocation.values_.end()) {

@@ -26,10 +26,12 @@
 #include "../account/market.hpp"
 #include "../account/operator.hpp"
 #include "../account/owned_orders.hpp"
+#include "../core/builtins.hpp"
 #include "../core/reply.hpp"
 #include "../system/files.hpp"
 #include "../system/lock.hpp"
 #include "../system/syscalls.hpp"
+#include "./rails.hpp"
 
 #include <algotradelib/live>
 #include <algotradelib/runner>
@@ -120,7 +122,7 @@ inline const std::vector<OnceReason> ONCE_REASONS{
 struct OnceRequest {
   /** @brief The instrument. */
   atl::InstrumentId instrument_;
-  /** @brief The position to hold, whole shares, never below zero. */
+  /** @brief The position to hold, never below zero; whole shares unless the broker takes fractions. */
   atl::Decimal64 target_quantity_;
   /** @brief The limit every derived order carries; absent for a withdrawal and for reconcile, which never submit. */
   std::optional<atl::Decimal64> limit_;
@@ -176,7 +178,7 @@ struct OnceResult {
   std::string plan_kind_;
   /** @brief The broker's ids of the orders a withdrawal was sent for. */
   std::vector<std::string> withdrawn_;
-  /** @brief The order placed. */
+  /** @brief The order placed; for a plan on a broker that takes fractions, the order it would place. */
   std::optional<PlacedOrder> order_;
   /** @brief For release: the journal ids released. */
   std::vector<std::string> released_;
@@ -231,6 +233,26 @@ inline bool less(const atl::Decimal64& a, const atl::Decimal64& b) {
  */
 inline double number(const atl::Decimal64& value) {
   return std::stod(value.str());
+}
+
+/**
+ * @brief Whether the orders working take the holding to its target: short of it by less than the step an order is
+ *   rounded down to, and never past it.
+ * @param held The holding.
+ * @param position The holding once they fill.
+ * @param target The target.
+ * @param instrument The instrument's reference data; without a step only the target itself meets it.
+ * @return Whether they do.
+ */
+inline bool met_by_working(
+  const atl::Decimal64& held, const atl::Decimal64& position, const atl::Decimal64& target,
+  const atl::Instrument& instrument
+) {
+  const auto rest =
+    less(held, target) ? atl::decimal_subtract(target, position) : atl::decimal_subtract(position, target);
+  return rest &&
+    (rest->coefficient() == 0 ||
+      (rest->coefficient() > 0 && instrument.lot_size_ && less(*rest, *instrument.lot_size_)));
 }
 
 /**
@@ -688,16 +710,22 @@ OnceResult once(
   if (once_detail::owes_unknown(bound, request.instrument_)) {
     return unaccounted();
   }
-  double reserved = 0;
+  constexpr bool FRACTIONAL = builtin::fractional_quantity<typename Session::Caps>;
+  using Q = QuantityOf<typename Session::Caps>;
+  auto reserved = typename Q::Sum(typename Q::Number());
   bool listed = false;
   for (const auto& working : book.working_) {
     if (!(working.order_.instrument_ == request.instrument_) || !atl::strategy::order_is_open(working.order_.status_)) {
       continue;
     }
     if (working.reserved_) {
-      const double left =
-        once_detail::number(working.order_.quantity_) - once_detail::number(working.order_.execution_.filled_quantity_);
-      reserved += working.order_.side_ == atl::OrderSide::BUY ? left : -left;
+      if constexpr (FRACTIONAL) {
+        Q::add_open(reserved, working.order_);
+      } else {
+        const double left = once_detail::number(working.order_.quantity_) -
+          once_detail::number(working.order_.execution_.filled_quantity_);
+        reserved += working.order_.side_ == atl::OrderSide::BUY ? left : -left;
+      }
     } else {
       listed = true;
     }
@@ -749,7 +777,7 @@ OnceResult once(
 
   // 8. With an order working on the instrument: met by it, or withdraw it and place on a later call.
   std::vector<std::decay_t<decltype(book.working_.front())>> working_rows;
-  double committed = 0;
+  auto committed = typename Q::Sum(typename Q::Number());
   for (const auto& working : book.working_) {
     if (
       working.reserved_ || !(working.order_.instrument_ == request.instrument_) ||
@@ -758,9 +786,13 @@ OnceResult once(
       continue;
     }
     working_rows.push_back(working);
-    const double left =
-      once_detail::number(working.order_.quantity_) - once_detail::number(working.order_.execution_.filled_quantity_);
-    committed += working.order_.side_ == atl::OrderSide::BUY ? left : -left;
+    if constexpr (FRACTIONAL) {
+      Q::add_open(committed, working.order_);
+    } else {
+      const double left =
+        once_detail::number(working.order_.quantity_) - once_detail::number(working.order_.execution_.filled_quantity_);
+      committed += working.order_.side_ == atl::OrderSide::BUY ? left : -left;
+    }
   }
   const auto planned = [&](std::string kind, std::string detail) {
     result.plan_kind_ = std::move(kind);
@@ -832,14 +864,33 @@ OnceResult once(
     if (!held) {
       return refuse("holdings_unread", "the holding could not be netted");
     }
-    const double target = once_detail::number(request.target_quantity_);
-    if (reserved != 0 && once_detail::number(*held) + committed + reserved == target) {
-      return waiting(
-        "an order on this instrument is partly filled and holdings do not show it yet; call again after they do"
-      );
-    }
-    if (reserved == 0 && once_detail::number(*held) + committed == target) {
-      return done("met", "met by the holding and the orders working");
+    if constexpr (FRACTIONAL) {
+      const auto listed_too = committed ? atl::decimal_add(*held, *committed) : std::nullopt;
+      const auto position = listed_too && reserved ? atl::decimal_add(*listed_too, *reserved) : std::nullopt;
+      if (!position) {
+        return refuse("holdings_unread", "the holding and the orders working do not sum");
+      }
+      const auto* instrument = bound.context().find_instrument(request.instrument_);
+      if (
+        instrument != nullptr && once_detail::met_by_working(*held, *position, request.target_quantity_, *instrument)
+      ) {
+        if (reserved->coefficient() == 0) {
+          return done("met", "met by the holding and the orders working");
+        }
+        return waiting(
+          "an order on this instrument is partly filled and holdings do not show it yet; call again after they do"
+        );
+      }
+    } else {
+      const double target = once_detail::number(request.target_quantity_);
+      if (reserved != 0 && once_detail::number(*held) + committed + reserved == target) {
+        return waiting(
+          "an order on this instrument is partly filled and holdings do not show it yet; call again after they do"
+        );
+      }
+      if (reserved == 0 && once_detail::number(*held) + committed == target) {
+        return done("met", "met by the holding and the orders working");
+      }
     }
     if (config.dry_run_) {
       return planned(
@@ -860,6 +911,40 @@ OnceResult once(
       const auto held = book.net_quantity_of(request.instrument_);
       if (!held) {
         return refuse("holdings_unread", "the holding could not be netted");
+      }
+      if constexpr (FRACTIONAL) {
+        // A limit is a placement's: sized as the library sizes it. Reconcile gives none and asks only what moved.
+        atl::strategy::TargetPosition target;
+        target.instrument_ = request.instrument_;
+        target.target_quantity_ = request.target_quantity_;
+        atl::strategy::ReconcileInputs inputs;
+        inputs.instrument_ = bound.context().find_instrument(request.instrument_);
+        const auto plan = atl::strategy::reconcile(target, book, inputs);
+        const bool buys = once_detail::less(*held, request.target_quantity_);
+        if (!buys && !once_detail::less(request.target_quantity_, *held)) {
+          return done("met", "the holding is the target");
+        }
+        PlacedOrder order;
+        order.side_ = buys ? "buy" : "sell";
+        if (!plan.place_.empty()) {
+          order.quantity_ = plan.place_.front().quantity_.str();
+        } else if (
+          plan.rejected_.empty() ||
+          plan.rejected_.front().reason_ != atl::strategy::RejectReason::QUANTITY_ROUNDS_TO_ZERO
+        ) {
+          return refuse("holdings_unread", "the holding could not be compared with the target");
+        } else if (request.limit_) {
+          return done("met", "the holding is less than one step from the target");
+        } else {
+          order.quantity_ = "less than one step";
+        }
+        result.order_ = order;
+        return planned(
+          order.side_,
+          "would " + order.side_ + " " + order.quantity_ +
+            (request.limit_ ? " at " + request.limit_->str() + " (limit)" : std::string()) +
+            ", subject to the risk limits at send"
+        );
       }
       const double delta = once_detail::number(request.target_quantity_) - once_detail::number(*held);
       if (delta == 0) {

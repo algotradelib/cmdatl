@@ -32,15 +32,16 @@ Logins are the operator's too: `cmdatl auth status` lists them masked; never run
 ## Orders
 
 1. `cmdatl order plan SYMBOL --target N --limit P` sends nothing and gives a `plan_id`.
-   `--target` is the position to hold, counting working orders: holding 10 and buying 20 more is `--target 30`, `--target 0` sells out, and a target already met sends nothing (`met`).
-   Turn the task's quantity into a target once, from the holding when the task was given; when resuming a task, or when `status` shows positions or owed orders you did not expect, ask which position is meant.
+   `--target` is the position to hold, counting working orders: holding 10, buying 20 more is `--target 30`, 0 sells out, one already met sends nothing (`met`).
+   Decimals (`1.5`) only on Upbit, Binance, Alpaca.
+   Turn the task's quantity into a target once, from the holding at the task's start; when resuming, or when `status` shows unexpected positions or owed orders, ask which is meant.
 2. `cmdatl order place PLAN_ID`: a plan sends once, and lapses after `limits.plan_ttl` seconds or when anything moves.
 3. Every order is a limit on the tick grid, inside the collar of `last_price` from the latest `cmdatl quote SYMBOL`.
    A fill is known from `cmdatl account`, never the price; a run's `filled` can be inferred (`evidence`).
    To reprice: `cmdatl order cancel SYMBOL` (`withdrawal_sent`: sent, not confirmed), then plan once `cmdatl order list` shows it gone; once without asking, unless the task gives a price bound.
    On a broker a missing row is not a fill or a cancel: plan once `order reconcile` shows nothing owed.
 4. Only `cmdatl order reconcile SYMBOL` settles an `owed` row, never reading it.
-5. Before you finish, read `cmdatl order list`; report every working order, and cancel only those the task no longer wants.
+5. At the end, read `cmdatl order list`; report every working order, and cancel only those the task no longer wants.
 
 On mock, an order fills at its limit at the close of its symbol's next daily bar if that bar reaches it, else expires: `cmdatl clock advance --to` that bar's 15:30, then reconcile and `cmdatl account`.
 If `not_accepted` names `daily_orders_used`, `orders_left_unknown` or `not_armed`, stop and ask: never advance the clock past a limit.
