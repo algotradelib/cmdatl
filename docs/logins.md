@@ -37,7 +37,7 @@ cmdatl auth logout --broker kis --env demo
   The name is the account's number everywhere cmdatl uses one: its folder (`upbit-real-upbit`, `binance-demo-binance`), its journal, the operator file's `account.number` and `auth status` (shown whole).
   A second account takes a name of its own with `--account-name NAME`, 1 to 64 lowercase letters, digits, `_` or `-` (so no two names share a folder on a case-insensitive disk).
   Two accounts without names share a folder: the second goes on with the first one's journal, orders and limits' counts.
-  A broker folder's login that names no account needs `--account-name`, asked on a terminal when not given.
+  An atlbroker spec's login that names no account takes the name given to `--broker` the same way.
 - Toss keys that list several accounts are refused, and nothing is stored.
   Toss's account read takes an access token of its own, which revokes the saved one: the next command or run takes a new token after one refusal.
 - Alpaca has no access token: both keys go on every request as headers, and nothing of it is saved in the token folder.
@@ -72,9 +72,11 @@ The library lists every name on [its header's page](https://algotradelib.github.
   That login, and a backtest's bars, need no `KIS_ACCOUNT_NUMBER`; a real account does.
 - An Alpaca, Kiwoom or Toss account's number is asked of the broker each time a command or `cmdatl run` reads the login from variables (one account read, on the saved token, then a pause of 1.5 s), as `auth login` asks it; `account.number` in the operator file, when written, must match it.
 - An Upbit or Binance account from variables is named by the broker's word (`upbit`, `binance`), as a login stored without `--account-name` is.
-- A broker folder has no variables.
+- A broker folder or an atlbroker spec has the variables [it names](brokers.md#its-environment-variables), if any; `auth status` does not show them.
 - `auth login` and `auth logout` change the store only: after a logout, the variables' login is used where they are set.
 - `auth status` shows a login from variables with `store: "environment"` and every value as `****`, and in `environment_variables` which variables were set, those of an incomplete login too.
 - A run's `start` event and the account's folder name the account in full, as for a stored login: `account` is `<broker>-<env>-<number>` (KIS: the account number's digits, `-`, the product code).
-- cmdatl removes the variables of every broker from its environment when it starts, values overwritten, before it starts anything: atlc, CMake, the compiler and a run's driver never see them.
+- cmdatl removes the variables of every built-in broker from its environment when it starts, values overwritten, before it starts anything: atlc, CMake, the compiler and a run's driver never see them.
+  An adapter's variables, demo and real, are removed once a backtest, an evaluation or a run has read its folder or spec: atlc's version and check, and atlbroker, start before that and see them; the build, the compiler and the driver do not.
+  Any other command leaves them as they are.
   The shell that started cmdatl still holds them: set them for one command or in a wrapper script, never in a shell profile.

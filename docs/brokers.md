@@ -20,10 +20,12 @@ my-project/
 display = "My vendor"
 data_only = true # a market-data vendor: a backtest's bars, never an account
 demo = false # whether it has a demo environment
+variables = "MYVENDOR" # optional: what its login's environment variables start with
 [[fields]]
 name = "api_token" # the key in the stored login
 prompt = "API token: "
 secret = true # asked without echo, never shown
+variable = "API_TOKEN" # with variables: MYVENDOR_API_TOKEN
 [[options]]
 name = "exchange" # the key in [bars.options] or [account.options]
 type = "string" # string, integer, number or boolean
@@ -137,6 +139,16 @@ cmdatl strategy backtest daily.toml bars.options.exchange=KO # the Korean listin
   A login stored by an earlier cmdatl is bound to no folder, and is refused until you log in again.
 - `auth status` lists a folder's login without reading it, so its `adapter` is null; `auth logout --broker NAME` removes it, with or without its folder.
 
+### Its environment variables
+
+- Where no login is stored, a backtest, an evaluation or a run reads the login from the variables its `broker.toml` or [spec](#a-broker-named-by-its-spec) names.
+  A field's variable is `variables`, `_` and the field's `variable`; a demo login's has `_DEMO_` between them.
+  [Logins from environment variables](logins.md#logins-from-environment-variables) has the order and what an empty variable means.
+- Each of the two is a capital, then capitals, digits or `_`, and `variables` needs a field with `variable`.
+  Once one field has a `variable`, every field without a `default` needs one, and no variable may be named twice, demo and real together.
+- A variable is not bound to a folder as a stored login is: any adapter that names it gets its value.
+- An adapter that names a built-in broker's variable, such as `KIS_API_KEY`, gets nothing in cmdatl: those are read for cmdatl's own broker only.
+
 ## What cmdatl checks
 
 - cmdatl refuses a folder, or a directory or file in it, that another user could change (by its mode or, on macOS, an access control list that allows anything), and a link in it.
@@ -170,7 +182,8 @@ cmdatl auth login --broker kisgen --env real --adapter brokers/kis.toml
 - A spec atlbroker refuses is `adapter.invalid`, with atlbroker's diagnostics in `stderr`; nothing is built and no login is read.
 - The login is bound to the spec's path, one per environment the spec declares; a spec with a demo only (Binance's testnet) takes demo, and real is refused.
 - A fetch reads the real login where the spec has a real environment, else the demo one.
-- The account is the login's `account_number`; for a spec whose login has none (Upbit's), the name given at `auth login --account-name NAME`.
+- The account is the login's `account_number`; for a spec whose login has none (Upbit's), the broker's name in your file, or the one given at `auth login --account-name NAME`.
+  Without a stored login, a second account is a second broker name: other keys under the same name go on with the first account's journal.
 - A run trades a spec's account only on KRX's market (`kr`), and not on a demo whose spec reads market data with a real login (KIS's): trade its real account.
 - A run takes over no order resting on the account at its start, an earlier run's included, since the client cancels only the orders it placed: such a start is refused (`refused.orders_resting`).
 - A fetch's `[replay] market` must be the spec's market.
