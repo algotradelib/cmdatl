@@ -33,6 +33,10 @@ inline int stage_credentials(const std::string& payload) {
     }
     return error;
   };
+  // Nothing reads yet: a full pipe is an error, not a wait.
+  if (::fcntl(fds[1], F_SETFL, O_NONBLOCK) != 0) {
+    return fail(errno);
+  }
   std::size_t written = 0;
   while (written < payload.size()) {
     const auto n = ::write(fds[1], payload.data() + written, payload.size() - written);
@@ -146,7 +150,10 @@ public:
       return lifted;
     }
     std::size_t written = 0;
-    const int error = write_whole(ends[1], payload->data(), payload->size(), written);
+    // As above: a full pipe is an error.
+    const int error = ::fcntl(ends[1], F_SETFL, O_NONBLOCK) != 0 ?
+      errno :
+      write_whole(ends[1], payload->data(), payload->size(), written);
     ::close(ends[1]);
     return error;
   }
