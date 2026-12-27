@@ -7,7 +7,7 @@ description: How to trade through the cmdatl command line - read positions, cash
 
 ## How to call it
 
-- One cmdatl command per shell call, never chained, so you see each exit code.
+- One cmdatl command per shell call, never chained, to see each exit code.
 - Replies are compact JSON when piped; `cmdatl schema COMMAND` lists its fields.
 - On names, fields and values, cmdatl's replies and help win over this guide.
 - Money and quantities are decimal strings; `--fields a,b.c` keeps fields, `--value PATH` prints one (not for `run`).
@@ -22,7 +22,7 @@ The mock account's clock moves by `cmdatl clock advance` and one simulated secon
 
 The operator's file, named by `CMDATL_CONFIG`, chooses the account and sets every limit.
 The operator's files are not yours: never set or change `CMDATL_CONFIG`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` or `HOME`, never write an operator or armed file of your own, and never create, remove, rename or edit by hand the operator's file, its `<stem>.armed` or `<stem>.release`, or the account's state directory.
-Broker logins are the operator's too: `cmdatl auth status` lists them masked; never run `cmdatl auth login` or `cmdatl auth logout`, and never ask for or handle a key or secret.
+Logins are the operator's too: `cmdatl auth status` lists them masked; never run `cmdatl auth login` or `logout`, read, set or remove a login variable, or ask for or handle a key or secret.
 
 ## Read first
 
@@ -80,7 +80,7 @@ Otherwise read first, then follow `error.next`, and stop and report when it name
 - after `clock advance`: `cmdatl clock` first (an order command would move the clock), then reconcile and `cmdatl account`.
 
 After `unknown.broker_refused`, do not place again in the same phase; report it.
-No reply at all, or only cmdatl's line on stderr, counts as 4; a 4 that comes back after that read: stop and report.
+No reply, or only cmdatl's line on stderr, counts as 4; a 4 that comes back after that read: stop and report.
 Never run `cmdatl order release`, even when a reply names it: it is the operator's.
 
 ## Runs
