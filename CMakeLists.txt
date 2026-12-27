@@ -5,8 +5,6 @@ project(cmdatl VERSION 0.0.0.9000 LANGUAGES CXX)
 option(CMDATL_BUILD_TESTS "Build the tests" OFF)
 option(CMDATL_BUILD_DRIVER_CHECKS "With the tests, compile the broker programs no test runs" ON)
 option(CMDATL_FETCH_DEPS "Fetch CLI11, toml++, Eigen and Catch2 with FetchContent when they are not installed" OFF)
-# Logins from environment variables (docs/logins.md); never in the Homebrew build.
-option(CMDATL_AUTH_ENV "Read broker logins from environment variables instead of the system's store" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -216,9 +214,6 @@ add_executable(cmdatl src/main.cpp src/accounts.cpp)
 target_link_libraries(cmdatl PRIVATE cmdatl_builtins)
 if(WIN32)
   target_sources(cmdatl PRIVATE driver/backtest/utf-8.manifest)
-endif()
-if(CMDATL_AUTH_ENV)
-  target_compile_definitions(cmdatl PRIVATE CMDATL_AUTH_ENV)
 endif()
 # The library's target names OpenSSL and the brokers' dependencies; cmdatl links only what it uses.
 target_link_options(cmdatl PRIVATE

@@ -311,7 +311,7 @@ int fetch_main(
     if (!connection) {
       return failed(
         {{"message",
-          who + " could not use the stored login" + (store_source.empty() ? " or the options" : "") +
+          who + " could not use the login" + (store_source.empty() ? " or the options" : "") +
             " (its text is not shown)"}}
       );
     }

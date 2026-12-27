@@ -9,10 +9,12 @@
 
 #include <algotradelib/broker>
 #include <algotradelib/live>
+#include <algotradelib/src/network/login_variables.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -182,17 +184,34 @@ constexpr bool names_account() {
 }
 
 /**
- * @brief The variable a build with `CMDATL_AUTH_ENV` reads the account's name from, for a broker whose login names no
- *   account (`names_account`).
- * @param word The broker's word (`upbit`).
- * @return The variable (`UPBIT_ACCOUNT_NAME`).
+ * @brief The variables of a client's login (`network::login_variables`).
+ * @tparam Client The client.
+ * @param demo Whether the demo login's.
+ * @return Them; none for the demo of a broker without one.
  */
-inline std::string account_name_variable(std::string_view word) {
-  std::string out;
-  for (const char c : word) {
-    out += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c == '-' ? '_' : c;
+template <typename Client>
+std::vector<algotradelib::network::LoginVariable> login_variables(bool demo) {
+  return algotradelib::network::login_variables<Client>(demo);
+}
+
+/**
+ * @brief A client's login from its variables, where the client's config takes it.
+ * @tparam Client The client.
+ * @param demo Whether the demo login.
+ * @return The document, or none; one without the account number trading needs is given (market data does without).
+ */
+template <typename Client>
+std::optional<std::string> login_from_variables(bool demo) {
+  auto text = algotradelib::network::login_from_variables<Client>(demo);
+  if (text) {
+    try {
+      typename algotradelib::BrokerTraits<Client>::Config config;
+      config.from_json_text(*text, "the environment's login");
+    } catch (const std::exception&) {
+      return std::nullopt;
+    }
   }
-  return out + "_ACCOUNT_NAME";
+  return text;
 }
 
 /**
@@ -200,7 +219,8 @@ inline std::string account_name_variable(std::string_view word) {
  *   intervals its traits list (`served_intervals`), whether it states buying power, and whether
  *   it saves an access token, whether it lists its accounts and is traded as one (its login then stores the number
  *   `auth login` learns), whether its login names no account (`names_account`), its depth stream's lane rule
- *   (`DepthLanes`), or null, and whether a demo account reads market data with the real login.
+ *   (`DepthLanes`), or null, whether a demo account reads market data with the real login, and its login's variables
+ *   and their reading.
  */
 struct Entry {
   const builtin::Facts* facts_{nullptr};
@@ -213,6 +233,8 @@ struct Entry {
   bool names_account_{false};
   bool (*accepts_)(const algotradelib::InstrumentId&){nullptr};
   bool real_market_data_on_demo_{false};
+  std::vector<algotradelib::network::LoginVariable> (*login_variables_)(bool demo){nullptr};
+  std::optional<std::string> (*login_from_variables_)(bool demo){nullptr};
 };
 
 /**
@@ -255,6 +277,8 @@ Entry entry() {
   out.accepts_ = DepthLanes<algotradelib::BrokerTraits<Client>>::accepts;
   out.real_market_data_on_demo_ =
     algotradelib::BrokerSetup<algotradelib::BrokerTraits<Client>>::demo_needs_real_market_data;
+  out.login_variables_ = &login_variables<Client>;
+  out.login_from_variables_ = &login_from_variables<Client>;
   return out;
 }
 

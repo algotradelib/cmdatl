@@ -2,6 +2,8 @@
 
 #include <cmdatl/cmdatl>
 
+#include <algotradelib/src/network/login_variables.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
@@ -30,6 +32,36 @@
 #endif
 
 namespace support {
+
+/** @brief Every login variable the library lists, demo and real. */
+inline std::vector<std::string> login_variables() {
+  std::vector<std::string> names;
+  for (const auto& row : algotradelib::network::BUILTIN_LOGIN_VARIABLES) {
+    for (const auto& field : row.fields_) {
+      for (const std::string between : {"_", "_DEMO_"}) {
+        // Toss and Upbit have no demo.
+        const bool listed = between == "_" || (row.broker_ != "tossinvest" && row.broker_ != "upbit");
+        if (listed && !field.suffix_.empty()) {
+          names.push_back(std::string(row.prefix_) + between + std::string(field.suffix_));
+        }
+      }
+    }
+  }
+  return names;
+}
+
+/** @brief Unsets every login variable, so neither a test nor a cmdatl it starts reads a login of the shell's. */
+struct ClearedLogins {
+  /** @brief Unsets them. */
+  ClearedLogins() {
+    for (const auto& name : login_variables()) {
+      cmdatl::unset_variable(name.c_str());
+    }
+  }
+};
+
+/** @brief Set up before main, once per test executable. */
+inline const ClearedLogins CLEARED_LOGINS{};
 
 #if !defined(_WIN32)
 /**

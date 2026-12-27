@@ -63,6 +63,29 @@ inline std::optional<std::string> account_mismatch(
 }
 
 /**
+ * @brief Why an account's login was not read, naming the variable of a missing field that only trading needs.
+ * @tparam Client The broker's blocking client.
+ * @param document The login.
+ * @param demo Whether it is the demo login.
+ * @return The message; it quotes nothing of the login.
+ */
+template <typename Client>
+std::string unread_login(const std::string& document, bool demo) {
+  boost::system::error_code ec;
+  const auto parsed = boost::json::parse(document, ec);
+  for (const auto& variable : algotradelib::network::login_variables<Client>(demo)) {
+    const auto& field = variable.field_;
+    if (
+      !ec && parsed.is_object() && field.trading_only_ && !field.optional_ && !parsed.as_object().contains(field.name_)
+    ) {
+      return "the login has no " + std::string(field.name_) +
+        ", which an account that trades needs: the operator sets " + variable.name_ + " before cmdatl starts";
+    }
+  }
+  return "the login could not be read: the operator logs in again, or corrects the variables it came from";
+}
+
+/**
  * @brief Reads a built-in account's logins and checks them against the operator's file; every config reads KRX's tape
  *   where it chooses one.
  *
@@ -92,12 +115,12 @@ std::optional<std::string> read_builtin_logins(
   constexpr const auto& facts = brokers::facts_of<Client>();
   const bool demo = config.env_ == "demo";
   try {
-    trading = algotradelib::krx::login_config<typename Traits::Config>(documents[0], "the stored login", true);
+    trading = algotradelib::krx::login_config<typename Traits::Config>(documents[0], "the login", true);
     if constexpr (!discovers) {
-      account.from_json_text(documents[0], "the stored login");
+      account.from_json_text(documents[0], "the login");
     }
   } catch (const std::exception&) {
-    return std::string("the stored login could not be read; log in again");
+    return unread_login<Client>(documents[0], demo);
   }
   if constexpr (discovers || brokers::names_account<Client>()) {
     boost::system::error_code ec;
@@ -131,7 +154,7 @@ std::optional<std::string> read_builtin_logins(
   } else {
     const std::string account_id = Traits::display_of(account);
     if (account_id.empty()) {
-      return std::string("the stored login could not be read; log in again");
+      return unread_login<Client>(documents[0], demo);
     }
     if (
       const auto mismatch = account_mismatch(config.number_, demo, account_id, algotradelib::is_demo_login(trading))
@@ -146,9 +169,9 @@ std::optional<std::string> read_builtin_logins(
     }
     typename Traits::Config real;
     try {
-      real = algotradelib::krx::login_config<typename Traits::Config>(documents[1], "the stored real login", false);
+      real = algotradelib::krx::login_config<typename Traits::Config>(documents[1], "the real login", false);
     } catch (const std::exception&) {
-      return std::string("the stored real login could not be read; log in again");
+      return "the real login could not be read: the operator logs in again, or corrects the variables it came from";
     }
     if (algotradelib::is_demo_login(real)) {
       return "the login stored as " + std::string(facts.word_) + "/real is a demo login";

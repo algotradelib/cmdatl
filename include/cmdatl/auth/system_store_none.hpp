@@ -2,7 +2,6 @@
 
 #include "./store.hpp"
 
-#include <optional>
 #include <string>
 
 namespace cmdatl {
@@ -40,10 +39,6 @@ public:
 
   StoreAnswer remove(const std::string&) override {
     return {StoreStatus::NONE, {}, {}};
-  }
-
-  std::optional<Reply> change_refusal() const override {
-    return no_store_reply();
   }
 };
 

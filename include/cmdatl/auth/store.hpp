@@ -2,7 +2,6 @@
 
 #include "../core/reply.hpp"
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +33,8 @@ struct StoreAnswer {
   std::string value_;
   /** @brief Why it failed, for a person; never a secret (an OS status code, a service's error). */
   std::string detail_;
+  /** @brief Whether the login came from environment variables, not from the store. */
+  bool from_variables_{false};
 };
 
 /** @brief A store's list of logins. */
@@ -44,6 +45,8 @@ struct StoreList {
   std::vector<std::string> names_;
   /** @brief Why it failed, for a person. */
   std::string detail_;
+  /** @brief The logins only environment variables hold, sorted; also where the status is `NONE`. */
+  std::vector<std::string> from_variables_{};
 };
 
 /**
@@ -53,17 +56,8 @@ struct StoreList {
 inline Reply no_store_reply() {
   return error_reply(
     Exit::FAILED, "auth.no_store", "this cmdatl has no credential store, so no login can be kept; nothing changed",
-    "logins are kept in the macOS keychain; other systems have no store in this version"
-  );
-}
-
-/** @brief `auth login` and `auth logout` where the logins come from environment variables: `auth.no_store`. */
-inline Reply environment_store_reply() {
-  return error_reply(
-    Exit::FAILED, "auth.no_store",
-    "this cmdatl reads logins from environment variables (built with CMDATL_AUTH_ENV) and keeps none; nothing changed",
-    "the operator sets the variables before cmdatl starts (docs/logins.md), or uses a cmdatl built without "
-    "CMDATL_AUTH_ENV"
+    "logins are kept in the macOS keychain; on other systems the operator sets the broker's environment variables "
+    "before cmdatl starts (docs/logins.md)"
   );
 }
 
@@ -79,7 +73,7 @@ public:
 
   /**
    * @brief Names the store, for `auth status`.
-   * @return `keychain`, or `environment`.
+   * @return `keychain`.
    */
   virtual std::string kind() const = 0;
 
@@ -110,24 +104,6 @@ public:
    * @return The answer.
    */
   virtual StoreAnswer remove(const std::string& name) = 0;
-
-  /** @brief Whether the logins come from environment variables (a build with `CMDATL_AUTH_ENV`). */
-  virtual bool from_environment() const {
-    return false;
-  }
-
-  /**
-   * @brief Why this store takes no change, for `auth login` and `auth logout`, asked before anything else of it.
-   * @return The refusal, or nothing where it takes one.
-   */
-  virtual std::optional<Reply> change_refusal() const {
-    return std::nullopt;
-  }
-
-  /** @brief A refusal's `next` for a login `get` did not find; empty for the caller's own (`cmdatl auth login`). */
-  virtual std::string missing_hint(const std::string&) const {
-    return std::string();
-  }
 };
 
 } // namespace auth

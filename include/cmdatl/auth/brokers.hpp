@@ -40,8 +40,10 @@ struct Broker {
   bool has_real_{true};
   /** @brief The fields login asks for, in order. */
   std::vector<BrokerField> fields_;
-  /** @brief The variable each field is read from in a build with `CMDATL_AUTH_ENV`, in `fields_` order. */
-  std::vector<std::string> env_vars_;
+  /** @brief Its login's variables, demo or real; null for a broker folder, which has none. */
+  std::vector<algotradelib::network::LoginVariable> (*login_variables_)(bool demo){nullptr};
+  /** @brief Its login from them, or none; null for a broker folder. */
+  std::optional<std::string> (*login_from_variables_)(bool demo){nullptr};
   /**
    * @brief Reads a canonical document with the library's loaders, as a run will; null for a broker folder, whose
    *   document is stored unchecked and read by its adapter at the run.
@@ -55,11 +57,9 @@ struct Broker {
   bool discovers_{false};
   /**
    * @brief Whether its login names no account (`brokers::names_account`): `auth login` takes the account's name, kept
-   *   as its number.
+   *   as its number; a built-in's is its word where none is given.
    */
   bool names_account_{false};
-  /** @brief Where `names_account_`, the variable a build with `CMDATL_AUTH_ENV` reads the name from; else empty. */
-  std::string name_variable_;
   /** @brief Whether its demo account reads market data with the real login (never a broker folder's). */
   bool real_market_data_on_demo_{false};
 };
@@ -86,17 +86,13 @@ inline const std::vector<Broker>& brokers() {
             std::string(field.masked_as_), field.optional_}
         );
       }
-      for (std::size_t i = 0; i < facts.env_var_count_; ++i) {
-        broker.env_vars_.emplace_back(facts.env_vars_[i]);
-      }
+      broker.login_variables_ = entry.login_variables_;
+      broker.login_from_variables_ = entry.login_from_variables_;
       broker.read_ = entry.read_login_;
       broker.token_ = entry.saves_token_;
       broker.discovers_ = entry.discovers_;
       broker.names_account_ = entry.names_account_;
       broker.real_market_data_on_demo_ = entry.real_market_data_on_demo_;
-      if (entry.names_account_) {
-        broker.name_variable_ = ::cmdatl::brokers::account_name_variable(facts.word_);
-      }
       out.push_back(std::move(broker));
     }
     return out;

@@ -68,10 +68,11 @@ inline const std::vector<ErrorSpec>& error_catalog() {
     {"file.unwritable", Exit::FAILED, false, "check the directory and its permissions"},
     {"usage.bad_value", Exit::USAGE, false, "cmdatl COMMAND --help shows what each argument takes"},
     {"auth.no_store", Exit::FAILED, false,
-      "a login needs the system's credential store: in this version, the macOS keychain only"},
+      "a stored login needs the system's credential store, in this version the macOS keychain; without one, the operator "
+      "sets the broker's environment variables before cmdatl starts"},
     {"auth.store_locked", Exit::FAILED, false,
       "the operator can approve or unlock it from a local graphical login session: cmdatl auth status there once"},
-    {"auth.not_found", Exit::FAILED, false, "cmdatl auth status lists the stored logins"},
+    {"auth.not_found", Exit::FAILED, false, "cmdatl auth status lists the logins"},
     {"auth.exists", Exit::FAILED, false, "the operator can replace it with --force"},
     {"auth.bad_document", Exit::FAILED, false, "cmdatl help auth login shows each broker's fields"},
     {"auth.not_confirmed", Exit::FAILED, false,

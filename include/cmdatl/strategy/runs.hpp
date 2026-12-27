@@ -172,7 +172,7 @@ inline std::optional<Reply> run_login_refusal(const OperatorConfig& config, cons
  *   document on real. A broker folder's run reads its own
  *   login only, bound to the folder found, and is refused for a data vendor's folder. A demo account its broker does not
  *   have (Toss, a folder whose broker.toml says so) is refused before any login is read.
- * Logins from the environment get a listing broker's number here, from the broker, where a stored login keeps it.
+ * An account's login from variables gets a listing broker's number here, from the broker, where a stored login keeps it.
  * @param config The operator's file, for a broker's account.
  * @param found The broker, found once from the operator's file (`lookup_broker`); a folder's files are compiled from it.
  * @param store The credential store.
@@ -189,33 +189,17 @@ inline std::optional<Reply> read_run_logins(
   }
   const auto* broker = found.broker();
   const bool demo = config.env_ == "demo";
-  const auto read =
-    [&store](const std::string& name, const std::string& message, const std::string& login, std::string& out) {
-      const auto answer = store->get(name);
-      if (answer.status_ == auth::StoreStatus::OK) {
-        out = answer.value_;
-        return std::optional<Reply>();
-      }
-      if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
-        const auto hint = store->missing_hint(name);
-        return std::optional<Reply>(
-          error_reply(Exit::FAILED, "auth.not_found", message, hint.empty() ? "the operator runs " + login : hint)
-        );
-      }
-      return std::optional<Reply>(auth::store_failure(store->kind(), answer.status_, answer.detail_));
-    };
-  std::string account;
   const auto own = auth::login_name(*broker, demo);
-  if (
-    auto refused = read(
-      own, "no login " + own + " in the credential store",
+  auto answer = store->get(own);
+  if (answer.status_ != auth::StoreStatus::OK) {
+    return auth::no_login(
+      *broker, demo, store->kind(), answer, "no login " + own,
       "cmdatl auth login --broker " + config.broker_ + " --env " + config.env_ +
         (found.folder_ ? " --adapter " + found.folder_->folder_.string() : std::string()),
-      account
-    )
-  ) {
-    return refused;
+      true
+    );
   }
+  std::string account = std::move(answer.value_);
   if (found.folder_) {
     std::string document;
     if (auto refused = auth::folder_login(account, own, *found.folder_, demo, document)) {
@@ -228,36 +212,26 @@ inline std::optional<Reply> read_run_logins(
   const auto* built_in = found.folder_ ? nullptr : builtin::from_word(config.broker_);
   const bool second = broker->real_market_data_on_demo_;
   std::string market;
-  if (second && demo && store->from_environment()) {
-    // One set of variables is one key pair, and the real host refuses a demo key: refused, never tried.
-    return error_reply(
-      Exit::FAILED, "auth.not_found",
-      "a " + std::string(built_in->short_) + " demo account also reads market data with the real login, and the " +
-        "environment holds one set of keys",
-      "the operator uses a cmdatl built without CMDATL_AUTH_ENV for a " + std::string(built_in->short_) +
-        " demo account"
-    );
-  }
   if (second && demo) {
-    if (
-      auto refused = read(
-        auth::login_name(*broker, false),
+    auto real = store->get(auth::login_name(*broker, false));
+    if (real.status_ != auth::StoreStatus::OK) {
+      return auth::no_login(
+        *broker, false, store->kind(), real,
         "a run on a " + std::string(built_in->short_) +
           " demo account reads market data with the real login (a demo host refuses reference data and the "
           "calendar), and there is none; it is only read, never traded",
-        "cmdatl auth login --broker " + std::string(built_in->word_) + " --env real", market
-      )
-    ) {
-      return refused;
+        "cmdatl auth login --broker " + std::string(built_in->word_) + " --env real", false
+      );
     }
+    market = std::move(real.value_);
   }
-  if (store->from_environment() && broker->discovers_ && !found.folder_) {
-    // The environment carries no number for a broker that lists its accounts: asked now, as auth login asks it.
-    const auto& env = auth::environment_registration();
+  if (answer.from_variables_ && broker->discovers_ && !found.folder_) {
+    // The variables carry no number for a broker that lists its accounts: asked now, as auth login asks it.
+    const auto discover = auth::env_logins().discover_;
     std::string number;
     std::string why = "the broker named no account number a journal can be kept under";
     try {
-      number = env && env->discover_ ? env->discover_(broker->name_, account) : std::string();
+      number = discover != nullptr ? discover(broker->name_, account) : std::string();
     } catch (const std::exception& e) {
       why = e.what(); // whether the read reached the broker and a short code, never the reply
     }

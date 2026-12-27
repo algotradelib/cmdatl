@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <functional>
@@ -82,15 +81,12 @@ inline bool interaction_allowed(int fd) {
 }
 
 /**
- * @brief The credential store: the environment's logins where `main` registered them, else the system's.
+ * @brief The system's credential store with the variables' logins behind it, for reading a login.
  * @param interaction Whether the store may show its own dialogs.
  * @return The store, never null.
  */
 inline std::unique_ptr<CredentialStore> open_store(bool interaction) {
-  if (const auto& registration = environment_registration()) {
-    return std::make_unique<EnvStore>(registration->logins_);
-  }
-  return std::make_unique<SystemStore>(interaction);
+  return std::make_unique<LoginStore>(std::make_unique<SystemStore>(interaction), env_logins());
 }
 
 /**
@@ -190,7 +186,7 @@ inline std::optional<Reply> folder_login(
 
 /**
  * @brief The reply's row for a stored login of a built-in broker: broker, environment, the key masked, the account
- *   masked where the broker has one, KIS's HTS ID masked or null (each only `****` for the environment's logins), the
+ *   masked where the broker has one, KIS's HTS ID masked or null (each only `****` for a login from variables), the
  *   store, and `checked: false` (the broker has not seen it).
  * @param broker The broker.
  * @param demo Whether it is the demo environment.
@@ -199,7 +195,7 @@ inline std::optional<Reply> folder_login(
  * @return The row.
  */
 inline json::object login_row(const Broker& broker, bool demo, const json::object& document, const std::string& store) {
-  // A login from the environment shows no character of a value.
+  // A login from variables shows no character of a value.
   const auto hidden = [&store](const std::string& value) {
     return store == "environment" ? std::string("****") : masked(value);
   };
@@ -220,8 +216,7 @@ inline json::object login_row(const Broker& broker, bool demo, const json::objec
       json::value(nullptr);
   }
   if (broker.discovers_ || broker.names_account_) {
-    // The number the broker named at login, or the name the operator gave, shown whole (null for a login stored
-    // without it).
+    // The number the broker named at login, or the account's name, shown whole (null for a login without it).
     const auto* value = document.if_contains(brokers::ACCOUNT_NUMBER_KEY);
     const auto shown = [&](const std::string& text) {
       return broker.names_account_ ? text : hidden(text);
@@ -264,6 +259,41 @@ inline Reply store_failure(
   }
   return error_reply(
     Exit::FAILED, "auth.no_store", "the " + kind + " cannot be used (" + detail + "); nothing changed"
+  );
+}
+
+/**
+ * @brief The refusal of a read that gave no login; for a built-in broker, `next` names the variables to set too.
+ * @param broker The login's broker.
+ * @param demo Whether it is the demo login.
+ * @param kind The store's kind.
+ * @param answer The store's answer, not `OK`.
+ * @param message What is missing.
+ * @param command The `cmdatl auth login` that stores it.
+ * @param trading Whether the login trades, so it needs the account number too.
+ * @return The reply.
+ */
+inline Reply no_login(
+  const Broker& broker, bool demo, const std::string& kind, const StoreAnswer& answer, const std::string& message,
+  const std::string& command, bool trading
+) {
+  std::string names;
+  if (broker.login_variables_ != nullptr) {
+    for (const auto& variable : broker.login_variables_(demo)) {
+      if (!variable.field_.optional_ && (trading || !variable.field_.trading_only_)) {
+        names += (names.empty() ? "" : ", ") + variable.name_;
+      }
+    }
+  }
+  const bool none = answer.status_ == StoreStatus::NONE;
+  if ((answer.status_ != StoreStatus::NOT_FOUND && !none) || (none && names.empty())) {
+    return store_failure(kind, answer.status_, answer.detail_);
+  }
+  const auto stores = none ? std::string() : "runs " + command;
+  const auto sets = names.empty() ? std::string() : "sets " + names + " before cmdatl starts";
+  return error_reply(
+    Exit::FAILED, none ? "auth.no_store" : "auth.not_found", message,
+    "the operator " + stores + (stores.empty() || sets.empty() ? "" : ", or ") + sets
   );
 }
 
@@ -424,9 +454,6 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
       Exit::USAGE, "usage.bad_value", *request.broker_ + " has no real environment; its logins are demo",
       "leave out --env, or give --env demo"
     );
-  }
-  if (auto refused = store->change_refusal()) {
-    return std::move(*refused);
   }
   const bool terminal = sys::is_terminal(in);
 
@@ -697,9 +724,10 @@ inline std::optional<Reply> filter_problem(const LoginFilter& filter) {
 }
 
 /**
- * @brief `auth status`: the stored logins, masked, and which brokers' environment variables are set. Sends nothing.
+ * @brief `auth status`: the logins, masked, each with its store, and which login variables were set at start. Sends
+ *   nothing.
  * @param filter Which logins.
- * @param store The credential store.
+ * @param store The credential store (`open_store`).
  * @return The reply.
  */
 inline Reply status(const LoginFilter& filter, CredentialStore* store) {
@@ -708,17 +736,13 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
   }
   Reply reply;
   json::object variables;
-  // Logins from the environment were removed from it at start: the copy taken then.
-  const auto* taken = dynamic_cast<const EnvStore*>(store);
   for (const auto& broker : brokers()) {
     json::array set;
-    auto names = broker.env_vars_;
-    if (!broker.name_variable_.empty()) {
-      names.push_back(broker.name_variable_);
-    }
-    for (const auto& variable : names) {
-      if (taken != nullptr ? taken->logins_.count(variable) != 0 : std::getenv(variable.c_str()) != nullptr) {
-        set.emplace_back(variable);
+    for (const bool demo : {true, false}) {
+      for (const auto& variable : broker.login_variables_(demo)) {
+        if (env_logins().names_.count(variable.name_) != 0) {
+          set.emplace_back(variable.name_);
+        }
       }
     }
     variables[broker.name_] = std::move(set);
@@ -726,15 +750,13 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
   reply.body_["environment_variables"] = std::move(variables);
   json::array rows;
   const auto listed = store->list();
-  if (listed.status_ == StoreStatus::NONE) {
-    reply.body_["store"] = nullptr;
-    reply.body_["logins"] = std::move(rows);
-    return reply;
-  }
-  if (listed.status_ != StoreStatus::OK) {
+  const bool none = listed.status_ == StoreStatus::NONE;
+  if (listed.status_ != StoreStatus::OK && !none) {
     return store_failure(store->kind(), listed.status_, listed.detail_);
   }
-  for (const auto& name : listed.names_) {
+  auto names = listed.names_;
+  names.insert(names.end(), listed.from_variables_.begin(), listed.from_variables_.end());
+  for (const auto& name : names) {
     std::string broker_name;
     bool demo = false;
     if (!matches(name, filter, broker_name, demo)) {
@@ -757,7 +779,10 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
     if (found.status_ == StoreStatus::OK) {
       boost::system::error_code ec;
       const auto parsed = json::parse(found.value_, ec);
-      row = login_row(*broker, demo, !ec && parsed.is_object() ? parsed.as_object() : json::object{}, store->kind());
+      row = login_row(
+        *broker, demo, !ec && parsed.is_object() ? parsed.as_object() : json::object{},
+        found.from_variables_ ? "environment" : store->kind()
+      );
     } else {
       row["broker"] = broker->name_;
       row["environment"] = demo ? "demo" : "real";
@@ -767,7 +792,7 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
     }
     rows.emplace_back(std::move(row));
   }
-  reply.body_["store"] = store->kind();
+  reply.body_["store"] = none ? json::value(nullptr) : json::value(store->kind());
   reply.body_["logins"] = std::move(rows);
   return reply;
 }
@@ -784,9 +809,6 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
 inline Reply logout(const LoginFilter& filter, int in, std::ostream& prompts, CredentialStore* store) {
   if (auto problem = filter_problem(filter)) {
     return std::move(*problem);
-  }
-  if (auto refused = store->change_refusal()) {
-    return std::move(*refused);
   }
   const auto listed = store->list();
   if (listed.status_ != StoreStatus::OK) {
@@ -874,8 +896,8 @@ inline Reply login_command(const Invocation& invocation, Output& output, SpecRea
   request.with_secret_ = invocation.has("with-secret");
   request.force_ = invocation.has("force");
   request.account_name_ = option_of(invocation, "account-name");
-  const auto store = open_store(interaction_allowed(STANDARD_INPUT));
-  return login(request, STANDARD_INPUT, output.err(), store.get());
+  SystemStore store(interaction_allowed(STANDARD_INPUT));
+  return login(request, STANDARD_INPUT, output.err(), &store);
 }
 
 /**
@@ -897,8 +919,8 @@ inline Reply status_command(const Invocation& invocation) {
  */
 inline Reply logout_command(const Invocation& invocation, Output& output) {
   const LoginFilter filter{option_of(invocation, "broker"), option_of(invocation, "env")};
-  const auto store = open_store(interaction_allowed(STANDARD_INPUT));
-  return logout(filter, STANDARD_INPUT, output.err(), store.get());
+  SystemStore store(interaction_allowed(STANDARD_INPUT));
+  return logout(filter, STANDARD_INPUT, output.err(), &store);
 }
 
 } // namespace auth

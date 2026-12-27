@@ -4,17 +4,49 @@
 // `key=value` setting) or `any`; the steps of other commands are skipped. It exits 0 after the last step. As atlbroker,
 // `build generate` copies the files `SCRIPT.header` and `SCRIPT.info` to the paths after `-o` and `--info` when the
 // build names `--cmdatl`.
+// Where CMDATL_TEST_INHERITED names a file, it writes there which of the variables in CMDATL_TEST_NAMES it has.
+
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace {
+
+/** @brief Writes the names of the variables asked about that it inherited, one a line. */
+void write_inherited() {
+  const char* file = std::getenv("CMDATL_TEST_INHERITED");
+  const char* names = std::getenv("CMDATL_TEST_NAMES");
+  if (file == nullptr || names == nullptr) {
+    return;
+  }
+  std::ofstream out(file);
+  std::istringstream in(names);
+  for (std::string name; in >> name;) {
+    if (std::getenv(name.c_str()) != nullptr) {
+      out << name << "\n";
+    }
+  }
+}
+
+} // namespace
 
 #if defined(_WIN32)
 #include <process.h>
 #include <windows.h>
 
 #include <cstdio>
-#include <string>
 
-/** @brief On Windows: `args` prints its arguments; `hold` starts `block`, and both print their ids and wait. */
+/**
+ * @brief On Windows: `args` prints its arguments, `--version` ends at once; `hold` starts `block`, and both print their
+ *   ids and wait.
+ */
 int main(int argc, char** argv) {
+  write_inherited();
   const std::string mode = argc > 1 ? argv[1] : "";
+  if (mode == "--version") {
+    return 0;
+  }
   if (mode == "args") {
     for (int i = 2; i < argc; ++i) {
       std::puts(argv[i]);
@@ -34,10 +66,7 @@ int main(int argc, char** argv) {
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <string>
 #include <vector>
 
 namespace {
@@ -120,6 +149,7 @@ void grandchild(const std::string& mode, const std::string& pids) {
  * @return The exit code.
  */
 int main(int argc, char** argv) {
+  write_inherited();
   const char* script = std::getenv("FAKE_ATLC_SCRIPT");
   if (script == nullptr) {
     put(STDERR_FILENO, "fake-atlc: FAKE_ATLC_SCRIPT is not set\n");

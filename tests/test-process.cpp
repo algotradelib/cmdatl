@@ -734,3 +734,46 @@ TEST_CASE("a backtest from files in a folder of any name reports what it reports
   CHECK(boost::json::parse(ran.stdout_).at("report") == boost::json::parse(expected));
 }
 #endif
+
+TEST_CASE("no program cmdatl starts sees a login variable") {
+  const auto set = [](const std::string& name, const std::string& value) {
+#if defined(_WIN32)
+    ::_putenv_s(name.c_str(), value.c_str());
+#else
+    ::setenv(name.c_str(), value.c_str(), 1);
+#endif
+  };
+  const auto file = std::filesystem::temp_directory_path() / "cmdatl-test-inherited";
+  std::filesystem::remove(file);
+  std::string asked = "CMDATL_TEST_CANARY";
+  set(asked, "present");
+  for (auto name : support::login_variables()) {
+    asked += " " + name;
+#if defined(_WIN32)
+    // Windows takes a variable's name in any case.
+    name[0] = static_cast<char>(name[0] - 'A' + 'a');
+#endif
+    // One login is left incomplete.
+    if (name.find("IWOOM_SECRET_KEY") == std::string::npos) {
+      set(name, "fake-value");
+    }
+  }
+  set("CMDATL_TEST_NAMES", asked);
+  set("CMDATL_TEST_INHERITED", file.string());
+  set("CMDATL_ATLC", CMDATL_FAKE_ATLC);
+  // `env` asks atlc for its version, and sends nothing.
+  cmdatl::run_child({CMDATL_BINARY, "--json", "env"}, [](const std::string&) {});
+  for (const auto* name : {"CMDATL_TEST_CANARY", "CMDATL_TEST_NAMES", "CMDATL_TEST_INHERITED", "CMDATL_ATLC"}) {
+    cmdatl::unset_variable(name);
+  }
+  const support::ClearedLogins cleared;
+  std::string inherited;
+  REQUIRE(cmdatl::build::read_file(file, inherited));
+  std::filesystem::remove(file);
+  std::istringstream names(inherited);
+  std::string first;
+  std::string second;
+  names >> first >> second;
+  CHECK(first == "CMDATL_TEST_CANARY");
+  CHECK(second.empty());
+}

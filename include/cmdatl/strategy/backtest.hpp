@@ -193,6 +193,7 @@ inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const Chec
     const auto* broker = auth::find_broker(fetching);
     fetch.name_ = auth::login_name(*broker, built_in->demo_bars_);
     fetch.login_command_ += broker->has_demo_ ? (built_in->demo_bars_ ? " --env demo" : " --env real") : "";
+    fetch.demo_ = built_in->demo_bars_;
     fetch.built_in_ = built_in;
     fetch.broker_ = std::string(built_in->name_);
     fetch.args_ = {"fetch.source=" + fetching, "fetch.options=" + options};
@@ -253,7 +254,6 @@ inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
   const auto& name = fetch.name_;
   auth::StoreAnswer answer;
   std::string kind = "store";
-  std::string hint;
   bool hooked = false;
 #if defined(CMDATL_RUN_TEST_HOOKS)
   // Test builds only: the login from a file, and the system's store never opened.
@@ -266,18 +266,14 @@ inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
     const auto store = auth::open_store(auth::interaction_allowed(0));
     kind = store->kind();
     answer = store->get(name);
-    if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
-      hint = store->missing_hint(name);
-    }
-  }
-  if (answer.status_ == auth::StoreStatus::NOT_FOUND) {
-    return error_reply(
-      Exit::FAILED, "auth.not_found", "no login " + name + " in the credential store: the backtest fetches with it",
-      hint.empty() ? "the operator runs " + fetch.login_command_ : hint
-    );
   }
   if (answer.status_ != auth::StoreStatus::OK) {
-    return auth::store_failure(kind, answer.status_, answer.detail_);
+    const auto& broker =
+      fetch.folder_ ? fetch.folder_->entry_ : *auth::find_broker(std::string(fetch.built_in_->word_));
+    return auth::no_login(
+      broker, fetch.demo_, kind, answer, "no login " + name + ": the backtest fetches with it", fetch.login_command_,
+      false
+    );
   }
   if (fetch.built_in_ != nullptr) {
     fetch.login_ = std::move(answer.value_);

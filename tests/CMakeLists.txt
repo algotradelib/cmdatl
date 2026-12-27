@@ -251,14 +251,15 @@ if(NOT WIN32)
   )
   add_test(NAME test-kis COMMAND test-kis)
 endif()
-# Logins from environment variables: its own executable, as its second case changes the environment.
+# Logins from environment variables: its own executable, as it changes the environment.
 add_executable(test-auth-env test-auth-env.cpp)
 target_link_libraries(test-auth-env PRIVATE cmdatl_builtins Catch2::Catch2WithMain)
+# support.hpp names cmdatl and the fake atlc for helpers this program does not call.
+target_compile_definitions(test-auth-env PRIVATE
+  CMDATL_BINARY="$<TARGET_FILE:cmdatl>"
+  CMDATL_FAKE_ATLC="$<TARGET_FILE:fake-atlc>"
+)
 add_test(NAME test-auth-env COMMAND test-auth-env)
-# The binary's one #if (CMDATL_AUTH_ENV), compiled only, so it cannot rot in the default build.
-add_library(main-auth-env OBJECT ${PROJECT_SOURCE_DIR}/src/main.cpp)
-target_link_libraries(main-auth-env PRIVATE cmdatl_core)
-target_compile_definitions(main-auth-env PRIVATE CMDATL_AUTH_ENV)
 # Against a real atlc and algotradelib, named by CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX; skipped, and reported
 # as skipped, without them.
 add_test(NAME test-acceptance COMMAND test-cli "[acceptance]")

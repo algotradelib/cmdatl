@@ -101,10 +101,6 @@ public:
     }
     return {items_.erase(name) > 0 ? auth::StoreStatus::OK : auth::StoreStatus::NOT_FOUND, {}, {}};
   }
-
-  std::optional<Reply> change_refusal() const override {
-    return fail_ == auth::StoreStatus::NONE ? std::optional<Reply>(auth::no_store_reply()) : std::nullopt;
-  }
 };
 
 /**

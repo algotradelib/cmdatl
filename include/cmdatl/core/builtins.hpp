@@ -37,8 +37,7 @@ struct LoginField {
  * stored login's `<word>/<env>` and replies. `display_` and `short_` name it in prompts and messages; `client_type_` is
  * the blocking client a driver's `broker.hpp` names. `account_`: cmdatl permits it as an account.
  * `account_and_product_`: the operator file's number is eight digits, `-`, two digits. The login's fields are the first
- * `field_count_`; `env_vars_` names the variable each field is read from in a build with `CMDATL_AUTH_ENV`, in the same
- * order (cmdatl's names).
+ * `field_count_`.
  * As a bar source: `store_source_` is the store's `source=` for its bars, naming the tape (`kis-krx`); intervals a fetch
  * by count cannot page are `count_fetch_refused_` (KIS's `1m`, whose request never leaves its day).
  * `market_` is the market of its bars and its account (`kr` or `us`, `MARKETS`); `feed_` the feed a run's start line
@@ -59,8 +58,6 @@ struct Facts {
   bool account_and_product_{false};
   std::array<LoginField, 5> fields_;
   std::size_t field_count_{0};
-  std::array<std::string_view, 5> env_vars_;
-  std::size_t env_var_count_{0};
   std::string_view store_source_;
   std::string_view count_fetch_refused_;
   std::string_view market_;
@@ -102,37 +99,35 @@ inline constexpr std::array<Facts, 6> FACTS{{
       {"account_number", "Account number (8 digits): ", false, "", "account", false},
       {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", "", false},
       {"hts_id", "HTS ID, for the order stream (Enter to leave it out): ", true, "", "hts_id", true}}},
-    5, {{"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_CANO", "KIS_ACNT_PRDT_CD", "KIS_HTS_ID"}}, 5, "kis-krx", "1m", "kr",
-    "KRX", false,
+    5, "kis-krx", "1m", "kr", "KRX", false,
     "KIS keeps one order-notice connection per app key: another program streaming on the same key is refused, or "
     "refuses this run's stream",
     false, 0, false, 0},
   {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false,
     {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
-    {{"KIWOOM_APP_KEY", "KIWOOM_SECRET_KEY"}}, 2, "kiwoom-krx", "", "kr", "KRX", false,
+    "kiwoom-krx", "", "kr", "KRX", false,
     "Kiwoom keeps one stream session per token: another program streaming on the same keys can displace this run's "
     "stream, or be displaced",
     false, 200, false, 0},
   {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false,
     {{{"client_id", "Client id: ", false, "", "", false}, {"client_secret", "Client secret: ", true, "", "", false}}},
-    2, {{"TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"}}, 2, "toss", "", "kr", "", false,
+    2, "toss", "", "kr", "", false,
     "Toss keeps two stream connections per account and closes the oldest when a third opens: another program "
     "streaming on the same account can close this run's stream, and its reconnect can close the other's",
     false, 0, false, 0},
   {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false,
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
-    {{"ALPACA_KEY", "ALPACA_SECRET"}}, 2, "alpaca-iex", "", "us", "IEX", true, "", false, 0, false, 0},
+    "alpaca-iex", "", "us", "IEX", true, "", false, 0, false, 0},
   {"upbit", "upbit", "Upbit", "Upbit", "algotradelib::upbit::UpbitBlockingClient", true, false,
     {{{"access_key", "Access key: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
-    {{"UPBIT_ACCESS_KEY", "UPBIT_SECRET_KEY"}}, 2, "upbit", "", "crypto", "", false,
+    "upbit", "", "crypto", "", false,
     "Upbit takes five private stream connections per account pocket, counted across its keys: with five open "
     "elsewhere, this run's stream is refused, also on a reconnect",
     false, 0, false, 0},
   {"binance", "binance", "Binance Spot testnet", "Binance", "algotradelib::binance::Client<>", true, false,
     {{{"api_key", "API key: ", false, "", "", false},
       {"secret_key", "Secret key (the base64 line of its Ed25519 private key): ", true, "", "", false}}},
-    2, {{"BINANCE_API_KEY", "BINANCE_SECRET_KEY"}}, 2, "binance-testnet", "", "crypto-usdt", "", true, "", false, 0,
-    false, 0},
+    2, "binance-testnet", "", "crypto-usdt", "", true, "", false, 0, false, 0},
 }};
 
 /**
@@ -152,21 +147,6 @@ constexpr bool rows_are_distinct() {
 
 // A row copied from another and left with its name or word would send one broker's commands to the other.
 static_assert(rows_are_distinct(), "two rows of builtin::FACTS share a name_ or a word_");
-
-/**
- * @brief Whether every row names one variable per login field.
- * @return True when `env_var_count_` equals `field_count_` in every row.
- */
-constexpr bool rows_name_variables() {
-  for (const auto& facts : FACTS) {
-    if (facts.env_var_count_ != facts.field_count_) {
-      return false;
-    }
-  }
-  return true;
-}
-
-static_assert(rows_name_variables(), "a row of builtin::FACTS names no variable for some login field");
 
 /**
  * @brief The row of a built-in by its traits name.

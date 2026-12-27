@@ -164,13 +164,14 @@ inline std::vector<Command> command_list() {
       "Asks on a terminal for what is not given: the broker, demo or real (for a broker with a demo), and the\n"
       "broker's fields (KIS: app key, app secret, account number, product code, and an HTS ID for the order\n"
       "stream, which Enter leaves out; Kiwoom: app key, secret key;\n"
-      "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key, and the\n"
-      "account's name; Binance (testnet only): API key, the base64 line of its Ed25519 private key, and the\n"
-      "account's name; its full PEM goes through --with-secret or BINANCE_SECRET_KEY), secrets without echo.\n"
+      "Toss: client id, client secret; Alpaca: API key ID, secret key; Upbit: access key, secret key;\n"
+      "Binance (testnet only): API key, the base64 line of its Ed25519 private key; its full PEM goes through\n"
+      "--with-secret or BINANCE_DEMO_SECRET_KEY), secrets without echo.\n"
       "--with-secret reads\n"
       "the broker's JSON credential document from standard input instead. The document is checked with the\n"
       "library's loaders and kept in the\n"
-      "macOS keychain (no other store in this version), one login per broker and environment. Nothing is sent to\n"
+      "macOS keychain (no other store in this version), one login per broker and environment. A stored login\n"
+      "comes before the broker's environment variables (docs/logins.md). Nothing is sent to\n"
       "the broker but, for one that lists its accounts (Alpaca, Kiwoom, Toss), one read of the account, whose number is stored\n"
       "with the login; otherwise the key is first used, and so first checked, by a demo or real run. Without a\n"
       "terminal nothing\n"
@@ -192,8 +193,8 @@ inline std::vector<Command> command_list() {
     .flag("with-secret", "read the broker's credential document as JSON from standard input")
     .option(
       "account-name", "NAME",
-      "for a broker that names no account number (Upbit, Binance): the account's name, 1 to 64 lowercase letters, "
-      "digits, _ or -, its folder's last part; asked on a terminal when not given"
+      "for a second account of a broker that names no account number (Upbit, Binance): its name, 1 to 64 lowercase "
+      "letters, digits, _ or -, its folder's last part; else the broker's name (a broker folder's login needs it)"
     )
     .flag("force", "replace a stored login for the same broker and environment without asking")
     .returns("broker", "the broker")
@@ -229,23 +230,21 @@ inline std::vector<Command> command_list() {
     .runs([](const Invocation& invocation, const Table&, Output& output) {
       return auth::login_command(invocation, output, spec_reader());
     }));
-  add(make_command({"auth", "status"}, "Broker logins", "the stored logins, masked; sends nothing")
+  add(make_command({"auth", "status"}, "Broker logins", "the logins, masked; sends nothing")
     .example("cmdatl auth status")
     .example("cmdatl auth status --broker kis --env demo")
     .option("broker", "NAME", "only this broker's logins")
     .option("env", "ENV", "only demo or only real logins")
-    .returns(
-      "store", "keychain, or environment in a build with CMDATL_AUTH_ENV; null where cmdatl has no credential store"
-    )
+    .returns("store", "keychain; null where cmdatl has no credential store")
     .returns(
       "logins",
-      "one per stored login: broker, environment, key (masked), account (masked, where the login has one; an Upbit or "
+      "one per login: broker, environment, key (masked), account (masked, where the login has one; an Upbit or "
       "Binance login's name, whole), hts_id "
-      "(KIS: masked, or null), store, checked, and "
+      "(KIS: masked, or null), store (keychain, or environment for a login from variables, all of it ****), checked, and "
       "locked when the store would not open it; a broker folder's login shows adapter (null: the login, which holds its "
       "folder, is not read) and no field"
     )
-    .returns("environment_variables", "per broker, which of its environment variables are set (names only)")
+    .returns("environment_variables", "per broker, which of its login variables were set at start (names only)")
     .error("usage.bad_value")
     .error("auth.no_store")
     .error("auth.store_locked")
