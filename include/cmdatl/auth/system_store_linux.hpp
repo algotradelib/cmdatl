@@ -217,9 +217,10 @@ public:
     Error* error = nullptr;
     const auto attributes = attributes_of(&name);
     const Owned<> secret(calls().new_secret_(value.c_str(), -1, "text/plain"), calls().unref_secret_);
-    if (!calls().store_(
-          nullptr, &SCHEMA, attributes.get(), "default", ("cmdatl " + name).c_str(), secret.get(), nullptr, &error
-        )) {
+    const bool stored = calls().store_(
+      nullptr, &SCHEMA, attributes.get(), "default", ("cmdatl " + name).c_str(), secret.get(), nullptr, &error
+    );
+    if (!stored) {
       return failure(error);
     }
     return search(&name).answer_;
