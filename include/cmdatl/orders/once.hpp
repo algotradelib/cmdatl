@@ -945,20 +945,21 @@ OnceResult once(
       if (!buys && !once_detail::less(request.target_quantity_, *held)) {
         return done("met", "the holding is the target");
       }
-      PlacedOrder order;
-      order.side_ = buys ? "buy" : "sell";
-      if (!plan.place_.empty()) {
-        order.quantity_ = plan.place_.front().quantity_.str();
-      } else if (
-        plan.rejected_.empty() || plan.rejected_.front().reason_ != atl::strategy::RejectReason::QUANTITY_ROUNDS_TO_ZERO
+      const bool sized = !plan.place_.empty();
+      if (
+        !sized &&
+        (plan.rejected_.empty() ||
+          plan.rejected_.front().reason_ != atl::strategy::RejectReason::QUANTITY_ROUNDS_TO_ZERO)
       ) {
         return refuse("holdings_unread", "the holding could not be compared with the target");
-      } else if (request.limit_) {
+      }
+      if (!sized && request.limit_) {
         return done("met", "the holding is less than one step from the target");
-      } else {
-        order.quantity_ = "less than one step";
       }
       if (config.dry_run_) {
+        PlacedOrder order;
+        order.side_ = buys ? "buy" : "sell";
+        order.quantity_ = sized ? plan.place_.front().quantity_.str() : "less than one step";
         result.order_ = order;
         return planned(
           order.side_,
