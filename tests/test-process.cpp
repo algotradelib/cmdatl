@@ -676,6 +676,18 @@ TEST_CASE("a program reads its arguments as they were given") {
   CHECK(result.stdout_ == expected);
 }
 
+TEST_CASE("auth login reads a login from a pipe") {
+  // The document lacks fields, so nothing is stored.
+  const auto result = cmdatl::run_child(
+    {CMDATL_BINARY, "--json", "auth", "login", "--broker", "kis", "--env", "demo", "--with-secret", "--force"},
+    [](const std::string&) {}, nullptr, "{\"app_key\":\"planted\"}\r\n"
+  );
+  INFO(result.stdout_);
+  const auto error = boost::json::parse(result.stdout_).at("error");
+  CHECK(error.at("code").as_string() == "auth.bad_document");
+  CHECK(error.at("message").as_string().find("app_secret") != boost::json::string::npos);
+}
+
 TEST_CASE("Ctrl-Break ends a run with its reply, and an account in use refuses another command") {
   const support::Watchdog watchdog("the run and the account", 600);
   const auto folder = std::filesystem::temp_directory_path() / "cmdatl run";

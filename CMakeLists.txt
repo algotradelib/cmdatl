@@ -199,9 +199,11 @@ target_compile_definitions(cmdatl_core INTERFACE CMDATL_ALGOTRADELIB_DIR="${algo
 target_link_libraries(cmdatl_core INTERFACE algotradelib::algotradelib CLI11::CLI11 cmdatl_toml)
 target_compile_definitions(cmdatl_core INTERFACE CMDATL_VERSION="${PROJECT_VERSION}")
 target_compile_options(cmdatl_core INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
-# The credential store `cmdatl auth` keeps logins in: the macOS keychain (no other store in this version).
+# The credential store `cmdatl auth` keeps logins in: the macOS keychain or Windows' Credential Manager.
 if(APPLE)
   target_link_libraries(cmdatl_core INTERFACE "-framework Security" "-framework CoreFoundation")
+elseif(WIN32)
+  target_link_libraries(cmdatl_core INTERFACE advapi32)
 endif()
 
 # The built-in brokers' catalog: cmdatl's facts checked against the library's compile-time list (src/catalog.cpp), linked
