@@ -124,7 +124,7 @@ inline constexpr std::array<Facts, 6> FACTS{{
     "Upbit takes five private stream connections per account pocket, counted across its keys: with five open "
     "elsewhere, this run's stream is refused, also on a reconnect",
     false, 0, false, 0},
-  {"binance", "binance", "Binance Spot testnet", "Binance", "algotradelib::binance::Client<>", true, false,
+  {"binance", "binance", "Binance Spot", "Binance", "algotradelib::binance::Client<>", true, false,
     {{{"api_key", "API key: ", false, "", "", false},
       {"secret_key", "Secret key (the base64 line of its Ed25519 private key): ", true, "", "", false}}},
     2, "binance-testnet", "", "crypto-usdt", "", true, "", false, 0, false, 0},

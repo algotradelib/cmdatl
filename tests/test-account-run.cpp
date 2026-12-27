@@ -1952,7 +1952,7 @@ TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") 
   CHECK(!std::filesystem::exists(fixture.dir() / "state"));
 }
 
-TEST_CASE("a Binance testnet account is its key and its name, and its run trades the USDT market") {
+TEST_CASE("a Binance account is its key and its name, and its run trades the USDT market") {
   // Nothing here connects; the key is Binance's published example, as its one base64 line.
   const std::string login =
     R"({"api_key":"fake-key","secret_key":"MC4CAQAwBQYDK2VwBCIEIIJEYWtGBrhACmb9Dvy+qa8WEf0lQOl1s4CLIAB9m89u",)"
@@ -1968,6 +1968,14 @@ TEST_CASE("a Binance testnet account is its key and its name, and its run trades
   auto effective = config;
   REQUIRE(!cmdatl::read_builtin_logins<Client>(config, {login}, trading, account, market, effective));
   CHECK(effective.number_ == "main");
+  // A real login is read for a real account, and only for it.
+  auto real = login;
+  real.replace(real.find("true"), 4, "false");
+  CHECK(cmdatl::read_builtin_logins<Client>(config, {real}, trading, account, market, effective));
+  config.env_ = "real";
+  effective = config;
+  CHECK(!cmdatl::read_builtin_logins<Client>(config, {real}, trading, account, market, effective));
+  CHECK(!trading.is_demo_);
   CHECK(cmdatl::account_market(config).word_ == "crypto-usdt");
   CHECK(cmdatl::account_market(config).currency_ == atl::Currency{"USDT"});
   // The built driver takes the row's market: crypto in won is refused before the operator file is read.

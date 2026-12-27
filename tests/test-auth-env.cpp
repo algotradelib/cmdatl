@@ -124,9 +124,12 @@ TEST_CASE("the variables make each broker's demo and real logins and are gone on
   for (const auto& login : taken.logins_) {
     names.push_back(login.first);
   }
-  // Kiwoom's is incomplete, and Binance's config takes no real login.
+  // Kiwoom's is incomplete.
   CHECK(
-    names == std::vector<std::string>{"alpaca/demo", "binance/demo", "kis/demo", "kis/real", "toss/real", "upbit/real"}
+    names ==
+    std::vector<std::string>{
+      "alpaca/demo", "binance/demo", "binance/real", "kis/demo", "kis/real", "toss/real", "upbit/real"
+    }
   );
   CHECK(taken.names_.size() == values.size());
   for (const auto& [name, value] : values) {

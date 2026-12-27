@@ -10,7 +10,7 @@ cmdatl auth status # the logins, masked
 cmdatl auth logout --broker kis --env demo
 ```
 
-- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom, Alpaca, whose paper trading is its demo, and Binance, whose Spot testnet is its demo and its only environment; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key and secret key; Binance: API key and the base64 line of its Ed25519 private key; its full PEM text goes through `--with-secret` or `BINANCE_DEMO_SECRET_KEY`).
+- On a terminal it asks for what the flags leave out: the broker; demo or real, for a broker with a demo (KIS, Kiwoom, Alpaca, whose paper trading is its demo, and Binance, whose Spot testnet is its demo; Toss and Upbit are real only); then the broker's fields, secrets without echo (KIS: app key, app secret, account number, product code and an optional HTS ID; Kiwoom: app key and secret key; Toss: client id and client secret; Alpaca: API key ID and secret key; Upbit: access key and secret key; Binance: API key and the base64 line of its Ed25519 private key; its full PEM text goes through `--with-secret` or its [variable](#logins-from-environment-variables)).
 - KIS's HTS ID is read without echo, and Enter leaves it out: only a run with the [order stream](runs.md#the-order-stream) uses it, and on demo it is the demo login's.
   `auth status` shows it masked under `hts_id` (`null` without one).
   Add it to a stored login with `auth login --force`, which removes the saved token first: the next run takes a new one, and KIS issues one a minute.
@@ -59,7 +59,7 @@ A login that is not stored is read from its environment variables, as on a serve
 | Toss | `TOSS_API_KEY` (the client id), `TOSS_SECRET_KEY` | none |
 | Alpaca | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | `ALPACA_DEMO_API_KEY`, `ALPACA_DEMO_SECRET_KEY` (paper) |
 | Upbit | `UPBIT_API_KEY` (the access key), `UPBIT_SECRET_KEY` | none |
-| Binance | none: `BINANCE_API_KEY` and `BINANCE_SECRET_KEY` make no login | `BINANCE_DEMO_API_KEY`, `BINANCE_DEMO_SECRET_KEY` (testnet; the Ed25519 private key's PEM text, or its base64 line) |
+| Binance | `BINANCE_API_KEY`, `BINANCE_SECRET_KEY` (the Ed25519 private key's PEM text, or its base64 line) | `BINANCE_DEMO_API_KEY`, `BINANCE_DEMO_SECRET_KEY` (testnet) |
 
 The library lists every name on [its header's page](https://algotradelib.github.io/cpp/login__variables_8hpp.html).
 

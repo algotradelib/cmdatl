@@ -251,8 +251,9 @@ cmdatl auth login --broker upbit # the access key and the secret key
 
 ### A Binance account
 
-`[account] broker = "binance"` names an account on Binance's Spot testnet, its USDT markets (`BTCUSDT`, `ETHUSDT`, ...); cmdatl reaches no other Binance host.
-The testnet is Binance's demo: `env = "demo"`, the default; a login for `env = "real"` is refused, and every order is test money.
+`[account] broker = "binance"` names an account on Binance Spot, its USDT markets (`BTCUSDT`, `ETHUSDT`, ...).
+The Spot testnet is Binance's demo: `env = "demo"`, the default, where every order is test money.
+With `env = "real"` orders are real money on binance.com, under the same limits and the armed file.
 Runs and every account command but `clock` work as on a KIS account (see [Runs on a KIS account](#runs-on-a-kis-account) and [Commands on a KIS account](#commands-on-a-kis-account)), with these differences; a run's spec writes `replay.market = "crypto-usdt"`.
 
 ```toml
@@ -271,9 +272,10 @@ daily_orders = 3 # per UTC date
 cmdatl auth login --broker binance --env demo # the API key and its Ed25519 private key
 ```
 
-- The login holds the testnet API key and its Ed25519 private key.
-  The prompt takes the key's whole base64 body if it fits on one line; otherwise its full PEM text goes through `--with-secret` or `BINANCE_DEMO_SECRET_KEY` ([Logins](logins.md)).
-  Binance names no account number, so the account is named `binance`, as Upbit's is `upbit`: its folder is `binance-demo-binance`.
+- The login holds the API key and its Ed25519 private key.
+  The prompt takes the key's whole base64 body if it fits on one line; otherwise its full PEM text goes through `--with-secret` or its [variable](logins.md#logins-from-environment-variables) ([Logins](logins.md)).
+  A real key places orders only with Binance's trading permission ("Enable Spot & Margin Trading" in its API management): without it the account is read, and Binance refuses every order.
+  Binance names no account number, so the account is named `binance`, as Upbit's is `upbit`: its folder is `binance-demo-binance` or `binance-real-binance`.
 - A backtest with `bars.source = "binance"` reads the demo login and writes the store's `source=binance-testnet`, which replays as `replay.market = "crypto-usdt"` (USDT, 100000 opening cash by default) ([Run settings](run-spec.md)).
   It also takes `1s`, `6h`, `8h`, `12h`, `3d`, `1w` and `1mo` bars, which a run does not trade.
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
@@ -281,10 +283,14 @@ cmdatl auth login --broker binance --env demo # the API key and its Ed25519 priv
   A run does not act on the day's last intraday bar, which ends at 00:00 UTC, in the next day: one in six of `4h` bars.
 - A run sends up to eight reads back to back, two more kept for orders, then one request a second; a command one request a second.
 - Binance has no day order: a limit is sent good till cancelled.
-  An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on the testnet.
+  An order still resting at 00:00 UTC, a run's or one `order place` sent, stops being the run's but keeps resting and can fill: cancel it on Binance.
 - Targets are whole units, as on the other accounts (`BTCUSDT` moves in whole bitcoins).
   `order plan` and `order place` refuse a symbol the account holds a fraction of (`refused.fractional_holding`, exit 3), which a partial fill of a whole-unit order resting good till cancelled can leave even with no commission.
-- Testnet commissions are opt-in: do not opt in, since a buy's commission in the bought asset is not handled.
+- Binance takes a buy's fee from the bought coin, unless the account pays its fees in BNB: 1 ETH bought at 0.1 % holds 0.999.
+  The run accounts for the order from its history row, and a run budget counts the 0.999.
+  That holding is a fraction, so the order commands then refuse the symbol, and a run whose target is still 1 orders the missing 0.001, which Binance refuses when it is worth less than its minimum order.
+- A fee paid in BNB leaves the bought coin whole, and is not in the run's profit: a run budget books it as zero, and the run's `filled` event states it.
+  Those fees also come out of the BNB the account holds, so trading BNB itself (`BNBUSDT`) while they are paid in BNB leaves an order held for the operator.
 
 ### A Kiwoom account
 

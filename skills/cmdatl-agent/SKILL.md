@@ -1,6 +1,6 @@
 ---
 name: cmdatl-agent
-description: How to trade through the cmdatl command line - read positions, cash and the operator's limits, plan and place limit orders and confirm fills, on the mock account or a KIS, Kiwoom, Alpaca, Upbit or Binance testnet account; handle refusals and exit codes; start and stop strategy runs, on the mock account, a KIS, Kiwoom, Upbit or Binance testnet account or an Alpaca account with a run budget. Use whenever a task asks you to buy, sell, hold, cancel, check positions, cash or orders, or run a strategy with cmdatl.
+description: How to trade through the cmdatl command line - read positions, cash and the operator's limits, plan and place limit orders and confirm fills, on the mock account or a KIS, Kiwoom, Alpaca, Upbit or Binance account; handle refusals and exit codes; start and stop strategy runs, on the mock account, a KIS, Kiwoom, Upbit or Binance account or an Alpaca account with a run budget. Use whenever a task asks you to buy, sell, hold, cancel, check positions, cash or orders, or run a strategy with cmdatl.
 ---
 
 # Trading with cmdatl
