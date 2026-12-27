@@ -82,20 +82,6 @@ inline void add_library_folder(const std::filesystem::path& folder) {
   ::SetDllDirectoryA(folder.string().c_str());
 }
 
-/**
- * @brief The handler of Ctrl-C and Ctrl-Break: it only notes the signal; the loop waiting on a child reads the note.
- * @param sig The signal.
- */
-inline void note_interruption(int sig) {
-  interruption = 1;
-  // Windows forgets a handler each time it calls it.
-  std::signal(sig, note_interruption);
-  if (sig == SIGBREAK) {
-    // After a closed window, Windows ends the process when this returns.
-    std::this_thread::sleep_for(std::chrono::seconds(5));
-  }
-}
-
 /** @brief Nothing to block: Windows calls the handlers on a thread of their own. */
 class StopSignalsBlocked {
 public:

@@ -2,6 +2,8 @@
 
 #include "./files.hpp"
 
+#include <algotradelib/src/runner/signal_stop.hpp>
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -14,7 +16,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,16 @@ inline std::optional<std::string> variable(const char* name) {
 
 /** @brief Set to 1 by SIGINT, SIGTERM or SIGHUP, once `handle_signals` has installed the handlers. */
 inline volatile std::sig_atomic_t interruption = 0;
+
+/**
+ * @brief The handler of SIGINT, SIGTERM and SIGHUP (Ctrl-C and Ctrl-Break on Windows): it only notes the signal; the
+ *   loop waiting on a child reads the note.
+ * @param sig The signal.
+ */
+inline void note_interruption(int sig) {
+  interruption = 1;
+  algotradelib::runner::keep_handler(sig, note_interruption);
+}
 
 /**
  * @brief Whether SIGINT, SIGTERM or SIGHUP has arrived.

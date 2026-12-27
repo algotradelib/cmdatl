@@ -236,16 +236,6 @@ private:
 };
 
 /**
- * @brief The handler of SIGINT, SIGTERM and SIGHUP: it only notes the signal; the loop waiting on a child reads the
- *   note.
- * @param sig The signal.
- */
-inline void note_interruption(int sig) {
-  (void)sig;
-  interruption = 1;
-}
-
-/**
  * @brief The signals that stop a command or a run: SIGINT, SIGTERM and SIGHUP.
  * @return The set.
  */
