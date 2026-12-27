@@ -41,12 +41,7 @@ inline EnvLogins take_env_logins() {
     }
   }
   EnvLogins taken;
-#if defined(_WIN32)
-  char** const first = _environ;
-#else
-  char** const first = environ;
-#endif
-  for (char** at = first; at != nullptr && *at != nullptr; ++at) {
+  for (char** at = environment_entries(); at != nullptr && *at != nullptr; ++at) {
     char* equals = std::strchr(*at, '=');
     if (equals == nullptr || names.count(std::string_view(*at, static_cast<std::size_t>(equals - *at))) == 0) {
       continue;
@@ -59,11 +54,7 @@ inline EnvLogins take_env_logins() {
   }
   for (const auto& name : names) {
     for (int i = 0; i < 64 && std::getenv(name.c_str()) != nullptr; ++i) {
-#if defined(_WIN32)
-      ::_putenv_s(name.c_str(), "");
-#else
-      ::unsetenv(name.c_str());
-#endif
+      unset_variable(name.c_str());
     }
   }
   return taken;

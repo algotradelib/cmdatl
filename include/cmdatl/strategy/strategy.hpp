@@ -19,10 +19,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <string.h>
-#endif
-
 namespace cmdatl {
 
 /**
@@ -55,11 +51,7 @@ inline std::string ending_of(const ChildResult& result, const std::string& who =
       break;
   }
   if (result.signaled_) {
-#if defined(_WIN32)
-    const char* name = nullptr;
-#else
-    const char* name = ::strsignal(result.code_);
-#endif
+    const char* name = signal_name(result.code_);
     return who + " was ended by signal " + std::to_string(result.code_) +
       (name == nullptr ? "" : std::string(" (") + name + ")");
   }
@@ -337,15 +329,7 @@ inline std::string shell_quoted(const std::string& word) {
   if (!word.empty() && std::all_of(word.begin(), word.end(), plain)) {
     return word;
   }
-#if defined(_WIN32)
-  return "\"" + word + "\"";
-#else
-  std::string out = "'";
-  for (const char c : word) {
-    out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-  }
-  return out + "'";
-#endif
+  return in_quotes(word);
 }
 
 /**

@@ -32,11 +32,6 @@
 #include <thread>
 #endif
 
-#if !defined(_WIN32)
-#include <pthread.h>
-#include <signal.h>
-#endif
-
 namespace cmdatl {
 namespace driver {
 
@@ -56,36 +51,6 @@ constexpr bool has_order_notices = !std::is_same<S, NoOrderStream>::value;
 inline constexpr const char* NO_BROKER_STREAM = "this broker has no order stream in this algotradelib";
 /** @brief Why an opted-in broker folder's run has no stream. */
 inline constexpr const char* NO_FOLDER_STREAM = "a broker folder has none";
-
-/** @brief Blocks SIGINT, SIGTERM and SIGHUP on this thread for its life; restores the mask on every path. */
-class StopSignalsBlocked {
-public:
-  /** @brief Blocks. */
-  StopSignalsBlocked() noexcept {
-#if !defined(_WIN32)
-    const auto blocked = stop_signals();
-    restore_ = ::pthread_sigmask(SIG_BLOCK, &blocked, &saved_) == 0;
-#endif
-  }
-
-  StopSignalsBlocked(const StopSignalsBlocked&) = delete;
-  StopSignalsBlocked& operator=(const StopSignalsBlocked&) = delete;
-
-  /** @brief Restores. */
-  ~StopSignalsBlocked() {
-#if !defined(_WIN32)
-    if (restore_) {
-      ::pthread_sigmask(SIG_SETMASK, &saved_, nullptr);
-    }
-#endif
-  }
-
-private:
-#if !defined(_WIN32)
-  sigset_t saved_{};
-  bool restore_{false};
-#endif
-};
 
 /**
  * @brief A library stream whose `start()` and `prepare()` run with the stop signals blocked, so every thread it starts

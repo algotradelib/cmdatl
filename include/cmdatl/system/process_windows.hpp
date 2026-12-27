@@ -1,6 +1,6 @@
 #pragma once
 
-// `run_child` on Windows, included at the end of process.hpp.
+// Processes and signals on Windows, included by process.hpp.
 
 #if !defined(NOMINMAX)
 #define NOMINMAX
@@ -19,6 +19,118 @@
 #include <system_error>
 
 namespace cmdatl {
+
+/** @brief What separates the directories of `PATH`. */
+inline constexpr char PATH_SEPARATOR = ';';
+
+/**
+ * @brief The file names a program has.
+ * @param name The program's name.
+ * @return The names, the first being the one a build gives it.
+ */
+inline std::vector<std::string> program_files(const std::string& name) {
+  return {name + ".exe", name};
+}
+
+/**
+ * @brief Whether a regular file may be run: any may.
+ * @param path The file.
+ * @return Whether it may.
+ */
+inline bool can_run(const std::filesystem::path& path) {
+  (void)path;
+  return true;
+}
+
+/** @brief This process's environment, as `NAME=VALUE` entries ending with a null pointer. */
+inline char** environment_entries() noexcept {
+  return _environ;
+}
+
+/**
+ * @brief Removes an environment variable.
+ * @param name The variable.
+ */
+inline void unset_variable(const char* name) {
+  ::_putenv_s(name, "");
+}
+
+/**
+ * @brief A signal's name: Windows has none.
+ * @param sig The signal.
+ * @return Null.
+ */
+inline const char* signal_name(int sig) {
+  (void)sig;
+  return nullptr;
+}
+
+/**
+ * @brief A word in the shell's quotes.
+ * @param word The word.
+ * @return The quoted word.
+ */
+inline std::string in_quotes(const std::string& word) {
+  return "\"" + word + "\"";
+}
+
+/**
+ * @brief Finds a program's DLLs in a folder too.
+ * @param folder The folder.
+ */
+inline void add_library_folder(const std::filesystem::path& folder) {
+  ::SetDllDirectoryA(folder.string().c_str());
+}
+
+/**
+ * @brief The handler of Ctrl-C and Ctrl-Break: it only notes the signal; the loop waiting on a child reads the note.
+ * @param sig The signal.
+ */
+inline void note_interruption(int sig) {
+  interruption = 1;
+  // Windows forgets a handler each time it calls it.
+  std::signal(sig, note_interruption);
+  if (sig == SIGBREAK) {
+    // After a closed window, Windows ends the process when this returns.
+    std::this_thread::sleep_for(std::chrono::seconds(5));
+  }
+}
+
+/** @brief Nothing to block: Windows calls the handlers on a thread of their own. */
+class StopSignalsBlocked {
+public:
+  /** @brief Blocks nothing. */
+  StopSignalsBlocked() noexcept {}
+
+  StopSignalsBlocked(const StopSignalsBlocked&) = delete;
+  StopSignalsBlocked& operator=(const StopSignalsBlocked&) = delete;
+
+  /** @brief Restores nothing. */
+  ~StopSignalsBlocked() {}
+};
+
+/** @brief cmdatl's signal handlers, set once at start: Ctrl-C and Ctrl-Break are noted, never fatal. */
+inline void handle_signals() noexcept {
+  std::signal(SIGINT, note_interruption);
+  std::signal(SIGBREAK, note_interruption);
+}
+
+/** @brief A child's framed login, written to its stdin; empty for none. */
+using ChildLogin = std::string;
+/** @brief No login. */
+inline const ChildLogin NO_LOGIN;
+
+/**
+ * @brief What a build's tools printed on stdout about a failure: MSBuild and Ninja print the compiler's errors there.
+ * @param result The build's end.
+ * @return The last lines of it.
+ */
+inline std::string printed_errors(const ChildResult& result) {
+  const auto& printed = result.stdout_;
+  return printed.size() > STDERR_TAIL_BYTES ?
+    printed.substr(printed.find('\n', printed.size() - STDERR_TAIL_BYTES) + 1) :
+    printed;
+}
 
 /** @brief An argument written so that the program's C library reads it back as it was. */
 inline std::string quoted_argument(const std::string& argument) {
@@ -150,10 +262,11 @@ inline DWORD run_in_place(
   std::exit(static_cast<int>(code));
 }
 
-inline ChildResult run_child_windows(
+/** @brief `run_child` as on the other systems, where Ctrl-Break stands for SIGTERM and a job for the group. */
+inline ChildResult run_child(
   const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_stderr_line,
-  const std::vector<std::string>* environment, const std::string& login,
-  const std::function<void(const std::string&)>& on_stdout_line, ChildInput input
+  const std::vector<std::string>* environment = nullptr, const ChildLogin& login = NO_LOGIN,
+  const std::function<void(const std::string&)>& on_stdout_line = {}, ChildInput input = ChildInput::NUL
 ) {
   using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
   ChildResult result;

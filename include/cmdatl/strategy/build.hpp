@@ -46,10 +46,6 @@
 #define CMDATL_EIGEN_DIR ""
 #endif
 
-#if !defined(_WIN32)
-extern char** environ;
-#endif
-
 namespace cmdatl {
 namespace build {
 
@@ -186,15 +182,9 @@ inline std::vector<std::string> child_environment(
  */
 inline std::vector<std::string> own_environment() {
   std::vector<std::string> out;
-#if !defined(_WIN32)
-  for (char** at = environ; at != nullptr && *at != nullptr; ++at) {
+  for (char** at = environment_entries(); at != nullptr && *at != nullptr; ++at) {
     out.emplace_back(*at);
   }
-#else
-  for (char** at = _environ; at != nullptr && *at != nullptr; ++at) {
-    out.emplace_back(*at);
-  }
-#endif
   return out;
 }
 
@@ -496,14 +486,7 @@ inline std::optional<std::string> cache_value(const std::string& cache, const st
  * @return The text.
  */
 inline std::string tail_of(const ChildResult& result) {
-  std::string out;
-#if defined(_WIN32)
-  // MSBuild and Ninja print the compiler's errors on stdout.
-  const auto& printed = result.stdout_;
-  out = printed.size() > STDERR_TAIL_BYTES ?
-    printed.substr(printed.find('\n', printed.size() - STDERR_TAIL_BYTES) + 1) :
-    printed;
-#endif
+  auto out = printed_errors(result);
   for (const auto& line : result.stderr_tail_) {
     out += (out.empty() ? "" : "\n") + line;
   }
@@ -811,15 +794,10 @@ inline std::optional<Reply> build_driver(
         " again; the driver's build cache was cleared"
     );
   }
-#if defined(_WIN32)
   if (const auto dll = cache_value(cache, "CMDATL_DUCKDB_DLL")) {
-    // The folder Windows also searches for the driver's DLLs.
-    ::SetDllDirectoryA(std::filesystem::path(*dll).parent_path().string().c_str());
+    add_library_folder(std::filesystem::path(*dll).parent_path());
   }
-  const auto executable = build_dir / "driver.exe";
-#else
-  const auto executable = build_dir / "driver";
-#endif
+  const auto executable = build_dir / program_files("driver").front();
   // Made first: copy_file's own new file is refused on a folder macOS shares with a Linux container.
   std::ofstream(run_dir / "driver").close();
   std::filesystem::copy_file(executable, run_dir / "driver", std::filesystem::copy_options::overwrite_existing, ec);
