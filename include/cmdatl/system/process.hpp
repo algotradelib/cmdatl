@@ -121,11 +121,12 @@ inline std::optional<std::string> find_on_path(const std::string& name) {
   if (!path) {
     return std::nullopt;
   }
+  const auto files = program_files(name);
   std::string dir;
   for (std::size_t start = 0; start <= path->size();) {
     const auto end = path->find(PATH_SEPARATOR, start);
     dir = path->substr(start, end == std::string::npos ? std::string::npos : end - start);
-    for (const auto& file : program_files(name)) {
+    for (const auto& file : files) {
       const auto candidate = std::filesystem::path(dir.empty() ? "." : dir) / file;
       std::error_code ec;
       if (std::filesystem::is_regular_file(candidate, ec) && can_run(candidate)) {

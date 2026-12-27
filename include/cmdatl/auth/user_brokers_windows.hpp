@@ -9,20 +9,6 @@ namespace auth {
 inline constexpr const char* FOLDERS_UNREAD = "broker folders are read on macOS and Linux only in this version";
 
 /**
- * @brief Reads no broker folder.
- * @param folder The folder.
- * @param out Left empty.
- * @param problem Why not.
- * @return `INVALID`.
- */
-inline BrokerFound read_folder(const std::filesystem::path& folder, AdapterSnapshot& out, std::string& problem) {
-  (void)folder;
-  (void)out;
-  problem = FOLDERS_UNREAD;
-  return BrokerFound::INVALID;
-}
-
-/**
  * @brief Finds no broker folder and no spec.
  * @param name The broker's name.
  * @param adapter The path.
