@@ -59,7 +59,7 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
 - A KIS demo host refuses reference data and the holiday calendar, so a demo run reads market data with the real login, through a session with no account, which cannot place an order.
   Without a real login a demo run refuses to start.
 - The account is the login's (one login per broker and environment); a `number` in `[account]` pins it, and a login for another account is then refused before anything connects.
-- The logins are read from the keychain (in a build with `CMDATL_AUTH_ENV`, from the environment variables cmdatl took at start) by `cmdatl` and handed to the run on a pipe, never on its command line or in its environment.
+- The logins are read by `cmdatl`, the stored ones first, else those of the [environment variables](logins.md#logins-from-environment-variables) it took at start, and handed to the run on a pipe, never on its command line or in its environment.
 - The run spec names the symbols in `[instruments]`, and of `[bars]` takes only `interval`: the bars come from the broker, one more than the program's warm-up each read.
   `interval` is `1d` (the default) or `1m` on KIS and Kiwoom; `1m`, `5m`, `15m`, `30m`, `1h` or `1d` on Alpaca; another is refused before any login is read (`spec.invalid`, `key: bars.interval`), and so is any but `1m` to `4h` and `1d` on every broker: a run reads bars too seldom for seconds, and a bar of a week or longer cannot be told finished while it is read; for a broker folder, the run's driver checks what its adapter serves, after the build and before its login is used.
   Daily bars are read once a minute, intraday bars about every ten seconds: a symbol's newest intraday bar is used only once it ended before the read began, so with short reads a minute's bar reaches the program up to about 25 seconds after the minute ends (a slower read adds its own length); the `start` event's `interval` names it.
@@ -233,11 +233,11 @@ daily_orders = 3 # per UTC date
 ```
 
 ```sh
-cmdatl auth login --broker upbit --account-name main # the access key and the secret key
+cmdatl auth login --broker upbit # the access key and the secret key
 ```
 
-- Upbit names no account number, so the login takes the account's name (`--account-name`, asked on a terminal): it is the account's number in replies, its folder (`upbit-real-main`) and its journal, and `number`, when written, must equal it.
-  Another Upbit account logs in with another name, and keeps its own state; a login stored without a name is refused, with the `auth login` to run again.
+- Upbit names no account number, so the account is named `upbit`: it is the account's number in replies, its folder (`upbit-real-upbit`) and its journal, and `number`, when written, must equal it.
+  Another Upbit account logs in with a name of its own (`--account-name`), and keeps its own state.
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.
   The account's day is the UTC date (from 09:00 KST): `limits.daily_orders` counts on it, and an order is cmdatl's own only on the UTC day it was placed, as on every account.
 - Upbit has no day order: a limit rests until it fills or is cancelled.
@@ -267,12 +267,12 @@ daily_orders = 3 # per UTC date
 ```
 
 ```sh
-cmdatl auth login --broker binance --env demo --account-name main # the API key and its Ed25519 private key
+cmdatl auth login --broker binance --env demo # the API key and its Ed25519 private key
 ```
 
 - The login holds the testnet API key and its Ed25519 private key.
-  The prompt takes the key's whole base64 body if it fits on one line; otherwise its full PEM text goes through `--with-secret` or `BINANCE_SECRET_KEY` ([Logins](logins.md)).
-  Binance names no account number, so the login takes the account's name (`--account-name`), as Upbit's does: its folder is `binance-demo-main`.
+  The prompt takes the key's whole base64 body if it fits on one line; otherwise its full PEM text goes through `--with-secret` or `BINANCE_DEMO_SECRET_KEY` ([Logins](logins.md)).
+  Binance names no account number, so the account is named `binance`, as Upbit's is `upbit`: its folder is `binance-demo-binance`.
 - A backtest with `bars.source = "binance"` reads the demo login and writes the store's `source=binance-testnet`, which replays as `replay.market = "crypto-usdt"` (USDT, 100000 opening cash by default) ([Run settings](run-spec.md)).
   It also takes `1s`, `6h`, `8h`, `12h`, `3d`, `1w` and `1mo` bars, which a run does not trade.
 - The market trades day and night: the phase is `open` around the clock, and a run goes on across days until it is stopped.

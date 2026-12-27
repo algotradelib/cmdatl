@@ -53,7 +53,7 @@ irm https://raw.githubusercontent.com/algotradelib/install/main/install.ps1 | ie
 
 This installs cmdatl with the atlc and algotradelib it needs.
 The [installer](https://github.com/algotradelib/install) has the supported systems, the options and what else to install.
-[Broker logins](docs/logins.md) are in the keychain on macOS and in environment variables on Linux and Windows.
+[Broker logins](docs/logins.md) are in the keychain on macOS, or in environment variables on every system.
 What to know on Windows: [Windows](docs/install.md#windows).
 
 ## Documentation

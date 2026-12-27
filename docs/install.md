@@ -34,7 +34,7 @@ To build cmdatl from source instead, against an installed algotradelib, Boost an
 
 ```powershell
 $env:CMAKE_PREFIX_PATH = "C:/algotradelib;C:/vcpkg/installed/x64-windows-static-md-release"
-cmake -S . -B build -DCMDATL_AUTH_ENV=ON -DCMDATL_FETCH_DEPS=ON
+cmake -S . -B build -DCMDATL_FETCH_DEPS=ON
 cmake --build build --config Release
 ```
 
