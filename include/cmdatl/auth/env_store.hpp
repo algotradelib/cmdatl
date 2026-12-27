@@ -1,7 +1,7 @@
 #pragma once
 
-// The logins of the brokers' environment variables: `src/main.cpp` takes them at start (`env_logins`), and
-// `open_store` puts them behind the system's store.
+// The logins of the brokers' environment variables: `src/main.cpp` takes the built-in ones at start (`env_logins`), a
+// command that reads a broker folder takes the folder's, and `open_store` puts them behind the system's store.
 
 #include "../system/process.hpp"
 #include "./brokers.hpp"
@@ -23,7 +23,7 @@
 namespace cmdatl {
 namespace auth {
 
-/** @brief What the variables held at start. */
+/** @brief What the variables held when taken. */
 struct EnvLogins {
   /** @brief The logins' documents, by name (`kis/demo`). */
   std::map<std::string, std::string> logins_;
@@ -33,29 +33,31 @@ struct EnvLogins {
   std::string (*discover_)(std::string_view word, const std::string& login){nullptr};
 };
 
-/** @brief The logins `main` took; none before. */
+/** @brief The logins taken; none before `main` takes them. */
 inline EnvLogins& env_logins() {
   static EnvLogins taken;
   return taken;
 }
 
 /**
- * @brief Reads the variables' logins, overwrites the variables' values in place (`ps -E` and `/proc/<pid>/environ` read
- *   the original bytes) and removes them, so no child inherits them; called once, before any thread or child.
- * @return The logins.
+ * @brief Reads a broker's demo and real logins from its variables, overwrites the variables' values in place (`ps -E`
+ *   and `/proc/<pid>/environ` read the original bytes) and removes them, so no later child inherits them.
+ * @param broker The broker.
+ * @param taken Where the logins and the names set go.
  * @throws std::runtime_error when a variable is still set.
  */
-inline EnvLogins take_env_logins() {
-  EnvLogins taken;
+inline void take_logins(const Broker& broker, EnvLogins& taken) {
   std::set<std::string, std::less<>> names;
-  for (const auto& broker : brokers()) {
-    for (const bool demo : {true, false}) {
-      for (const auto& variable : broker.login_variables_(demo)) {
-        names.insert(variable.name_);
-      }
-      if (auto login = broker.login_from_variables_(demo)) {
-        taken.logins_[broker.name_ + (demo ? "/demo" : "/real")] = std::move(*login);
-      }
+  for (const bool demo : {true, false}) {
+    const auto variables = login_variables(broker, demo);
+    for (const auto& variable : variables) {
+      names.insert(variable.name_);
+    }
+    auto login = broker.login_from_variables_ != nullptr ?
+      broker.login_from_variables_(demo) :
+      algotradelib::network::login_from_variables(variables);
+    if (login) {
+      taken.logins_[broker.name_ + (demo ? "/demo" : "/real")] = std::move(*login);
     }
   }
   for (const auto& name : names) {
@@ -80,6 +82,14 @@ inline EnvLogins take_env_logins() {
     if (std::getenv(name.c_str()) != nullptr) {
       throw std::runtime_error("the login variable " + name + " could not be removed from the environment");
     }
+  }
+}
+
+/** @brief Takes the built-in brokers' logins (`take_logins`); called once, before any thread or child. */
+inline EnvLogins take_env_logins() {
+  EnvLogins taken;
+  for (const auto& broker : brokers()) {
+    take_logins(broker, taken);
   }
   return taken;
 }

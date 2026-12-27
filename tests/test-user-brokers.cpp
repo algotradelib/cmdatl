@@ -357,6 +357,17 @@ TEST_CASE("broker.toml is read strictly, each refusal at its line") {
     {"a masked key (a folder's status shows no field)", "display = \"x\"\n" + field + "masked = true\n", "5:"},
     {"an empty default", "display = \"x\"\n" + field + "default = \"\"\n", "5:"},
     {"not TOML", "display = \n", "1:"},
+    {"a variable without variables", "display = \"x\"\n" + field + "variable = \"K\"\n", "5:"},
+    {"variables without a variable", "display = \"x\"\nvariables = \"X\"\n" + field, "2:"},
+    {"a prefix in lower case", "display = \"x\"\nvariables = \"x\"\n" + field + "variable = \"K\"\n", "2:"},
+    {"a variable starting with a digit", "display = \"x\"\nvariables = \"X\"\n" + field + "variable = \"1\"\n", "6:"},
+    {"a needed field without a variable",
+      "display = \"x\"\nvariables = \"X\"\n" + field + "variable = \"K\"\n[[fields]]\nname = \"l\"\nprompt = \"L: \"\n",
+      "7:"},
+    {"a demo variable that is another's real one",
+      "display = \"x\"\ndemo = true\nvariables = \"X\"\n" + field +
+        "variable = \"K\"\n[[fields]]\nname = \"l\"\nprompt = \"L: \"\nvariable = \"DEMO_K\"\n",
+      "11:"},
   };
   for (const auto& c : cases) {
     INFO(c.what_);
@@ -625,6 +636,9 @@ TEST_CASE("an atlbroker spec is read once through atlbroker, and its info makes 
   CHECK(entry.fields_[0].prompt_ == "app_key: ");
   CHECK(entry.fields_[1].secret_);
   CHECK(entry.fields_[3].default_ == std::optional<std::string>("01"));
+  CHECK(entry.fields_[0].real_variable_ == "KISGEN_API_KEY");
+  CHECK(entry.fields_[0].demo_variable_ == "KISGEN_DEMO_API_KEY");
+  CHECK(entry.fields_[3].real_variable_.empty());
   REQUIRE(read.options_.size() == 1);
   CHECK(read.options_[0].choices_.size() == 3);
   // The header and the bytes read are the snapshot compiled.

@@ -179,7 +179,8 @@ inline std::vector<Command> command_list() {
       "A broker or data vendor cmdatl was not built for is a broker folder, named by its path with --adapter: its\n"
       "broker.toml says what is asked, and its document is stored unchecked, bound to the folder's path, and read\n"
       "by the folder's adapter at a run or a backtest that names the same folder. An atlbroker spec (a .toml path)\n"
-      "is named the same way: atlbroker's info says what is asked."
+      "is named the same way: atlbroker's info says what is asked. Either may name environment variables for its\n"
+      "login, read where none is stored (docs/brokers.md)."
     )
     .option(
       "broker", "NAME",
@@ -193,8 +194,8 @@ inline std::vector<Command> command_list() {
     .flag("with-secret", "read the broker's credential document as JSON from standard input")
     .option(
       "account-name", "NAME",
-      "for a second account of a broker that names no account number (Upbit, Binance): its name, 1 to 64 lowercase "
-      "letters, digits, _ or -, its folder's last part; else the broker's name (a broker folder's login needs it)"
+      "for a second account of a broker that names no account number (Upbit, Binance, such a spec): its name, 1 to 64 "
+      "lowercase letters, digits, _ or -, its folder's last part; else the broker's name"
     )
     .flag("force", "replace a stored login for the same broker and environment without asking")
     .returns("broker", "the broker")

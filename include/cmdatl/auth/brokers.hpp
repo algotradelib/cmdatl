@@ -26,6 +26,10 @@ struct BrokerField {
   std::string masked_as_;
   /** @brief Whether Enter leaves it out of the login. */
   bool optional_{false};
+  /** @brief The variable a broker folder or a spec names for it in a real login, or empty. */
+  std::string real_variable_{};
+  /** @brief The demo login's, or empty. */
+  std::string demo_variable_{};
 };
 
 /** @brief A broker cmdatl can store a login for. */
@@ -40,9 +44,9 @@ struct Broker {
   bool has_real_{true};
   /** @brief The fields login asks for, in order. */
   std::vector<BrokerField> fields_;
-  /** @brief Its login's variables, demo or real; null for a broker folder, which has none. */
+  /** @brief Its login's variables, demo or real; null for a broker folder, whose fields name them (`login_variables`). */
   std::vector<algotradelib::network::LoginVariable> (*login_variables_)(bool demo){nullptr};
-  /** @brief Its login from them, or none; null for a broker folder. */
+  /** @brief Its login from them, or none; null for a broker folder (`take_logins`). */
   std::optional<std::string> (*login_from_variables_)(bool demo){nullptr};
   /**
    * @brief Reads a canonical document with the library's loaders, as a run will; null for a broker folder, whose
@@ -57,12 +61,32 @@ struct Broker {
   bool discovers_{false};
   /**
    * @brief Whether its login names no account (`brokers::names_account`): `auth login` takes the account's name, kept
-   *   as its number; a built-in's is its word where none is given.
+   *   as its number; the broker's name where none is given.
    */
   bool names_account_{false};
   /** @brief Whether its demo account reads market data with the real login (never a broker folder's). */
   bool real_market_data_on_demo_{false};
 };
+
+/**
+ * @brief The environment variables of a broker's login: the library's, or the ones its folder or spec names.
+ * @param broker The broker; the list refers to its fields.
+ * @param demo Whether the demo login's.
+ * @return The variables; none where the broker has none.
+ */
+inline std::vector<algotradelib::network::LoginVariable> login_variables(const Broker& broker, bool demo) {
+  if (broker.login_variables_ != nullptr) {
+    return broker.login_variables_(demo);
+  }
+  std::vector<algotradelib::network::LoginVariable> out;
+  for (const auto& field : broker.fields_) {
+    const auto& name = demo ? field.demo_variable_ : field.real_variable_;
+    if (!name.empty()) {
+      out.push_back({name, {field.json_, field.secret_, field.optional_ || field.default_}});
+    }
+  }
+  return out;
+}
 
 /**
  * @brief The brokers, in the order login lists them: the built-ins of the binary's catalog, each named by the user's

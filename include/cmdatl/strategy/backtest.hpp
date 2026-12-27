@@ -173,7 +173,8 @@ struct Fetch {
 
 /**
  * @brief For a backtest or an evaluation that fetches its bars: the broker folder found and its files read once, and
- *   its options checked; or a built-in broker. No login is read: the build comes first (`fetch_login`).
+ *   its options checked; or a built-in broker. The folder's variables are taken, and no store is read: the build comes
+ *   first (`fetch_login`).
  * @param given The settings.
  * @param checked The checked settings.
  * @param fetch Set to what the build and the login read need; left empty for a run that does not fetch.
@@ -204,6 +205,7 @@ inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const Chec
   if (found.found_ != auth::BrokerFound::FOLDER) {
     return auth::broker_refusal(found);
   }
+  auth::take_folder_logins(*found.folder_);
   const auto errors = spec::fetch_options(checked.resolved_, found.folder_->options_, options);
   if (!errors.empty()) {
     return settings_refusal(errors, given.spec_);

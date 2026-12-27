@@ -538,6 +538,9 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       if (auto refused = run_login_refusal(config, found)) {
         return std::move(*refused);
       }
+      if (found.folder_) {
+        auth::take_folder_logins(*found.folder_);
+      }
     }
     const auto id = new_run_id();
     if (!id) {

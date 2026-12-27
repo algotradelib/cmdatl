@@ -3,6 +3,7 @@
 // reported, without CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX). `run` replaces itself with its driver, so it is never run
 // in process.
 
+#include "./broker-folders.hpp"
 #include "./paper-support.hpp"
 #include "./support.hpp"
 
@@ -278,6 +279,48 @@ TEST_CASE("a run on a broker's account builds its driver before any login is rea
   // The build's refusal, not the store's answer.
   CHECK(code_of(ran.out_) == "program.invalid");
   CHECK(!fake.args("build").empty());
+}
+
+TEST_CASE("a build of a run or a fetch on a broker folder sees none of the variables the folder names") {
+  const PaperFixture fixture;
+  const BrokerFolders project;
+  const auto folder = project.folder(
+    "acme",
+    "display = \"A broker\"\ndemo = true\nvariables = \"ACME\"\n"
+    "[[fields]]\nname = \"key\"\nprompt = \"Key: \"\nvariable = \"KEY\"\n"
+  );
+  fixture.write_config(
+    "[account]\nbroker = \"acme\"\nadapter = \"" + folder.string() +
+    "\"\nenv = \"demo\"\n\n[limits]\nsymbols = [\"005930\"]\nposition = { \"005930\" = 1 }\n"
+    "order_value = 1000000\ndaily_orders = 3\n"
+  );
+  fixture.arm();
+  const FakeAtlc fake("check out " + INFO_OK + "\nbuild exit 1\n");
+  const std::string market = "[instruments]\nx = '005930'\n[replay]\nmarket = 'kr'\n";
+  spit(fake.dir() / "run.toml", "strategy = 'dip.atls'\n" + market + "[orders]\ntype = 'limit'\noffset = 0.01\n");
+  spit(
+    fake.dir() / "fetch.toml",
+    "strategy = 'dip.atls'\n[bars]\nsource = 'acme'\nadapter = '" + folder.string() +
+      "'\ncount = 5\nstore_root = 'store'\n" + market
+  );
+  const auto file = fake.dir() / "inherited";
+  const ScopedVariable names("CMDATL_TEST_NAMES", "CMDATL_TEST_NAMES ACME_KEY ACME_DEMO_KEY");
+  const ScopedVariable inherited("CMDATL_TEST_INHERITED", file.string());
+  const ScopedVariable no_stand_in("CMDATL_TEST_BACKTEST_DRIVER", std::nullopt);
+  for (
+    const auto& words : std::vector<std::vector<std::string>>{
+      {"run", (fake.dir() / "run.toml").string()}, {"strategy", "backtest", (fake.dir() / "fetch.toml").string()}
+    }
+  ) {
+    const ScopedVariable real("ACME_KEY", "fake");
+    const ScopedVariable demo("ACME_DEMO_KEY", "fake");
+    const auto ran = fixture.json(words);
+    INFO(ran.out_);
+    CHECK(code_of(ran.out_) == "program.invalid");
+    // Written by the last atlc started, the build's.
+    CHECK(slurp(file) == "CMDATL_TEST_NAMES\n");
+  }
+  cmdatl::auth::env_logins() = {};
 }
 
 TEST_CASE("the driver's broker.hpp the build writes for each built-in is the fixture its compile target reads") {

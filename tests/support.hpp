@@ -552,7 +552,8 @@ inline const std::string INFO_OK =
 /** @brief atlbroker's `info` of its KIS example. */
 inline const std::string KIS_SPEC_INFO =
   R"({"atlbroker":"0.0.0-9000","name":"kis","environments":["real","demo"],"demo_needs_real_market_data":true,)"
-  R"("login":[{"name":"app_key","secret":false,"optional":false},)"
+  R"("login":[{"name":"app_key","secret":false,"optional":false,)"
+  R"("variables":{"real":"KISGEN_API_KEY","demo":"KISGEN_DEMO_API_KEY"}},)"
   R"({"name":"app_secret","secret":true,"optional":false},{"name":"account_number","secret":false,"optional":false,)"
   R"("prompt":"Account number (8 digits): "},{"name":"account_product_code","secret":false,"optional":true,)"
   R"("default":"01","prompt":"Account product code: "}],"options":[{"name":"market_tape","type":"string",)"

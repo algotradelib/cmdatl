@@ -81,6 +81,14 @@ inline std::optional<Reply> read_spec_info(const std::string& text, const std::s
       } else {
         one.optional_ = field.at("optional").as_bool();
       }
+      if (const auto* names = field.if_contains("variables")) {
+        const auto named = [names](const char* env) {
+          const auto* name = names->as_object().if_contains(env);
+          return name == nullptr ? std::string() : std::string(name->as_string());
+        };
+        one.real_variable_ = named("real");
+        one.demo_variable_ = named("demo");
+      }
       if (one.json_ == brokers::ACCOUNT_NUMBER_KEY && (one.secret_ || one.optional_)) {
         return invalid(
           "its login field account_number names the account to cmdatl: it is not secret, nor optional without a default"

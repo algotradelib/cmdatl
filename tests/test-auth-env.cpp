@@ -1,6 +1,7 @@
 // Logins from environment variables. Its own executable: it changes the environment. Every value is fake; nothing
 // reaches a broker.
 
+#include "./broker-folders.hpp"
 #include "./support.hpp"
 
 #include <cmdatl/account/builtin.hpp>
@@ -200,6 +201,49 @@ TEST_CASE("a KIS demo account runs from variables without the real account numbe
   auto market = store_of({}, auth::StoreStatus::OK, "kis/demo", taken.logins_.at("kis/demo"));
   std::tie(code, next) = refusal_of(cmdatl::runs::read_run_logins(demo, broker, &market, documents));
   CHECK(next.find("KIS_API_KEY, KIS_SECRET_KEY before") != std::string::npos);
+}
+
+TEST_CASE("a broker folder's variables answer where no login is stored and are gone once taken") {
+  const support::BrokerFolders project;
+  const auto folder = project.folder(
+    "acme",
+    "display = \"A broker\"\ndemo = true\nvariables = \"ACME\"\n"
+    "[[fields]]\nname = \"appKey\"\nprompt = \"App key: \"\nvariable = \"API_KEY\"\n"
+    "[[fields]]\nname = \"region\"\nprompt = \"Region: \"\ndefault = \"kr\"\nvariable = \"REGION\"\n"
+  );
+  const auto broker = auth::lookup_broker("acme", folder.string());
+  REQUIRE(broker.folder_);
+  const std::vector<std::string> names{"ACME_API_KEY", "ACME_REGION", "ACME_DEMO_API_KEY", "ACME_DEMO_REGION"};
+  for (const auto& name : names) {
+    ::unsetenv(name.c_str());
+  }
+  ::setenv("ACME_API_KEY", KEY.c_str(), 1);
+  ::setenv("ACME_DEMO_API_KEY", "fake-demo-key", 1);
+  ::setenv("ACME_DEMO_REGION", "us", 1);
+  auth::take_folder_logins(*broker.folder_);
+  const auto taken = std::exchange(auth::env_logins(), {});
+  for (const auto& name : names) {
+    CHECK(std::getenv(name.c_str()) == nullptr);
+  }
+
+  // As a stored login reaches the adapter: the default written in, and demo.
+  std::vector<std::string> documents;
+  auto none = store_of(taken, auth::StoreStatus::NONE);
+  REQUIRE(!cmdatl::runs::read_run_logins(account_of("acme", "real"), broker, &none, documents));
+  CHECK(documents.at(0) == R"({"appKey":")" + KEY + R"(","region":"kr","demo":false})");
+  REQUIRE(!cmdatl::runs::read_run_logins(account_of("acme", "demo"), broker, &none, documents));
+  CHECK(documents.at(0) == R"({"appKey":"fake-demo-key","region":"us","demo":true})");
+  auto stored = store_of(
+    taken, auth::StoreStatus::OK, "acme/real", auth::folder_login_text(folder.string(), {{"appKey", "stored"}})
+  );
+  REQUIRE(!cmdatl::runs::read_run_logins(account_of("acme", "real"), broker, &stored, documents));
+  CHECK(documents.at(0) == R"({"appKey":"stored"})");
+
+  auto empty = store_of({}, auth::StoreStatus::NONE);
+  const auto [code, next] =
+    refusal_of(cmdatl::runs::read_run_logins(account_of("acme", "demo"), broker, &empty, documents));
+  CHECK(code == "auth.no_store");
+  CHECK(next == "the operator sets ACME_DEMO_API_KEY before cmdatl starts");
 }
 
 TEST_CASE("the account number of a login from variables is asked of the broker and a stored one's is not") {

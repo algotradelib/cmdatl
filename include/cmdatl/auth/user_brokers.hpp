@@ -149,7 +149,9 @@ inline std::optional<std::string> read_broker_toml(const std::string& name, cons
     return std::to_string(error.source().begin.line) + ":" + std::to_string(error.source().begin.column) +
       ": not valid TOML: " + std::string(error.description());
   }
-  if (auto bad = config_detail::only_keys(root, "", {"display", "demo", "data_only", "fields", "options"})) {
+  if (
+    auto bad = config_detail::only_keys(root, "", {"display", "demo", "data_only", "variables", "fields", "options"})
+  ) {
     return at(*bad);
   }
   const auto text_of =
@@ -196,6 +198,17 @@ inline std::optional<std::string> read_broker_toml(const std::string& name, cons
   if (auto bad = flag_of(root, "data_only", "data_only", broker.data_only_)) {
     return at(*bad);
   }
+  const auto name_part = [](const std::string& text) {
+    return text[0] >= 'A' && text[0] <= 'Z' &&
+      text.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
+  };
+  std::optional<std::string> prefix;
+  if (auto bad = text_of(root, "variables", "variables", false, prefix)) {
+    return at(*bad);
+  }
+  if (prefix && !name_part(*prefix)) {
+    return at(refuse(root.get("variables")->source(), "variables must be a capital, then capitals, digits or '_'"));
+  }
   const auto* fields = root.get("fields");
   if (fields == nullptr) {
     return at(refuse(root.source(), "the file needs [[fields]], what a login asks"));
@@ -207,12 +220,14 @@ inline std::optional<std::string> read_broker_toml(const std::string& name, cons
     );
   }
   std::set<std::string> seen;
+  std::set<std::string> variables;
+  std::optional<Refusal> unnamed;
   for (const auto& node : *list) {
     const auto* field = node.as_table();
     if (field == nullptr) {
       return at(refuse(node.source(), "each of fields must be a table, not " + type_name(node)));
     }
-    if (auto bad = config_detail::only_keys(*field, "fields", {"name", "prompt", "secret", "default"})) {
+    if (auto bad = config_detail::only_keys(*field, "fields", {"name", "prompt", "secret", "default", "variable"})) {
       return at(*bad);
     }
     BrokerField out;
@@ -248,7 +263,35 @@ inline std::optional<std::string> read_broker_toml(const std::string& name, cons
       return at(refuse(field->source(), "a secret field has no default: remove it"));
     }
     out.default_ = value;
+    value = std::nullopt;
+    if (auto bad = text_of(*field, "variable", "fields.variable", false, value)) {
+      return at(*bad);
+    }
+    if (value) {
+      const auto& where = field->get("variable")->source();
+      if (!prefix) {
+        return at(refuse(where, "fields.variable needs variables, the names' prefix, at the top"));
+      }
+      if (!name_part(*value)) {
+        return at(refuse(where, "fields.variable must be a capital, then capitals, digits or '_'"));
+      }
+      out.real_variable_ = *prefix + "_" + *value;
+      out.demo_variable_ = broker.entry_.has_demo_ ? *prefix + "_DEMO_" + *value : "";
+      for (const auto& variable : {out.real_variable_, out.demo_variable_}) {
+        if (!variable.empty() && !variables.insert(variable).second) {
+          return at(refuse(where, "the variable " + variable + " is given twice"));
+        }
+      }
+    } else if (!out.default_ && !unnamed) {
+      unnamed = refuse(field->source(), "the field " + key + " needs a variable, as another field has one");
+    }
     broker.entry_.fields_.push_back(std::move(out));
+  }
+  if (prefix && variables.empty()) {
+    return at(refuse(root.get("variables")->source(), "variables needs a field with variable"));
+  }
+  if (prefix && unnamed) {
+    return at(*unnamed);
   }
   if (auto bad = options::read_declared(root, seen, broker.options_)) {
     return at(*bad);

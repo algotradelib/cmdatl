@@ -145,6 +145,26 @@ inline std::string folder_login_text(const std::string& folder, const json::obje
 }
 
 /**
+ * @brief Takes the logins of a broker folder's variables, demo and real, into `env_logins`, each as `auth login` would
+ *   store it.
+ * @param broker The folder, read.
+ */
+inline void take_folder_logins(const UserBroker& broker) {
+  EnvLogins taken;
+  take_logins(broker.entry_, taken);
+  for (const bool demo : {true, false}) {
+    const auto login = taken.logins_.find(login_name(broker.entry_, demo));
+    json::object document;
+    if (
+      login != taken.logins_.end() &&
+      !canonical_document(broker.entry_, demo, json::parse(login->second).as_object(), document)
+    ) {
+      env_logins().logins_[login->first] = folder_login_text(broker.folder_.string(), document);
+    }
+  }
+}
+
+/**
  * @brief Takes a broker folder's login out of its stored envelope, for the folder named now: the envelope must be
  *   cmdatl's, of this version, and bound to that folder; a login stored for another folder, before logins were bound,
  *   or changed outside cmdatl is refused, and nothing is handed on. The stored text is never quoted.
@@ -263,7 +283,7 @@ inline Reply store_failure(
 }
 
 /**
- * @brief The refusal of a read that gave no login; for a built-in broker, `next` names the variables to set too.
+ * @brief The refusal of a read that gave no login; `next` names the variables to set too, where the broker has them.
  * @param broker The login's broker.
  * @param demo Whether it is the demo login.
  * @param kind The store's kind.
@@ -277,12 +297,14 @@ inline Reply no_login(
   const Broker& broker, bool demo, const std::string& kind, const StoreAnswer& answer, const std::string& message,
   const std::string& command, bool trading
 ) {
+  const auto variables = login_variables(broker, demo);
+  const bool all_optional = std::all_of(variables.begin(), variables.end(), [](const auto& variable) {
+    return variable.field_.optional_;
+  });
   std::string names;
-  if (broker.login_variables_ != nullptr) {
-    for (const auto& variable : broker.login_variables_(demo)) {
-      if (!variable.field_.optional_ && (trading || !variable.field_.trading_only_)) {
-        names += (names.empty() ? "" : ", ") + variable.name_;
-      }
+  for (const auto& variable : variables) {
+    if ((all_optional || !variable.field_.optional_) && (trading || !variable.field_.trading_only_)) {
+      names += (names.empty() ? "" : ", ") + variable.name_;
     }
   }
   const bool none = answer.status_ == StoreStatus::NONE;
