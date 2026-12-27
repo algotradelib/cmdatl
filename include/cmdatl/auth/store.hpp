@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../core/reply.hpp"
+
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +19,8 @@ enum class StoreStatus {
   LOCKED,
   /** @brief The store cannot be used (none running, or it failed). */
   UNAVAILABLE,
+  /** @brief The system has no store in this version. */
+  NONE,
 };
 
 /** @brief A store's answer about one login. */
@@ -40,6 +45,27 @@ struct StoreList {
   /** @brief Why it failed, for a person. */
   std::string detail_;
 };
+
+/**
+ * @brief The refusal where the system has no credential store.
+ * @return The reply.
+ */
+inline Reply no_store_reply() {
+  return error_reply(
+    Exit::FAILED, "auth.no_store", "this cmdatl has no credential store, so no login can be kept; nothing changed",
+    "logins are kept in the macOS keychain; other systems have no store in this version"
+  );
+}
+
+/** @brief `auth login` and `auth logout` where the logins come from environment variables: `auth.no_store`. */
+inline Reply environment_store_reply() {
+  return error_reply(
+    Exit::FAILED, "auth.no_store",
+    "this cmdatl reads logins from environment variables (built with CMDATL_AUTH_ENV) and keeps none; nothing changed",
+    "the operator sets the variables before cmdatl starts (docs/logins.md), or uses a cmdatl built without "
+    "CMDATL_AUTH_ENV"
+  );
+}
 
 /**
  * @brief Where logins are kept: one item per login, named `<broker>/<environment>`, holding its canonical document.
@@ -88,6 +114,14 @@ public:
   /** @brief Whether the logins come from environment variables (a build with `CMDATL_AUTH_ENV`). */
   virtual bool from_environment() const {
     return false;
+  }
+
+  /**
+   * @brief Why this store takes no change, for `auth login` and `auth logout`, asked before anything else of it.
+   * @return The refusal, or nothing where it takes one.
+   */
+  virtual std::optional<Reply> change_refusal() const {
+    return std::nullopt;
   }
 
   /** @brief A refusal's `next` for a login `get` did not find; empty for the caller's own (`cmdatl auth login`). */

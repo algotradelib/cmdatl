@@ -115,6 +115,10 @@ public:
     return true;
   }
 
+  std::optional<Reply> change_refusal() const override {
+    return environment_store_reply();
+  }
+
   std::string missing_hint(const std::string& name) const override {
     const auto* broker = find_broker(name.substr(0, name.find('/')));
     std::string variables;

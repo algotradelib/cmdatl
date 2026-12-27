@@ -7,8 +7,8 @@
 #include "../system/terminal.hpp"
 #include "./brokers.hpp"
 #include "./env_store.hpp"
-#include "./keychain.hpp"
 #include "./store.hpp"
+#include "./system_store.hpp"
 #include "./user_brokers.hpp"
 
 #include <algotradelib/src/network/file_token_store.hpp>
@@ -72,16 +72,6 @@ struct LoginFilter {
   std::optional<std::string> env_;
 };
 
-#if !defined(__APPLE__)
-/**
- * @brief Whether the session can show a dialog; no store on this platform, so never.
- * @return False.
- */
-inline bool session_has_graphics() {
-  return false;
-}
-#endif
-
 /**
  * @brief Whether a store may show its own dialogs: standard input is a terminal and the session can show one.
  * @param fd Standard input.
@@ -92,21 +82,15 @@ inline bool interaction_allowed(int fd) {
 }
 
 /**
- * @brief The credential store: the environment's logins where `main` registered them, else the macOS keychain; none
- *   elsewhere in this version.
+ * @brief The credential store: the environment's logins where `main` registered them, else the system's.
  * @param interaction Whether the store may show its own dialogs.
- * @return The store, or null where there is none.
+ * @return The store, never null.
  */
 inline std::unique_ptr<CredentialStore> open_store(bool interaction) {
   if (const auto& registration = environment_registration()) {
     return std::make_unique<EnvStore>(registration->logins_);
   }
-#if defined(__APPLE__)
-  return std::make_unique<KeychainStore>(interaction);
-#else
-  (void)interaction;
-  return nullptr;
-#endif
+  return std::make_unique<SystemStore>(interaction);
 }
 
 /**
@@ -262,6 +246,9 @@ inline json::object login_row(const Broker& broker, bool demo, const json::objec
 inline Reply store_failure(
   const std::string& kind, StoreStatus status, const std::string& detail, bool change = false
 ) {
+  if (status == StoreStatus::NONE) {
+    return no_store_reply();
+  }
   if (change && status == StoreStatus::UNAVAILABLE) {
     return error_reply(
       Exit::FAILED, "auth.no_store", "the " + kind + " did not confirm the change (" + detail + ")",
@@ -277,27 +264,6 @@ inline Reply store_failure(
   }
   return error_reply(
     Exit::FAILED, "auth.no_store", "the " + kind + " cannot be used (" + detail + "); nothing changed"
-  );
-}
-
-/**
- * @brief The refusal where the system has no credential store.
- * @return The reply.
- */
-inline Reply no_store_reply() {
-  return error_reply(
-    Exit::FAILED, "auth.no_store", "this cmdatl has no credential store, so no login can be kept; nothing changed",
-    "logins are kept in the macOS keychain; other systems have no store in this version"
-  );
-}
-
-/** @brief `auth login` and `auth logout` where the logins come from environment variables: `auth.no_store`. */
-inline Reply environment_store_reply() {
-  return error_reply(
-    Exit::FAILED, "auth.no_store",
-    "this cmdatl reads logins from environment variables (built with CMDATL_AUTH_ENV) and keeps none; nothing changed",
-    "the operator sets the variables before cmdatl starts (docs/logins.md), or uses a cmdatl built without "
-    "CMDATL_AUTH_ENV"
   );
 }
 
@@ -403,7 +369,7 @@ inline std::string brokers_hint() {
  * @param request What was given.
  * @param in Standard input.
  * @param prompts Where questions go (stderr).
- * @param store The credential store, or null where there is none.
+ * @param store The credential store.
  * @return The reply.
  */
 inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, CredentialStore* store) {
@@ -459,11 +425,8 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
       "leave out --env, or give --env demo"
     );
   }
-  if (store == nullptr) {
-    return no_store_reply();
-  }
-  if (store->from_environment()) {
-    return environment_store_reply();
+  if (auto refused = store->change_refusal()) {
+    return std::move(*refused);
   }
   const bool terminal = sys::is_terminal(in);
 
@@ -735,7 +698,7 @@ inline std::optional<Reply> filter_problem(const LoginFilter& filter) {
 /**
  * @brief `auth status`: the stored logins, masked, and which brokers' environment variables are set. Sends nothing.
  * @param filter Which logins.
- * @param store The credential store, or null where there is none.
+ * @param store The credential store.
  * @return The reply.
  */
 inline Reply status(const LoginFilter& filter, CredentialStore* store) {
@@ -761,12 +724,12 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
   }
   reply.body_["environment_variables"] = std::move(variables);
   json::array rows;
-  if (store == nullptr) {
+  const auto listed = store->list();
+  if (listed.status_ == StoreStatus::NONE) {
     reply.body_["store"] = nullptr;
     reply.body_["logins"] = std::move(rows);
     return reply;
   }
-  const auto listed = store->list();
   if (listed.status_ != StoreStatus::OK) {
     return store_failure(store->kind(), listed.status_, listed.detail_);
   }
@@ -814,18 +777,15 @@ inline Reply status(const LoginFilter& filter, CredentialStore* store) {
  * @param filter Which login.
  * @param in Standard input.
  * @param prompts Where questions go (stderr).
- * @param store The credential store, or null where there is none.
+ * @param store The credential store.
  * @return The reply.
  */
 inline Reply logout(const LoginFilter& filter, int in, std::ostream& prompts, CredentialStore* store) {
   if (auto problem = filter_problem(filter)) {
     return std::move(*problem);
   }
-  if (store == nullptr) {
-    return no_store_reply();
-  }
-  if (store->from_environment()) {
-    return environment_store_reply();
+  if (auto refused = store->change_refusal()) {
+    return std::move(*refused);
   }
   const auto listed = store->list();
   if (listed.status_ != StoreStatus::OK) {

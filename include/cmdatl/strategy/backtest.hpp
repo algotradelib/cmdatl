@@ -264,9 +264,6 @@ inline std::optional<Reply> fetch_login(Output& output, Fetch& fetch) {
 #endif
   if (!hooked) {
     const auto store = auth::open_store(auth::interaction_allowed(0));
-    if (store == nullptr) {
-      return auth::no_store_reply();
-    }
     kind = store->kind();
     answer = store->get(name);
     if (answer.status_ == auth::StoreStatus::NOT_FOUND) {

@@ -2244,6 +2244,14 @@ public:
   }
 };
 
+/** @brief The store of a system that has none. */
+class NoLogins : public Logins {
+public:
+  cmdatl::auth::StoreAnswer get(const std::string&) override {
+    return {cmdatl::auth::StoreStatus::NONE, {}, {}};
+  }
+};
+
 } // namespace
 
 TEST_CASE("a run on a KIS account reads its own login, and on demo the real one for market data, or refuses") {
@@ -2270,7 +2278,10 @@ TEST_CASE("a run on a KIS account reads its own login, and on demo the real one 
   REQUIRE(documents.size() == 2);
   CHECK(documents[0] == "{\"demo\":true}");
   CHECK(documents[1] == "{\"demo\":false}");
-  CHECK(cmdatl::runs::read_run_logins(*demo.config_, kis, nullptr, documents));
+  NoLogins none;
+  refused = cmdatl::runs::read_run_logins(*demo.config_, kis, &none, documents);
+  REQUIRE(refused);
+  CHECK(refused->body_.at("error").as_object().at("code").as_string() == "auth.no_store");
   auto text = kis_config();
   text.replace(text.find("number"), 0, "env = \"real\"\n");
   fixture.write_config(text);

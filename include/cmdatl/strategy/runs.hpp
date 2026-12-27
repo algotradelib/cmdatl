@@ -175,7 +175,7 @@ inline std::optional<Reply> run_login_refusal(const OperatorConfig& config, cons
  * Logins from the environment get a listing broker's number here, from the broker, where a stored login keeps it.
  * @param config The operator's file, for a broker's account.
  * @param found The broker, found once from the operator's file (`lookup_broker`); a folder's files are compiled from it.
- * @param store The credential store, or null where the system has none.
+ * @param store The credential store.
  * @param documents Set to the documents, in that order.
  * @param unreadable The code of an unanswered account listing: `account.unreadable`, or a run's `run.account_unreadable`.
  * @return The refusal, or nothing.
@@ -189,9 +189,6 @@ inline std::optional<Reply> read_run_logins(
   }
   const auto* broker = found.broker();
   const bool demo = config.env_ == "demo";
-  if (store == nullptr) {
-    return auth::no_store_reply();
-  }
   const auto read =
     [&store](const std::string& name, const std::string& message, const std::string& login, std::string& out) {
       const auto answer = store->get(name);

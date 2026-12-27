@@ -1,7 +1,5 @@
 #pragma once
 
-#if defined(__APPLE__)
-
 #include "./store.hpp"
 
 // Without this, AssertMacros.h (pulled in by the Security headers) defines `check`, `verify` and `require`.
@@ -224,13 +222,13 @@ inline bool session_has_graphics() {
  * An item cmdatl adds lists cmdatl as the program allowed to read it, so another program reading it gets macOS's
  * dialog. An unsigned or ad-hoc-signed cmdatl that changes (an upgrade) may need the operator's approval again.
  */
-class KeychainStore : public CredentialStore {
+class SystemStore : public CredentialStore {
 public:
   /**
    * @brief A store that shows macOS's dialogs only when `interaction` says someone can answer them.
    * @param interaction Whether someone can answer a dialog.
    */
-  explicit KeychainStore(bool interaction) : interaction_(interaction) {}
+  explicit SystemStore(bool interaction) : interaction_(interaction) {}
 
   std::string kind() const override {
     return "keychain";
@@ -352,5 +350,3 @@ private:
 
 } // namespace auth
 } // namespace cmdatl
-
-#endif

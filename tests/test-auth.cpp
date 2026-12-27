@@ -101,6 +101,10 @@ public:
     }
     return {items_.erase(name) > 0 ? auth::StoreStatus::OK : auth::StoreStatus::NOT_FOUND, {}, {}};
   }
+
+  std::optional<Reply> change_refusal() const override {
+    return fail_ == auth::StoreStatus::NONE ? std::optional<Reply>(auth::no_store_reply()) : std::nullopt;
+  }
 };
 
 /**
@@ -434,7 +438,10 @@ TEST_CASE("auth login answers a locked or failing store, and no store at all") {
   request.broker_ = "kis";
   request.env_ = "demo";
   request.with_secret_ = true;
-  CHECK(code(auth::login(request, in.fd(), prompts, nullptr)) == "auth.no_store");
+  MemoryStore none;
+  none.fail_ = auth::StoreStatus::NONE;
+  CHECK(code(auth::login(request, in.fd(), prompts, &none)) == "auth.no_store");
+  CHECK(none.puts_ == 0);
 }
 
 TEST_CASE("auth login stops on SIGINT, SIGTERM or SIGHUP before storing") {
@@ -497,9 +504,11 @@ TEST_CASE("auth status shows the stored logins masked, and which variables are s
 
   store.fail_ = auth::StoreStatus::LOCKED;
   CHECK(code(auth::status({}, &store)) == "auth.store_locked");
-  reply = auth::status({}, nullptr);
+  store.fail_ = auth::StoreStatus::NONE;
+  reply = auth::status({}, &store);
   CHECK(reply.exit_ == Exit::OK);
   CHECK(reply.body_.at("store").is_null());
+  CHECK(reply.body_.at("logins").as_array().empty());
 }
 
 TEST_CASE("auth logout removes one login, and asks which only on a terminal") {
@@ -516,7 +525,9 @@ TEST_CASE("auth logout removes one login, and asks which only on a terminal") {
   CHECK(reply.body_.at("removed").as_string() == "kis/demo");
   CHECK(store.items_.count("kis/demo") == 0);
   CHECK(code(auth::logout({std::string("kiwoom"), std::nullopt}, in.fd(), prompts, &store)) == "auth.not_found");
-  CHECK(code(auth::logout({}, in.fd(), prompts, nullptr)) == "auth.no_store");
+  MemoryStore none;
+  none.fail_ = auth::StoreStatus::NONE;
+  CHECK(code(auth::logout({}, in.fd(), prompts, &none)) == "auth.no_store");
   CHECK(code(auth::logout({std::string("kis"), std::string("x")}, in.fd(), prompts, &store)) == "usage.bad_value");
   CHECK(prompts.str().empty());
 }
