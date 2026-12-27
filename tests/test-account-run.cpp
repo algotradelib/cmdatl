@@ -2900,7 +2900,9 @@ TEST_CASE("a broker folder's driver refuses a client that states none of what a 
   CHECK(json::serialize(reply).find("SECRET-TOKEN-123") == std::string::npos);
 }
 
-TEST_CASE("a spec's driver connects in the environment cmdatl run checked, and its account is the login's number") {
+TEST_CASE(
+  "a spec's driver connects in the environment cmdatl run checked and its account is the login's number or its name"
+) {
   PaperFixture fixture;
   fixture.write_config(folder_config("specbroker", "", CMDATL_SPEC_SPECBROKER));
   const auto code = [](const json::object& reply) {
@@ -2921,7 +2923,14 @@ TEST_CASE("a spec's driver connects in the environment cmdatl run checked, and i
     fixture, CMDATL_DRIVER_SPEC, real, {"run.options={}", "run.env=real", "instrument.x=005930", "orders.type=limit"}
   );
   CHECK(code(reply) == "refused.not_armed");
-  CHECK(std::filesystem::is_directory(fixture.dir() / "state" / "cmdatl" / "accounts" / "specbroker-real-acct-1"));
+  const auto accounts = fixture.dir() / "state" / "cmdatl" / "accounts";
+  CHECK(std::filesystem::is_directory(accounts / "specbroker-real-acct-1"));
+  std::tie(exit, reply) = driver_child(
+    fixture, CMDATL_DRIVER_SPEC, R"({"env":"real"})",
+    {"run.options={}", "run.env=real", "instrument.x=005930", "orders.type=limit"}
+  );
+  CHECK(code(reply) == "refused.not_armed");
+  CHECK(std::filesystem::is_directory(accounts / "specbroker-real-specbroker"));
   fixture.write_config(folder_config("specbroker", "acct-2", CMDATL_SPEC_SPECBROKER));
   std::tie(exit, reply) = driver_child(fixture, CMDATL_DRIVER_SPEC, real);
   CHECK(code(reply) == "auth.account_mismatch");

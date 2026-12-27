@@ -524,15 +524,6 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     );
   }
   const bool built_in = !(named && named->folder_);
-  std::string account_name = request.account_name_.value_or(built_in ? broker->name_ : "");
-  if (broker->names_account_ && account_name.empty() && (!terminal || request.with_secret_)) {
-    return error_reply(
-      Exit::USAGE, "usage.missing_argument",
-      broker->display_ + " names no account number: --account-name names the account, and its folder",
-      "cmdatl auth login --broker " + broker->name_ +
-        " --account-name NAME, NAME 1 to 64 lowercase letters, digits, _ or -"
-    );
-  }
   const auto name = login_name(*broker, demo);
 
   const auto listed = store->list();
@@ -584,20 +575,6 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
         return bad_document("the field " + field.json_ + " is empty");
       }
       document[field.json_] = answer.text_;
-    }
-    if (broker->names_account_ && account_name.empty()) {
-      const auto answer = sys::ask(
-        in, prompts,
-        "Account name, for its folder (lowercase letters, digits, _ or -; " + broker->display_ + " names no number): ",
-        false
-      );
-      if (answer.status_ != sys::ReadStatus::OK) {
-        return no_answer(answer.status_);
-      }
-      if (!account_name_text(answer.text_)) {
-        return bad_document("the account name is not 1 to 64 lowercase letters, digits, _ or -");
-      }
-      account_name = answer.text_;
     }
   } else {
     return error_reply(
@@ -654,9 +631,9 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = number;
     text = json::serialize(canonical);
   }
-  // A broker whose login names no account: the operator's name for it, or a built-in's word, is its number.
+  // A broker whose login names no account: the operator's name for it, or the broker's, is its number.
   if (broker->names_account_) {
-    canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = account_name;
+    canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = request.account_name_.value_or(broker->name_);
     text = named && named->folder_ ?
       folder_login_text(named->folder_->folder_.string(), canonical) :
       json::serialize(canonical);

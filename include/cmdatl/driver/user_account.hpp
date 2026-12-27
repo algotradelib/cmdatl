@@ -261,10 +261,13 @@ public:
     try {
 #if defined(CMDATL_ADAPTER_SPEC)
       connection_.emplace(cmdatl_adapter::connect(documents[0], options::text_of(config.options_), config.env_));
-      // atlbroker's adapter names no account: the login's account number does.
+      // atlbroker's adapter names no account: the login's account number does, else the broker's name.
       if (connection_->account_id_.empty()) {
         const auto login = json::parse(documents[0]).as_object();
-        if (const auto* number = login.if_contains(brokers::ACCOUNT_NUMBER_KEY); number && number->is_string()) {
+        const auto* number = login.if_contains(brokers::ACCOUNT_NUMBER_KEY);
+        if (number == nullptr) {
+          connection_->account_id_ = CMDATL_ADAPTER_NAME;
+        } else if (number->is_string()) {
           connection_->account_id_ = std::string(number->as_string());
         }
       }

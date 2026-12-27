@@ -522,7 +522,7 @@ TEST_CASE("auth login binds a broker folder's login to the folder, stores it unc
   CHECK(rows[0].at("adapter").is_null());
   CHECK_FALSE(rows[0].as_object().contains("key"));
 
-  // A spec whose login names no account: the operator's name is stored inside the envelope, and reaches the adapter.
+  // A spec whose login names no account: the operator's name, else the broker's, is stored inside the envelope.
   const auto spec = project.spec("upbit.toml");
   const FakeAtlbroker atlbroker(project.root(), UPBIT_SPEC_INFO);
   const auto document = R"({"access_key":")" + KEY + R"(","secret_key":")" + SECRET + R"("})";
@@ -532,6 +532,8 @@ TEST_CASE("auth login binds a broker folder's login to the folder, stores it unc
   std::string login;
   CHECK_FALSE(auth::folder_login(store.items_.at("upbitgen/real"), "upbitgen/real", *found.folder_, false, login));
   CHECK(json::parse(login).at("account_number").as_string() == "main");
+  REQUIRE(login_with(store, "upbitmore", "", document, spec.string()).exit_ == Exit::OK);
+  CHECK(json::parse(store.items_.at("upbitmore/real")).at("login").at("account_number").as_string() == "upbitmore");
 }
 
 TEST_CASE("a broker folder's login reaches the adapter only for the folder it is bound to") {
