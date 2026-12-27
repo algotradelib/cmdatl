@@ -2195,6 +2195,105 @@ TEST_CASE(
   CHECK(events.empty());
 }
 
+TEST_CASE("a fee in its own currency is stated from the order's history row, and what holdings lack did not end") {
+  using Action = atl::runner::JournalAction;
+  using Outcome = atl::runner::JournalOutcome;
+  const auto d = [](const char* text) {
+    return atl::Decimal64::parse(text);
+  };
+  const atl::Currency usdt("USDT");
+  ScratchDir scratch;
+  const auto path = (scratch.path() / "journal.jsonl").string();
+  atl::runner::FileJournal journal(path, "binance:real:binance");
+  REQUIRE(journal.open());
+  cmdatl::driver::SettlementJournal ends(journal);
+  const auto line = [&](const std::string& id, Outcome outcome, const char* quantity, const char* baseline) {
+    atl::runner::JournalEntry entry;
+    entry.id_ = id;
+    entry.action_ = Action::PLACE;
+    entry.outcome_ = outcome;
+    entry.recorded_at_ = std::chrono::system_clock::time_point{} + std::chrono::hours(24 * 19807);
+    entry.instrument_ = atl::InstrumentId{atl::Country::KR, atl::Venue::UNSPECIFIED, "BTCUSDT"};
+    entry.quantity_ = d(quantity);
+    entry.price_ = d("100000");
+    entry.baseline_ = d(baseline);
+    entry.order_id_ = id;
+    return entry;
+  };
+  const auto sent = [&](const std::string& id, const char* quantity) {
+    REQUIRE(ends.append(line(id, Outcome::PENDING, quantity, "0")));
+    REQUIRE(ends.append(line(id, Outcome::ACCEPTED, quantity, "0")));
+  };
+  std::vector<json::object> events;
+  const auto collect = [&events](json::object event) {
+    events.push_back(std::move(event));
+  };
+
+  // Without a budget, all filled: the holding lacks the fee, and nothing `ended`.
+  sent("1", "1");
+  atl::runner::OrderSettlement settled{
+    d("1"), atl::Money{d("100000"), usdt}, atl::Money{d("0.001"), atl::Currency("BTC")}
+  };
+  // Through the library's executor, which finds the member by its signature.
+  using Recording = atl::runner::RecordingExecutor<atl::runner::DryTag>;
+  atl::runner::JournalingExecutor<Recording, cmdatl::driver::SettlementJournal> executor(Recording{}, ends);
+  auto closing = line("1", Outcome::CONFIRMED, "1", "0.999");
+  CHECK(executor.record(closing, settled));
+  ends.drain(collect);
+  REQUIRE(events.size() == 1);
+  CHECK(events[0].at("event") == "filled");
+  CHECK(events[0].at("quantity") == "1");
+  CHECK(events[0].at("evidence") == "broker_row");
+  CHECK(events[0].at("amount") == "100000");
+  CHECK(events[0].at("currency") == "USDT");
+  CHECK(events[0].at("fee") == "0.001");
+  CHECK(events[0].at("fee_currency") == "BTC");
+
+  // With a budget, a fee in BNB is booked as zero and stated as charged; the rest ended.
+  events.clear();
+  sent("2", "3");
+  auto booked = line("2", Outcome::CONFIRMED, "3", "2");
+  auto run = std::make_shared<atl::runner::RunRecord>();
+  run->run_ = "run-1";
+  run->filled_ = d("2");
+  run->amount_ = atl::Money{d("200000"), usdt};
+  run->fee_ = d("0");
+  booked.run_ = run;
+  settled = {d("2"), run->amount_, atl::Money{d("0.2"), atl::Currency("BNB")}};
+  CHECK(ends.append(booked, settled));
+  ends.drain(collect);
+  REQUIRE(events.size() == 2);
+  CHECK(events[0].at("fee") == "0.2");
+  CHECK(events[0].at("fee_currency") == "BNB");
+  CHECK(events[1].at("event") == "ended");
+  CHECK(events[1].at("quantity") == "1");
+
+  // A fee in the amount's currency stays as the run booked it, with no currency of its own.
+  events.clear();
+  sent("3", "2");
+  booked.id_ = booked.order_id_ = "3";
+  booked.quantity_ = d("2");
+  run->fee_ = d("20");
+  run->fee_estimated_ = true;
+  settled.fee_ = atl::Money{d("15"), usdt};
+  CHECK(ends.append(booked, settled));
+  ends.drain(collect);
+  REQUIRE(events.size() == 1);
+  CHECK(events[0].at("fee") == "20");
+  CHECK(events[0].at("fee_estimated") == true);
+  CHECK(!events[0].contains("fee_currency"));
+
+  // A line the file did not take states nothing.
+  events.clear();
+  atl::runner::FileJournal second(path, "binance:real:binance");
+  REQUIRE(!second.open());
+  cmdatl::driver::SettlementJournal refused(second);
+  CHECK(!refused.append(line("4", Outcome::CONFIRMED, "1", "1"), settled));
+  CHECK(refused.lost());
+  refused.drain(collect);
+  CHECK(events.empty());
+}
+
 TEST_CASE("the operator file takes a KIS account: demo by default, real written out, no [mock], a number optional") {
   PaperFixture fixture;
   fixture.write_config(kis_config());

@@ -19,6 +19,7 @@
 #include <boost/json.hpp>
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -128,7 +129,7 @@ public:
     return lost_;
   }
 
-private:
+protected:
   // A placement not yet closed, as its lines showed it.
   struct Open {
     // Its first line: the order, and the holding it was decided against (`baseline_`).
@@ -272,6 +273,70 @@ private:
   mutable bool lost_{false};
   mutable std::map<std::string, Open> open_;
   mutable std::vector<json::object> queued_;
+};
+
+/**
+ * @brief The `NotifyingJournal` of a broker whose fee can be paid in what the order bought
+ *   (`BrokerCaps::has_base_fee`), where holdings show less than was filled: the runner hands it what the order's
+ *   history row said, and the events state that.
+ */
+class SettlementJournal : public NotifyingJournal {
+public:
+  using NotifyingJournal::append;
+  using NotifyingJournal::NotifyingJournal;
+
+  /**
+   * @brief Appends a closing line through the journal, and observes it with what the history row said.
+   * @param entry The line.
+   * @param settled The fill, the amount and the fee, each in its own currency.
+   * @return The journal's answer.
+   */
+  bool append(const atl::runner::JournalEntry& entry, const atl::runner::OrderSettlement& settled) {
+    const bool written = journal_->append(entry);
+    if (!written) {
+      lost_ = true;
+      return written;
+    }
+    if (!lost_) {
+      try {
+        settle(entry, settled);
+      } catch (...) {
+        lost_ = true;
+      }
+    }
+    return written;
+  }
+
+private:
+  void settle(const atl::runner::JournalEntry& entry, const atl::runner::OrderSettlement& settled) {
+    // The fill as a run with a budget books it, so the events are worked out in one place.
+    const auto run = std::make_shared<atl::runner::RunRecord>(entry.run_ ? *entry.run_ : atl::runner::RunRecord{});
+    run->filled_ = settled.filled_;
+    auto line = entry;
+    line.run_ = run;
+    const auto before = queued_.size();
+    observe(line, true);
+    if (queued_.size() == before || queued_[before].at("event").as_string() != "filled") {
+      return;
+    }
+    auto& event = queued_[before];
+    if (settled.amount_) {
+      event["amount"] = settled.amount_->amount_.str();
+      event["currency"] = settled.amount_->currency_.str();
+    }
+    if (!settled.fee_) {
+      return;
+    }
+    const bool other_currency = !settled.amount_ || !(settled.fee_->currency_ == settled.amount_->currency_);
+    // A run books a fee in a third currency as zero; the event states the fee itself.
+    if (other_currency || !event.contains("fee")) {
+      event["fee"] = settled.fee_->amount_.str();
+      event["fee_estimated"] = false;
+    }
+    if (other_currency) {
+      event["fee_currency"] = settled.fee_->currency_.str();
+    }
+  }
 };
 
 } // namespace driver

@@ -871,7 +871,7 @@ int run_account(
       );
     }
     // How the run's orders ended, from the closing lines the runner appends (`order_ends.hpp`).
-    NotifyingJournal ends(journal);
+    std::conditional_t<Inner::Caps::has_base_fee, SettlementJournal, NotifyingJournal> ends(journal);
     EventLog events;
     atl::runner::StopSource stop;
     Guard guard;
