@@ -1924,15 +1924,18 @@ TEST_CASE("an Upbit account is its keys, and its run trades the crypto market") 
     !cmdatl::read_builtin_logins<atl::upbit::UpbitBlockingClient>(config, {login}, trading, account, market, effective)
   );
   CHECK(effective.number_ == "main");
-  // A login without the operator's name for the account, or with one that is not a path part, is refused.
-  for (const std::string bad : {"", R"(,"account_number":"../x")"}) {
-    const auto refused = cmdatl::read_builtin_logins<atl::upbit::UpbitBlockingClient>(
-      config, {R"({"access_key":"fake-access","secret_key":"fake-secret")" + bad + "}"}, trading, account, market,
+  // A login without the operator's name for the account is upbit's; one whose name is not a path part is refused.
+  const auto named = [&](const std::string& name) {
+    return cmdatl::read_builtin_logins<atl::upbit::UpbitBlockingClient>(
+      config, {R"({"access_key":"fake-access","secret_key":"fake-secret")" + name + "}"}, trading, account, market,
       effective
     );
-    REQUIRE(refused);
-    CHECK(refused->find("--account-name NAME") != std::string::npos);
-  }
+  };
+  CHECK(!named(""));
+  CHECK(effective.number_ == "upbit");
+  const auto refused = named(R"(,"account_number":"../x")");
+  REQUIRE(refused);
+  CHECK(refused->find("--account-name NAME") != std::string::npos);
   CHECK(cmdatl::account_market(config).word_ == "crypto");
   // A fetch's query for a KRW market is one Upbit's client takes, before anything is sent.
   atl::BarQuery query;

@@ -496,7 +496,8 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
       "leave out --account-name"
     );
   }
-  std::string account_name = request.account_name_.value_or("");
+  const bool built_in = !(named && named->folder_);
+  std::string account_name = request.account_name_.value_or(built_in ? broker->name_ : "");
   if (broker->names_account_ && account_name.empty() && (!terminal || request.with_secret_)) {
     return error_reply(
       Exit::USAGE, "usage.missing_argument",
@@ -596,7 +597,7 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
   }
   // A broker that lists its accounts: its keys are the account, so the number is learned now (one read) and stored
   // with the login, as KIS's login carries its own; a paper key read on the live host, or the reverse, is refused here.
-  if (broker->discovers_ && !(named && named->folder_)) {
+  if (broker->discovers_ && built_in) {
     prompts << "asking " << broker->display_ << " which account the keys trade (one read, nothing is changed)\n";
     std::string number;
     try {
@@ -626,7 +627,7 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
     canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = number;
     text = json::serialize(canonical);
   }
-  // A broker whose login names no account: the operator's name for it is its number.
+  // A broker whose login names no account: the operator's name for it, or a built-in's word, is its number.
   if (broker->names_account_) {
     canonical[std::string(brokers::ACCOUNT_NUMBER_KEY)] = account_name;
     text = named && named->folder_ ?

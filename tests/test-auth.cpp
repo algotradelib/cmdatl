@@ -330,14 +330,16 @@ TEST_CASE("auth login stores each broker's canonical document, masked in the rep
     R"({"client_id":")" + KEY + R"(","client_secret":")" + SECRET + R"(","account_number":"PA0000000001"})"
   );
 
-  // Upbit names no account number: the operator's name is stored as it, and shown whole.
+  // Upbit names no account number: its word is stored as it, or the operator's name, and shown whole.
   const std::string upbit = R"({"access_key":")" + KEY + R"(","secret_key":")" + SECRET + R"("})";
-  CHECK(code(login_with(store, "upbit", "", upbit)) == "usage.missing_argument");
   CHECK(code(login_with(store, "upbit", "", upbit, false, std::string("a/b"))) == "usage.bad_value");
   CHECK(code(login_with(store, "upbit", "", upbit, false, std::string("Main"))) == "usage.bad_value");
   CHECK(code(login_with(store, "toss", "", upbit, true, std::string("main"))) == "usage.bad_value");
   CHECK(store.items_.count("upbit/real") == 0);
-  reply = login_with(store, "upbit", "", upbit, false, std::string("main"));
+  reply = login_with(store, "upbit", "", upbit);
+  REQUIRE(reply.exit_ == Exit::OK);
+  CHECK(reply.body_.at("account").as_string() == "upbit");
+  reply = login_with(store, "upbit", "", upbit, true, std::string("main"));
   REQUIRE(reply.exit_ == Exit::OK);
   CHECK(store.items_.at("upbit/real") == upbit.substr(0, upbit.size() - 1) + R"(,"account_number":"main"})");
   CHECK(reply.body_.at("account").as_string() == "main");
