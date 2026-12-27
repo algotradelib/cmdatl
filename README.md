@@ -39,14 +39,22 @@ Nothing is placed on any account until the operator creates its [armed file](doc
 
 ## Install
 
+On Linux and macOS:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/algotradelib/install/main/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/algotradelib/install/main/install.ps1 | iex
 ```
 
 This installs cmdatl with the atlc and algotradelib it needs.
 The [installer](https://github.com/algotradelib/install) has the supported systems, the options and what else to install.
 [Broker logins](docs/logins.md) are in the keychain on macOS and in environment variables on Linux and Windows.
-On Windows, build cmdatl from source: see [Windows](docs/install.md#windows).
+What to know on Windows: [Windows](docs/install.md#windows).
 
 ## Documentation
 

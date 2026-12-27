@@ -26,7 +26,8 @@ On Windows 10 version 1903 or later, cmdatl backtests, reads accounts, places or
   Clear the builds with `cmdatl cache clean`, never by deleting that folder.
 - When you set `XDG_CACHE_HOME`, name a folder only you can open, since the access tokens are kept there.
 
-The `windows-x64` package needs Microsoft's Visual C++ runtime (x64), which comes with Visual Studio.
+The [installer](https://github.com/algotradelib/install) puts the `windows-x64` package of cmdatl, atlc and algotradelib in one folder.
+The package needs Microsoft's Visual C++ runtime (x64), which comes with Visual Studio.
 Backtests and runs also need Visual Studio's C++ compiler, CMake, Boost and OpenSSL 3.2 or later.
 
 To build cmdatl from source instead, against an installed algotradelib, Boost and OpenSSL:
