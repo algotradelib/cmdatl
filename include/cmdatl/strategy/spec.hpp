@@ -131,6 +131,7 @@ inline const std::vector<Key>& keys() {
     {"strategy", Kind::PATH, {}, {}},
     {"header", Kind::PATH, {}, {}},
     {"measures", Kind::TEXTS, {}, {}},
+    {"quantities", Kind::CHOICE, {}, {"fractional"}},
     {"bars.source", Kind::CHOICE, {}, {"wide", "csv", "store", "stdin"}},
     {"bars.path_column", Kind::TEXT, {"stdin"}, {}},
     {"bars.adapter", Kind::PATH, folder, {}},
@@ -163,6 +164,7 @@ inline const std::vector<Key>& keys() {
     {"replay.from", Kind::DATE, {}, {}},
     {"replay.to", Kind::DATE, {}, {}},
     {"replay.market", Kind::CHOICE, {}, {"us", "kr", "crypto", "crypto-usdt"}},
+    {"replay.lot", Kind::NUMBER, {}, {}, 0, true},
     {"replay.price_rule", Kind::CHOICE, {}, {"us-equity"}},
     {"replay.cash", Kind::NUMBER, {}, {}, 0, true},
     {"replay.commission", Kind::NUMBER, {}, {}, 0, false},
@@ -1414,6 +1416,10 @@ struct Resolved {
   std::string order_type_{"market"};
   /** @brief The limit's offset as written, or empty when no setting gives one. */
   std::string offset_;
+  /** @brief `quantities = "fractional"`: a run trades fractions where its broker's client asks first. */
+  bool quantities_{false};
+  /** @brief A replay on a crypto market or with `replay.lot` below 1, whose program trades fractions. */
+  bool fractional_replay_{false};
   /** @brief `replay.fill_header`, absolute, or empty: the header the driver includes for the market-price rule. */
   std::string fill_header_;
   /** @brief `replay.fill_function`, a C++ name, or empty: the market-price rule the header declares. */
@@ -2376,8 +2382,8 @@ inline std::vector<Error> resolve(
   Resolved out;
   out.args_.emplace_back("bars.source", source);
   for (const auto& e : merged) {
-    // The program's header and its measures are the build's, not the driver's.
-    if (e.key_ == "header" || e.key_ == "measures") {
+    // The program's header, its measures and its quantities are the build's, not the driver's.
+    if (e.key_ == "header" || e.key_ == "measures" || e.key_ == "quantities") {
       continue;
     }
     if (
@@ -2423,6 +2429,9 @@ inline std::vector<Error> resolve(
     out.duckdb_ = e->value_.text();
   }
   out.indicators_ = text("build.indicators").value_or("incremental");
+  out.quantities_ = get("quantities") != nullptr;
+  const auto* lot = get("replay.lot");
+  out.fractional_replay_ = (lot != nullptr && lot->value_.number_ < 1) || effective_market().rfind("crypto", 0) == 0;
   out.trade_stream_ = text("build.trade_stream").value_or("false") == "true";
   out.order_stream_ = out.trade_stream_ || text("build.order_stream").value_or("false") == "true";
   out.undefined_flow_ = text("replay.undefined_flow").value_or("false") == "true";

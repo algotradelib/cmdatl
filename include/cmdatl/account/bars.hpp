@@ -117,6 +117,37 @@ inline std::optional<double> parse_price(std::string_view text) {
   return value;
 }
 
+/** @brief How many parts of a share or coin a position limit counts in on a broker that takes fractions. */
+inline constexpr std::int64_t FRACTION_PARTS = 1000000000;
+
+/**
+ * @brief Reads a quantity written `(0|[1-9][0-9]{0,8})(\.[0-9]{1,9})?`: up to nine decimals, no sign or exponent.
+ * @param text The text.
+ * @return The quantity, in parts of `FRACTION_PARTS`, or nothing.
+ */
+inline std::optional<std::int64_t> parse_fraction(std::string_view text) {
+  const auto dot = text.find('.');
+  const auto whole = text.substr(0, dot);
+  const auto fraction = dot == std::string_view::npos ? std::string_view("0") : text.substr(dot + 1);
+  if (
+    whole.empty() || whole.size() > 9 || (whole.size() > 1 && whole.front() == '0') || fraction.empty() ||
+    fraction.size() > 9
+  ) {
+    return std::nullopt;
+  }
+  std::string digits(whole);
+  digits += fraction;
+  digits.append(9 - fraction.size(), '0');
+  std::int64_t parts = 0;
+  for (const char c : digits) {
+    if (c < '0' || c > '9') {
+      return std::nullopt;
+    }
+    parts = parts * 10 + (c - '0');
+  }
+  return parts;
+}
+
 /**
  * @brief Reads a volume written `[0-9]{1,13}`, at most 10^12.
  * @param text The text.

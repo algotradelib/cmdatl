@@ -411,6 +411,7 @@ inline std::optional<Reply> driver_argv(
     request.header_ = checked.resolved_.header_;
     request.program_measures_ = checked.info_.program_.measures_;
     request.measures_ = checked.resolved_.measures_;
+    request.fractional_ = checked.resolved_.fractional_replay_;
     request.adapter_ = fetch.adapter_;
     request.broker_ = fetch.broker_;
     const auto progress = [&output](const std::string& line) {

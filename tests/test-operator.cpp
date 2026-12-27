@@ -322,6 +322,23 @@ TEST_CASE("a valid operator's file: defaults filled, paths beside it, the armed 
   CHECK(snapshot.config_->limits_.position_.at("005930") == 100000000);
   CHECK(snapshot.config_->paper_.bars_ == "/abs/bars.csv");
   CHECK(snapshot.config_->limits_.phases_.size() == 3);
+  // A decimal cap where the broker takes fractions; a driver of whole shares refuses it whatever the file names.
+  const auto capped = [&fixture](const std::string& broker) {
+    fixture.write_config(
+      "[account]\nbroker = \"" + broker + "\"\nenv = \"demo\"\nnumber = \"" +
+      (broker == "kis" ? "12345678-01" : broker) +
+      "\"\n\n[limits]\nsymbols = [\"A\", \"B\"]\nposition = { A = \"0.25\", B = 2 }\norder_value = 100\n"
+      "daily_orders = 1\n"
+    );
+  };
+  capped("binance");
+  snapshot = cmdatl::load_operator_config();
+  REQUIRE(snapshot.state_ == cmdatl::ConfigSnapshot::State::OK);
+  CHECK(cmdatl::fraction(snapshot.config_->limits_.position_.at("A")).str() == "0.25");
+  CHECK(cmdatl::fraction(snapshot.config_->limits_.position_.at("B")).str() == "2");
+  CHECK(cmdatl::load_operator_config<cmdatl::Quantities::WHOLE>().state_ == cmdatl::ConfigSnapshot::State::INVALID);
+  capped("kis");
+  CHECK(cmdatl::load_operator_config().state_ == cmdatl::ConfigSnapshot::State::INVALID);
   // A run budget with its fees and a withdrawal, kept as written.
   fixture.write_config(with(
     "",

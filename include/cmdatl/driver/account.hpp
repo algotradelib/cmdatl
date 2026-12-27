@@ -1134,7 +1134,9 @@ int run_account(
     Wiring wiring;
     wiring.run_view_ = &run_view;
     wiring.universe_ = run.ids_;
-    wiring.limits_ = risk_limits(config, run.symbols_, left, Inner::Caps::has_buying_power);
+    wiring.limits_ = risk_limits<builtin::fractional_quantity<typename Inner::Caps>>(
+      config, run.symbols_, left, Inner::Caps::has_buying_power
+    );
     if (wiring.limits_.run_budget_) {
       if (run.opening_ == "resume") {
         wiring.opening_ = resumed_run(config);

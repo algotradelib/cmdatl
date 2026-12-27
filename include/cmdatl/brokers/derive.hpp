@@ -82,6 +82,11 @@ constexpr const builtin::Facts& facts_of() {
   static_assert(
     agrees_with_library<Traits>(*row), "a builtin::FACTS row's login fields or market are not the library's"
   );
+  static_assert(
+    row->fractional_quantity_ == builtin::fractional_quantity<algotradelib::BrokerCaps<Client>> &&
+      row->fractional_asked_ == builtin::fractional_asked<Traits>,
+    "a builtin::FACTS row and the client disagree on fractions of a share or coin"
+  );
   // A fixed window phases only KRX: any other market's phase comes from the broker's stated session hours.
   static_assert(
     row->market_ == "kr" || algotradelib::BrokerCaps<Client>::has_calendar_sessions,

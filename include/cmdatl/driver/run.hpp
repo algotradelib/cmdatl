@@ -461,7 +461,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
     );
   }
   // Row 8: the operator's file, one snapshot for the whole run.
-  const auto snapshot = load_operator_config();
+  const auto snapshot = load_operator_config<Quantities::WHOLE>();
   if (snapshot.state_ != ConfigSnapshot::State::OK) {
     return relay(base, config_reply(snapshot));
   }
@@ -633,7 +633,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
     wiring.run_view_ = &run_view;
     wiring.universe_ = ids;
     // The mock market states buying power; a budget opens a new run in this run's own journal.
-    wiring.limits_ = risk_limits(config, loaded.symbols_, config.limits_.daily_orders_, true);
+    wiring.limits_ = risk_limits<false>(config, loaded.symbols_, config.limits_.daily_orders_, true);
     wiring.schedule_.tick_ = STEP;
     // Stated, not inherited: the mock's calendar never changes during a run, so a read every six hours of market time.
     wiring.schedule_.calendar_ = std::chrono::hours(6);

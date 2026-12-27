@@ -457,6 +457,16 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
         return reply;
       }
     }
+    if (resolved.quantities_ && !builtin::takes_fractions(config.broker_)) {
+      auto reply = error_reply(
+        Exit::USAGE, "spec.invalid",
+        "quantities = \"fractional\" is for a broker that takes a fraction of a share or coin; a " + config.broker_ +
+          " account trades whole shares",
+        "fix the run spec"
+      );
+      reply.body_["key"] = "quantities";
+      return reply;
+    }
     // Flow before any login is read: the mock and broker folders have no signed trade feed.
     if (
       const auto refusal = flow_refusal(
@@ -571,6 +581,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     if (const auto* built_in = broker ? builtin::from_word(config.broker_) : nullptr) {
       // The driver compiles the broker named by its traits name (`tossinvest`, never the user's `toss`).
       request.broker_ = std::string(built_in->name_);
+      request.fractional_ = built_in->fractional_quantity_ && (!built_in->fractional_asked_ || resolved.quantities_);
     } else if (broker) {
       // A broker folder: compiled as it was read, and its login checked against those files below.
       const auto& snapshot = found.folder_->snapshot_;

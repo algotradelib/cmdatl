@@ -88,7 +88,13 @@ inline Reply env_reply() {
     reply.body_["account"] = json::object{{"broker", c.broker_}, {"env", c.env_}, {"number", c.number_}};
     json::object position;
     for (const auto& entry : c.limits_.position_) {
-      position[entry.first] = entry.second;
+      if (!builtin::takes_fractions(c.broker_)) {
+        position[entry.first] = entry.second;
+      } else if (entry.second % FRACTION_PARTS == 0) {
+        position[entry.first] = entry.second / FRACTION_PARTS;
+      } else {
+        position[entry.first] = fraction(entry.second).str();
+      }
     }
     json::array symbols;
     for (const auto& symbol : c.limits_.symbols_) {

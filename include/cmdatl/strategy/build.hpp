@@ -293,6 +293,8 @@ struct Request {
   bool trade_stream_{false};
   /** @brief `build.depth_stream`. */
   bool depth_stream_{false};
+  /** @brief Whether the program trades fractions of a share or coin (`atlc build --quantities fractional`). */
+  bool fractional_{false};
 };
 
 /**
@@ -353,6 +355,9 @@ inline std::vector<std::string> shape_extras(const Request& request) {
   if (streams_books(request)) {
     extra.push_back("depth_stream");
   }
+  if (request.fractional_) {
+    extra.push_back("quantities=fractional");
+  }
   return extra;
 }
 
@@ -399,6 +404,9 @@ inline std::string program_header(const Request& request) {
       out += escaped;
     }
     out += "\"\n" + std::string(request.adapter_->spec_ ? "#define CMDATL_ADAPTER_SPEC 1\n" : "") + "\n";
+  }
+  if (request.fractional_) {
+    out += "#define CMDATL_FRACTIONAL 1\n\n";
   }
   out += "// The fill model, with the run's market-price rule when it has one.\n";
   out +=
@@ -602,11 +610,14 @@ inline std::optional<Reply> build_driver(
     std::string("cmdatl: building the ") + (backtest ? "backtest's" : "run's") + " driver for " + request.struct_ +
     " in " + shape.string()
   );
-  const auto generated = run_child(
-    {request.atlc_, "build", request.program_, "-o", (next / "strategy.hpp").string(), "--indicators",
-      request.indicators_, "--emit-runtime", next.string()},
-    progress, &environment
-  );
+  std::vector<std::string> translate{
+    request.atlc_, "build", request.program_, "-o", (next / "strategy.hpp").string(), "--indicators",
+    request.indicators_, "--emit-runtime", next.string()
+  };
+  if (request.fractional_) {
+    translate.insert(translate.end(), {"--quantities", "fractional"});
+  }
+  const auto generated = run_child(translate, progress, &environment);
   if (generated.kind_ == ChildResult::Kind::INTERRUPTED) {
     return interrupted_reply();
   }

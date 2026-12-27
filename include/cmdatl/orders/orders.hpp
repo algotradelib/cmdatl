@@ -523,6 +523,10 @@ Reply finish(BasicAccount<Desk>& account, Reply reply, const std::optional<std::
   return reply;
 }
 
+/** @brief Whether a desk's broker takes a fraction of a share or coin. */
+template <typename Desk>
+inline constexpr bool FRACTIONAL = builtin::fractional_quantity<typename Desk::Session::Caps>;
+
 /** @brief A precheck's refusal. */
 struct Precheck {
   /** @brief The code, or empty when it passes. */
@@ -554,11 +558,13 @@ Precheck precheck(
   }
   const auto wanted = std::stoll(target);
   const auto cap = config.limits_.position_.find(symbol);
-  if (cap == config.limits_.position_.end() || wanted > cap->second) {
+  constexpr std::int64_t unit = FRACTIONAL<Desk> ? FRACTION_PARTS : 1;
+  if (cap == config.limits_.position_.end() || wanted > cap->second / unit) {
     return {
       "refused.position_limit",
       "target " + target + " exceeds the operator's limit of " +
-        (cap == config.limits_.position_.end() ? std::string("0") : std::to_string(cap->second)) + " for " + symbol
+        (cap == config.limits_.position_.end() ? std::string("0") : std::to_string(cap->second / unit)) + " for " +
+        symbol
     };
   }
   if (need_armed) {
@@ -653,7 +659,8 @@ Reply plan_reply(const Invocation& invocation, BasicAccount<Desk>& account, Outp
     }
     const auto left = orders_left(account.config(), account.journal()).value_or(0);
     auto config = once_config(
-      account.config(), risk_limits(account.config(), {symbol}, left, Desk::Session::Caps::has_buying_power)
+      account.config(),
+      risk_limits<FRACTIONAL<Desk>>(account.config(), {symbol}, left, Desk::Session::Caps::has_buying_power)
     );
     config.dry_run_ = true;
     sending::OnceRequest request;
@@ -816,7 +823,8 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
     }
     const auto left = orders_left(account.config(), account.journal()).value_or(0);
     const auto config = once_config(
-      account.config(), risk_limits(account.config(), {plan->symbol_}, left, Desk::Session::Caps::has_buying_power)
+      account.config(),
+      risk_limits<FRACTIONAL<Desk>>(account.config(), {plan->symbol_}, left, Desk::Session::Caps::has_buying_power)
     );
     sending::OnceRequest request;
     request.instrument_ = instrument_of(account.market(), plan->symbol_);
@@ -880,8 +888,9 @@ Reply cancel_reply(const Invocation& invocation, BasicAccount<Desk>& account, Ou
     if (opened.refusal_) {
       return with_body(std::move(*opened.refusal_), std::move(body));
     }
-    auto config =
-      once_config(account.config(), risk_limits(account.config(), {}, 0, Desk::Session::Caps::has_buying_power));
+    auto config = once_config(
+      account.config(), risk_limits<FRACTIONAL<Desk>>(account.config(), {}, 0, Desk::Session::Caps::has_buying_power)
+    );
     config.withdraw_only_ = true;
     config.limits_.max_orders_per_window_ = 0;
     sending::OnceRequest request;
@@ -949,8 +958,10 @@ Reply reconcile_reply(const Invocation& invocation, BasicAccount<Desk>& account,
         state = {"holdings_unread", Exit::REFUSED, "refused.holdings_unread"};
         row["detail"] = "the holdings could not be read";
       } else {
-        auto config =
-          once_config(account.config(), risk_limits(account.config(), {}, 0, Desk::Session::Caps::has_buying_power));
+        auto config = once_config(
+          account.config(),
+          risk_limits<FRACTIONAL<Desk>>(account.config(), {}, 0, Desk::Session::Caps::has_buying_power)
+        );
         config.dry_run_ = true;
         // Reconcile never sends: no phase stands between it and the confirmations holdings support.
         config.limits_.permitted_phases_.reset();

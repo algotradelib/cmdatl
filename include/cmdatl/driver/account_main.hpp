@@ -92,7 +92,9 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
       {{"key", "bars.interval"}}
     );
   }
-  const auto snapshot = load_operator_config();
+  const auto snapshot = load_operator_config<
+    builtin::fractional_quantity<typename Broker::Caps> ? Quantities::FRACTIONAL : Quantities::WHOLE
+  >();
   if (snapshot.state_ != ConfigSnapshot::State::OK) {
     return relay(base, config_reply(snapshot));
   }

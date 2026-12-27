@@ -1278,6 +1278,42 @@ TEST_CASE("a program's data {} reads its data file in time order with the bars",
   CHECK(report.as_object().at("executions").as_int64() == 2);
 }
 
+TEST_CASE("a program trades fractions on crypto bars or with a replay.lot below 1, short too", "[acceptance]") {
+  const auto equip = equipment();
+  if (!equip) {
+    SKIP(UNEQUIPPED);
+  }
+  const Equipped equipped(*equip);
+  const ScratchDir dir;
+  const auto at = [&dir](const std::string& file) {
+    return (dir.path() / file).string();
+  };
+  spit(at("bars.csv"), walk_csv(walk(30)));
+  spit(at("part.atls"), "state {\n  int n = 0;\n}\non_bar {\n  n = n + 1;\n  target(n < 10 ? 0.255 : -0.125);\n}\n");
+  spit(
+    at("part.toml"),
+    "strategy = 'part.atls'\n[bars]\nsource = \"csv\"\nfile = \"bars.csv\"\nsymbol = \"AAA\"\n"
+    "[replay]\nshorts = true\n"
+  );
+  const auto sizes = [&](std::vector<std::string> args) {
+    args.insert(args.begin(), at("part.toml"));
+    args.insert(args.end(), {"--fills", at("fills.csv")});
+    const auto report = report_of(args);
+    CHECK(report.as_object().at("halted").is_null());
+    std::string sizes;
+    for (const auto& line : lines_of(slurp(at("fills.csv")))) {
+      const auto side = line.find(",AAA,") + 5;
+      if (side >= 5 && line.find(",AAA,") != std::string::npos) {
+        sizes += line.substr(side, line.find(',', line.find(',', side) + 1) - side) + " ";
+      }
+    }
+    return sizes;
+  };
+  CHECK(sizes({"replay.market=crypto-usdt"}) == "buy,0.255 sell,0.38 ");
+  CHECK(sizes({"replay.lot=0.01"}) == "buy,0.25 sell,0.37 ");
+  CHECK(sizes({}).empty());
+}
+
 /**
  * @brief A scratch directory holding the measures fixture, 30 bars and a program buying one share.
  * @param dir The directory.

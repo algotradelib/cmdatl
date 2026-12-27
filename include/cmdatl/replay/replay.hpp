@@ -1610,8 +1610,15 @@ inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& 
   replay.cash_ = decimal_of(s.get_or("replay.cash", won ? "100000000" : "100000"), "replay.cash");
   replay.currency_ = atl::Currency{won ? "KRW" : market == "crypto-usdt" ? "USDT" : "USD"};
   const auto rule = price_rule_of(s, market);
+  // A share is whole, a coin has eight decimals.
+  const auto lot =
+    decimal_of(s.get_or("replay.lot", market.rfind("crypto", 0) == 0 ? "0.00000001" : "1"), "replay.lot");
+  if (lot.coefficient() <= 0) {
+    throw std::invalid_argument("replay.lot must be above 0");
+  }
   for (const auto& symbol : data.symbols_) {
     replay.instruments_.push_back(instrument_of(symbol, market));
+    replay.instruments_.back().lot_size_ = lot;
     if (rule) {
       replay.instruments_.back().price_rule_ = *rule;
     }

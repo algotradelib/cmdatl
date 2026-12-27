@@ -68,6 +68,7 @@ A key given twice on the command line is an error.
 | `strategy` | path | required unless a program is given | the program |
 | `header` | path | none | the C++ header that defines the program's external functions and indicators |
 | `measures` | a C++ name or a list of them, in the spec file only | none | functions of `header` whose values a backtest's report adds (below) |
+| `quantities` | `"fractional"` | none: whole shares | a run on an Alpaca account trades fractions of a share (below) |
 
 A program that declares `extern` functions or indicators has its bodies in C++ of your own ([atlc's reference](https://github.com/algotradelib/atlc/blob/main/docs/reference/functions-and-indicators.md#external-c), "External C++"), and `header` names the header that defines them:
 
@@ -82,6 +83,17 @@ header = "include/statistics.hpp"
 - Without it, such a program fails its build (`build.failed`), and the reply's message starts with the compiler's first error, which names the class or function to define.
 - The header is native code compiled into the process that runs the program, and trades in a run: name only code you trust.
 - When `evaluate.jobs` is above 1 ("Many replays"), its functions run on several threads at once and must be thread-safe: no mutable static or global state, no unsynchronized cache, and no change of the locale.
+
+#### Fractions of a share or coin
+
+A program trades whole shares, and its targets are cut toward zero, except where the market or the run spec says otherwise:
+
+- a run on an Upbit or a Binance account trades the fraction its program states, with no key;
+- a run on an Alpaca account does so only with `quantities = "fractional"`, in the stocks Alpaca calls fractionable;
+  on an account whose broker trades whole shares, on the mock market and with a broker folder the key is refused (`spec.invalid`);
+- a backtest does so on the crypto markets, and elsewhere with a [`replay.lot`](#replay) below 1; `quantities` is the run's and changes no backtest.
+
+A fractional program keeps nine decimals of a target, and the library rounds an order down to the instrument's step; `held` is 0 while the holding is below that step ([atlc's reference](https://github.com/algotradelib/atlc/blob/main/docs/reference/generated-code.md#fractional-quantities)).
 
 #### Measures of your own
 
@@ -263,6 +275,7 @@ timezone = "UTC"
 | `replay.market` | `"us"`, `"kr"`, `"crypto"` or `"crypto-usdt"` | `"crypto-usdt"` when the first store coordinate's source is `binance-testnet`, `"crypto"` when it starts with `upbit`, `"kr"` when it starts with `kis`, `kiwoom` or `toss` or contains `krx`, else `"us"` (so `alpaca-iex` is `"us"`) | `us`: USD, any price (`replay.price_rule` puts it on the US equity grid); `kr`: KRW, prices on the KRX equity tick table, also for ETFs and ETNs, whose live ladder is finer (1 KRW below 2,000 KRW, 5 KRW from 2,000 KRW), so a replay's limits and `slippage_ticks` are coarser for them and can fill differently from a live run; `crypto`: KRW, any price, a session of the whole UTC day: on intraday bars `on_open` and `on_close` meet its edges at 00:00 UTC; on daily bars with `bars.open_point` a day's bar and the next day's open fall on one instant, and the replay fails (`replay.failed`); `crypto-usdt`: the same in USDT |
 | `replay.price_rule` | `"us-equity"` | none: the market's own grid | the US equity grid the installed algotradelib uses for Alpaca's limits ($0.0001 below $1, $0.01 from $1), on a `us` replay: limits round onto it (a buy down, a sell up), `slippage_ticks` steps on it, and bootstrap paths are rebuilt on it; refused on `kr` and in a run, whose grid is its market's |
 | `replay.cash` | number above 0 | 100000 (`us`, `crypto-usdt`), 100000000 (`kr`, `crypto`) | the opening cash |
+| `replay.lot` | number above 0 | 0.00000001 (`crypto`, `crypto-usdt`), 1 (`us`, `kr`) | the quantity step an order is rounded down to; below 1 the program trades fractions; a run takes its broker's step and ignores it |
 | `replay.commission` | number, 0 or more | 0 | the commission, a rate of each fill's value, cut down to the cent on `us`, to eight decimals on `crypto-usdt` and to the whole won on `kr` and `crypto` |
 | `replay.min_commission` | number, 0 or more | 0 | the least commission of a fill, charged as written |
 | `replay.sell_tax` | number, 0 or more | 0 | the tax, a rate of each sell's value, cut down as the commission is |
@@ -396,6 +409,7 @@ The `CACHEDIR.TAG` cmdatl writes in `drivers/` tells backup tools to skip the wh
 After a build was killed with SIGKILL, let its children (atlc, CMake and the compiler) end before cleaning.
 Parameters, data and replay settings are arguments of the executable, so changing them never rebuilds.
 The program's `header` is compiled with it: its path and its bytes are part of the build's key, so an edited header is built again, and CMake tracks the headers it includes.
+A program that trades fractions is built apart from the same program in whole shares.
 A backtest's `measures`, and the names in the program's `measures {}`, are part of the key too, by name and order, so a changed list builds once.
 Two backtests of one program at once share one build and do not wait on each other's replays.
 Each backtest runs a copy of the build from `$XDG_CACHE_HOME/cmdatl/backtests/` and removes it; a killed backtest leaves its copy there, and the directory is safe to delete while no backtest runs.
@@ -597,7 +611,7 @@ A refusal of the settings before any replay (no window or fold fits, a warm-up t
 With `orders.type = "limit"`, the generated strategy gives each target it submits a limit price; the same code runs in backtests and in runs.
 - The price is that of the event that ran the handler, taken exactly from the bar (its close): in `on_bar`, the decision bar's close; in `on_open`, the opening price (today's close is not visible there); in `on_close`, the close.
   Named instruments use each instrument's own bar; a universe keeps each instrument's last event price, so no instrument is priced from another's.
-- The side compares the target in whole shares (truncated toward zero) with the net position: above it, a buy; below it, a sell.
+- The side compares the target as submitted (in whole shares, truncated toward zero, unless the program trades fractions) with the net position: above it, a buy; below it, a sell.
 - The limit is `price × (1 + offset)` for a buy and `price × (1 − offset)` for a sell, computed exactly, then put on the instrument's tick grid on the safe side (a buy rounded down, a sell up).
 - A target that cannot be priced is not submitted, and is counted by reason in the report's `pricing_refused` and `pricing_refusal_reasons`; a requested limit never becomes a market order.
 

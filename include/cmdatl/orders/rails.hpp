@@ -4,6 +4,7 @@
 // account's journal opened as its one writer, and the catalog's hints.
 
 #include "../account/account.hpp"
+#include "../core/builtins.hpp"
 #include "../core/errors.hpp"
 
 #include <algotradelib/runner>
@@ -77,6 +78,7 @@ inline std::optional<atl::strategy::MarketPhase> phase_named(const std::string& 
  *
  * Buying power is enforced unless the broker states none and a budget bounds buys instead: without either, the guard
  * refuses every buy.
+ * @tparam FRACTIONAL Whether the broker takes fractions, so the file's caps are in parts of a share or coin.
  * @param config The operator's file.
  * @param symbols The symbols whose caps apply: one for an order command, a run's symbols, none for a call that never
  *   places.
@@ -84,7 +86,8 @@ inline std::optional<atl::strategy::MarketPhase> phase_named(const std::string& 
  * @param states_buying_power The broker's `BrokerCaps::has_buying_power`.
  * @return The limits.
  */
-inline algotradelib::strategy::RiskLimits risk_limits(
+template <bool FRACTIONAL>
+algotradelib::strategy::RiskLimits risk_limits(
   const OperatorConfig& config, const std::vector<std::string>& symbols, std::int64_t orders_left,
   bool states_buying_power
 ) {
@@ -103,7 +106,11 @@ inline algotradelib::strategy::RiskLimits risk_limits(
     const std::int64_t own = found == config.limits_.position_.end() ? 0 : found->second;
     cap = i == 0 ? own : std::min(cap, own);
   }
-  limits.max_position_quantity_ = atl::Decimal64(cap, 0);
+  if constexpr (FRACTIONAL) {
+    limits.max_position_quantity_ = fraction(cap);
+  } else {
+    limits.max_position_quantity_ = atl::Decimal64(cap, 0);
+  }
   limits.max_order_notional_ = atl::Decimal64::parse(config.limits_.order_value_);
   limits.max_orders_per_window_ = static_cast<std::size_t>(std::max<std::int64_t>(orders_left, 0));
   limits.rate_window_ = std::chrono::hours(24);

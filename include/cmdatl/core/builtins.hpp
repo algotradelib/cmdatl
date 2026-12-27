@@ -12,6 +12,8 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace cmdatl {
 namespace builtin {
@@ -36,8 +38,9 @@ struct LoginField {
  * `name_` is `BrokerTraits<Client>::name` (`tossinvest`); `word_` the user's (`toss`): the CLI, `[account] broker`, the
  * stored login's `<word>/<env>` and replies. `display_` and `short_` name it in prompts and messages; `client_type_` is
  * the blocking client a driver's `broker.hpp` names. `account_`: cmdatl permits it as an account.
- * `account_and_product_`: the operator file's number is eight digits, `-`, two digits. The login's fields are the first
- * `field_count_`.
+ * `account_and_product_`: the operator file's number is eight digits, `-`, two digits. `fractional_quantity_`: an order
+ * may state a fraction of a share or coin (the library's `has_fractional_quantity`); `fractional_asked_`: only where the
+ * client's configuration asks for it. The login's fields are the first `field_count_`.
  * As a bar source: `store_source_` is the store's `source=` for its bars, naming the tape (`kis-krx`); intervals a fetch
  * by count cannot page are `count_fetch_refused_` (KIS's `1m`, whose request never leaves its day).
  * `market_` is the market of its bars and its account (`kr` or `us`, `MARKETS`); `feed_` the feed a run's start line
@@ -56,6 +59,8 @@ struct Facts {
   std::string_view client_type_;
   bool account_{false};
   bool account_and_product_{false};
+  bool fractional_quantity_{false};
+  bool fractional_asked_{false};
   std::array<LoginField, 5> fields_;
   std::size_t field_count_{0};
   std::string_view store_source_;
@@ -95,6 +100,7 @@ inline constexpr std::array<Market, 4> MARKETS{{
 /** @brief The built-ins cmdatl offers, in the order `auth login` lists them; each names a client of the library's list. */
 inline constexpr std::array<Facts, 6> FACTS{{
   {"kis", "kis", "Korea Investment & Securities (KIS)", "KIS", "algotradelib::kis::KisBlockingClient", true, true,
+    false, false,
     {{{"app_key", "App key: ", false, "", "", false}, {"app_secret", "App secret: ", true, "", "", false},
       {"account_number", "Account number (8 digits): ", false, "", "account", false},
       {"account_product_code", "Account product code (2 digits, Enter for 01): ", false, "01", "", false},
@@ -103,28 +109,29 @@ inline constexpr std::array<Facts, 6> FACTS{{
     "KIS keeps one order-notice connection per app key: another program streaming on the same key is refused, or "
     "refuses this run's stream",
     false, 0, false, 0},
-  {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false,
-    {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
+  {"kiwoom", "kiwoom", "Kiwoom Securities", "Kiwoom", "algotradelib::kiwoom::KiwoomBlockingClient", true, false, false,
+    false, {{{"appkey", "App key: ", false, "", "", false}, {"secretkey", "Secret key: ", true, "", "", false}}}, 2,
     "kiwoom-krx", "", "kr", "KRX", false,
     "Kiwoom keeps one stream session per token: another program streaming on the same keys can displace this run's "
     "stream, or be displaced",
     false, 200, false, 0},
-  {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false,
+  {"tossinvest", "toss", "Toss Securities", "Toss", "algotradelib::tossinvest::TossBlockingClient", true, false, false,
+    false,
     {{{"client_id", "Client id: ", false, "", "", false}, {"client_secret", "Client secret: ", true, "", "", false}}},
     2, "toss", "", "kr", "", false,
     "Toss keeps two stream connections per account and closes the oldest when a third opens: another program "
     "streaming on the same account can close this run's stream, and its reconnect can close the other's",
     false, 0, false, 0},
-  {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false,
+  {"alpaca", "alpaca", "Alpaca", "Alpaca", "algotradelib::alpaca::AlpacaBlockingClient", true, false, true, true,
     {{{"key_id", "API key ID: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
     "alpaca-iex", "", "us", "IEX", true, "", false, 0, false, 0},
-  {"upbit", "upbit", "Upbit", "Upbit", "algotradelib::upbit::UpbitBlockingClient", true, false,
+  {"upbit", "upbit", "Upbit", "Upbit", "algotradelib::upbit::UpbitBlockingClient", true, false, true, false,
     {{{"access_key", "Access key: ", false, "", "", false}, {"secret_key", "Secret key: ", true, "", "", false}}}, 2,
     "upbit", "", "crypto", "", false,
     "Upbit takes five private stream connections per account pocket, counted across its keys: with five open "
     "elsewhere, this run's stream is refused, also on a reconnect",
     false, 0, false, 0},
-  {"binance", "binance", "Binance Spot", "Binance", "algotradelib::binance::Client<>", true, false,
+  {"binance", "binance", "Binance Spot", "Binance", "algotradelib::binance::Client<>", true, false, true, false,
     {{{"api_key", "API key: ", false, "", "", false},
       {"secret_key", "Secret key (the base64 line of its Ed25519 private key): ", true, "", "", false}}},
     2, "binance-testnet", "", "crypto-usdt", "", true, "", false, 0, false, 0},
@@ -175,6 +182,38 @@ constexpr const Facts* from_word(std::string_view word) {
   }
   return nullptr;
 }
+
+/**
+ * @brief Whether an account's orders may state a fraction of a share or coin, by its broker's word: a built-in's row
+ *   says; never for the mock, a broker folder or an unknown word.
+ * @param word `[account] broker`.
+ * @return Whether they may.
+ */
+constexpr bool takes_fractions(std::string_view word) {
+  const auto* facts = from_word(word);
+  return facts != nullptr && facts->fractional_quantity_;
+}
+
+/**
+ * @brief Whether a session's orders may state a fraction of a share or coin (`has_fractional_quantity`), which a
+ *   hand-written set of capabilities may leave out.
+ * @tparam Caps The capabilities.
+ */
+template <typename Caps, typename = void>
+inline constexpr bool fractional_quantity = false;
+template <typename Caps>
+inline constexpr bool fractional_quantity<Caps, std::void_t<decltype(Caps::has_fractional_quantity)>> =
+  Caps::has_fractional_quantity;
+
+/**
+ * @brief Whether a client trades fractions only where its configuration asks (`fractional_`).
+ * @tparam Traits The client's traits, or a stand-in session without any.
+ */
+template <typename Traits, typename = void>
+inline constexpr bool fractional_asked = false;
+template <typename Traits>
+inline constexpr bool
+  fractional_asked<Traits, std::void_t<decltype(std::declval<typename Traits::Config&>().fractional_)>> = true;
 
 /**
  * @brief Whether every row's market is one of `MARKETS`.

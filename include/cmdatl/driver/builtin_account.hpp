@@ -111,6 +111,11 @@ public:
     ) {
       return run_error(base, Exit::FAILED, "auth.account_mismatch", *mismatch, ACCOUNT_MISMATCH_NEXT);
     }
+#if defined(CMDATL_FRACTIONAL)
+    if constexpr (builtin::fractional_asked<atl::BrokerTraits<Client>>) {
+      trading_config_.fractional_ = true;
+    }
+#endif
     // The feed the row names: KRX's tape wherever a config chooses one (`krx::use_krx_tape`).
     const auto& facts = brokers::facts_of<Client>();
     const auto feed = facts.feed_.empty() ? std::string() : ", " + std::string(facts.feed_);

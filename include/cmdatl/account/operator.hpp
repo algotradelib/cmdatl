@@ -74,7 +74,8 @@ struct Transfer {
 struct Limits {
   /** @brief The symbols that may be traded at all. */
   std::vector<std::string> symbols_;
-  /** @brief The largest position each symbol may reach, in shares. */
+  /** @brief The largest position each symbol may reach, in shares; in parts of one (`FRACTION_PARTS`) on a broker that
+   * takes fractions. */
   std::map<std::string, std::int64_t> position_;
   /** @brief The largest value of one order, in KRW, as a decimal. */
   std::string order_value_;
@@ -108,6 +109,16 @@ struct PaperSettings {
   std::string start_;
   /** @brief The first instant. */
   Clock::time_point start_at_{};
+};
+
+/** @brief Which quantities `limits.position` may state. */
+enum class Quantities {
+  /** @brief What the row of the broker the file names says: a command, which serves every broker. */
+  BY_BROKER,
+  /** @brief Whole shares only: a driver whose client takes no fraction. */
+  WHOLE,
+  /** @brief Decimals too: a driver whose client takes them. */
+  FRACTIONAL,
 };
 
 /** @brief The operator's file, read and checked. */
@@ -501,12 +512,46 @@ inline std::optional<Refusal> run_limits(const toml::table& limits, Limits& l) {
 }
 
 /**
+ * @brief Reads a position limit on a broker that takes fractions: an integer, or a string holding a decimal.
+ * @param table `limits.position`.
+ * @param symbol The symbol.
+ * @param cap Set to the limit, in parts of `FRACTION_PARTS`.
+ * @return The refusal, or nothing.
+ */
+inline std::optional<Refusal> fractional_position(
+  const toml::table& table, const std::string& symbol, std::int64_t& cap
+) {
+  const auto name = "limits.position." + symbol;
+  const auto* node = table.get(symbol);
+  if (node->is_integer()) {
+    auto bad = integer_in(table, symbol.c_str(), name.c_str(), 0, MAX_SHARES, cap);
+    cap *= FRACTION_PARTS;
+    return bad;
+  }
+  const auto* written = node->as_string();
+  if (written == nullptr) {
+    return refuse(node->source(), name + " must be an integer, or a string holding a decimal, not " + type_name(*node));
+  }
+  const auto parts = parse_fraction(written->get());
+  if (!parts || *parts > MAX_SHARES * FRACTION_PARTS) {
+    return refuse(
+      node->source(),
+      name + " must be a decimal from 0 to " + std::to_string(MAX_SHARES) + " with at most nine decimals"
+    );
+  }
+  cap = *parts;
+  return std::nullopt;
+}
+
+/**
  * @brief Checks a parsed operator's file against every rule and builds the config.
+ * @tparam QUANTITIES Which quantities `limits.position` may state.
  * @param root The parsed file.
  * @param config Where the config goes; its path and directory are already set.
  * @return The first refusal, or nothing.
  */
-inline std::optional<Refusal> validate(const toml::table& root, OperatorConfig& config) {
+template <Quantities QUANTITIES>
+std::optional<Refusal> validate(const toml::table& root, OperatorConfig& config) {
   if (const auto* node = root.get("paper")) {
     // The account an earlier cmdatl called paper is the mock account.
     return refuse(node->source(), "[paper] is now [mock]: the operator renames the table");
@@ -700,6 +745,15 @@ inline std::optional<Refusal> validate(const toml::table& root, OperatorConfig& 
       return refuse(entry.first.source(), "limits.position names " + symbol + ", which limits.symbols does not list");
     }
     std::int64_t cap = 0;
+    if constexpr (QUANTITIES != Quantities::WHOLE) {
+      if (QUANTITIES == Quantities::FRACTIONAL || builtin::takes_fractions(config.broker_)) {
+        if (auto bad = fractional_position(*position->as_table(), symbol, cap)) {
+          return bad;
+        }
+        l.position_[symbol] = cap;
+        continue;
+      }
+    }
     if (auto bad = integer_in(*position->as_table(), symbol.c_str(), "limits.position." + symbol, 0, MAX_SHARES, cap)) {
       return bad;
     }
@@ -859,9 +913,11 @@ inline std::optional<Refusal> validate(const toml::table& root, OperatorConfig& 
  * @brief Reads the operator's file named by `CMDATL_CONFIG`, once: opened without blocking on a FIFO, checked through
  *   its descriptor (a regular file of at most 64 KiB), read through the same descriptor, bounded in nesting, parsed
  *   by toml++ and checked.
+ * @tparam QUANTITIES Which quantities `limits.position` may state.
  * @return The snapshot.
  */
-inline ConfigSnapshot load_operator_config() {
+template <Quantities QUANTITIES = Quantities::BY_BROKER>
+ConfigSnapshot load_operator_config() {
   ConfigSnapshot snapshot;
   const char* named = std::getenv("CMDATL_CONFIG");
   if (named == nullptr || *named == '\0') {
@@ -915,7 +971,7 @@ inline ConfigSnapshot load_operator_config() {
       error.source().begin.line, error.source().begin.column
     );
   }
-  if (auto refusal = config_detail::validate(root, config)) {
+  if (auto refusal = config_detail::validate<QUANTITIES>(root, config)) {
     snapshot.state_ = ConfigSnapshot::State::INVALID;
     snapshot.error_ = {
       refusal->code_,

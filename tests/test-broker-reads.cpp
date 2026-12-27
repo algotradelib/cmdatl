@@ -1078,7 +1078,8 @@ TEST_CASE("on a broker's account once() withdraws only what the run's ownership 
       auto& account = *opened->account_;
       auto journal = cmdatl::orders_detail::open_journal(account);
       REQUIRE(journal.journal_);
-      auto config = cmdatl::once_config(account.config(), cmdatl::risk_limits(account.config(), {"005930"}, 3, true));
+      auto config =
+        cmdatl::once_config(account.config(), cmdatl::risk_limits<false>(account.config(), {"005930"}, 3, true));
       cmdatl::sending::OnceRequest request;
       request.instrument_ = cmdatl::kr("005930");
       if (withdraw_only) {

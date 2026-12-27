@@ -43,6 +43,15 @@ inline algotradelib::InstrumentId kr(const std::string& symbol) {
   return {algotradelib::Country::KR, algotradelib::Venue::COMBINED, symbol};
 }
 
+/**
+ * @brief A quantity kept in parts of `FRACTION_PARTS`, as a decimal without trailing zeros.
+ * @param parts The parts.
+ * @return The quantity.
+ */
+inline algotradelib::Decimal64 fraction(std::int64_t parts) {
+  return algotradelib::decimal_normalized(algotradelib::Decimal64(parts, 9));
+}
+
 /** @brief One placement the journal has not accounted for, as the library's restore names it. */
 struct Owed {
   /** @brief The id of its journal lines. */

@@ -647,6 +647,11 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
   request.trade_stream_ = false;
   request.depth_stream_ = true;
   CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "depth_stream"});
+  // And a program that trades fractions.
+  request.depth_stream_ = false;
+  request.fractional_ = true;
+  CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "quantities=fractional"});
+  request.fractional_ = false;
   request.broker_.clear();
   CHECK(build::shape_extras(request).empty());
 }
