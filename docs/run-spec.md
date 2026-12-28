@@ -93,7 +93,7 @@ A program trades whole shares, and its targets are cut toward zero, except where
   on an account whose broker trades whole shares, on the mock market and with a broker folder the key is refused (`spec.invalid`);
 - a backtest does so on the crypto markets, and elsewhere with a [`replay.lot`](#replay) below 1; `quantities` is the run's and changes no backtest.
 
-A fractional program keeps nine decimals of a target, and the library rounds an order down to the instrument's step; `held` is 0 while the holding is below that step ([atlc's reference](https://github.com/algotradelib/atlc/blob/main/docs/reference/generated-code.md#fractional-quantities)).
+A fractional program keeps nine decimals of a target, and the library rounds an order down to the instrument's step; [atlc's reference](https://github.com/algotradelib/atlc/blob/main/docs/reference/generated-code.md#fractional-quantities) says what `held` and `buy_amount` do then.
 
 #### Measures of your own
 
