@@ -83,7 +83,7 @@ file(WRITE ${CMDATL_GENERATED}/templates.hpp.new
   "inline constexpr TemplateFile TEMPLATES[] = {\n${cmdatl_entries}};\n\n"
   "/** @brief The run spec `strategy new` writes beside a starter; `@NAME@` stands for the program's name. */\n"
   "inline constexpr const char* SPEC_TEMPLATE = R\"toml(${cmdatl_spec})toml\";\n\n"
-  "}  // namespace cmdatl\n"
+  "} // namespace cmdatl\n"
 )
 configure_file(${CMDATL_GENERATED}/templates.hpp.new ${CMDATL_GENERATED}/cmdatl/templates.hpp COPYONLY)
 
@@ -123,7 +123,7 @@ file(WRITE ${CMDATL_GENERATED}/guides.hpp.new
   "inline constexpr GuideFile GUIDES[] = {\n${cmdatl_guides}};\n\n"
   "/** @brief The run settings' reference, docs/run-spec.md, whole. */\n"
   "inline constexpr const char* RUN_SPEC_REFERENCE = R\"md(${cmdatl_run_spec})md\";\n\n"
-  "}  // namespace cmdatl\n"
+  "} // namespace cmdatl\n"
 )
 if(WIN32)
   # Microsoft's compiler takes no literal of more than 65,535 bytes: the reference as an array of characters.

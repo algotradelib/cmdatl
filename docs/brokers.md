@@ -8,8 +8,8 @@ The folder holds `broker.toml`, what `auth login` asks and which options the ada
 ```text
 my-project/
   dip.atls
-  daily.toml        # [bars] source = "myvendor", adapter = "adapters/myvendor"
-  adapters/         # a folder, or a git submodule holding one folder per adapter
+  daily.toml # [bars] source = "myvendor", adapter = "adapters/myvendor"
+  adapters/ # a folder, or a git submodule holding one folder per adapter
     myvendor/
       broker.toml
       adapter.hpp
