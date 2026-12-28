@@ -145,12 +145,10 @@ inline Reply env_reply() {
     const auto owner = dir ? read_owner_record(*dir) : std::nullopt;
     reply.body_["owner"] = owner ? json::value(*owner) : json::value(nullptr);
     if (c.broker_ != "mock") {
-      // A broker's capabilities are the library client's; the run reports what it reads.
       reply.body_["capabilities"] = nullptr;
       reply.body_["mock"] = nullptr;
     } else {
       reply.body_["capabilities"] = account_capabilities<AccountDesk::Session::Caps>(AccountDesk::simulated);
-      // The account's market fills by the mock's own model: what it charges is that model's.
       const auto fills = algotradelib::mock::MarketSettings{}.fills_;
       const auto tax = fills.sell_tax() ? fills.sell_tax()->rate_ : algotradelib::Decimal64(0, 0);
       reply.body_["mock"] = json::object{

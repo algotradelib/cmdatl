@@ -1,7 +1,5 @@
 #pragma once
 
-// The terminal on Windows, included by terminal.hpp.
-
 #include <io.h>
 
 namespace cmdatl {

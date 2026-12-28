@@ -1,10 +1,5 @@
 #pragma once
 
-// A loopback HTTPS server for the KIS command tests: a trimmed copy of algotradelib's tests/local_https_server.hpp at
-// c917f84 (its test certificate, scripted replies and recorded requests), with one connection served per thread and two
-// additions: a hold on a named occurrence of a path, released by the test or by stopping the server, and a wait until
-// every connection has closed.
-
 #include <boost/asio/ip/address_v4.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl.hpp>
@@ -40,9 +35,7 @@ namespace net = boost::asio;
 namespace ssl = net::ssl;
 using tcp = net::ip::tcp;
 
-// Test-only TLS identity, copied from the library's tests. The private key is intentionally public and exists solely
-// to make loopback transport tests deterministic across machines. It must never be used by production or externally
-// reachable services.
+/** @brief A test-only TLS identity for loopback servers; its private key is public on purpose. */
 inline constexpr std::string_view LOCALHOST_CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
 MIIDHzCCAgegAwIBAgIUDPB/ppDbPzW9VYCOuxw3EBnOhycwDQYJKoZIhvcNAQEL
 BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDkxODA2NDMzMFoXDTM2MDkx

@@ -112,8 +112,7 @@ std::string paper_with(const std::string& key, const std::string& line) {
 
 TEST_CASE("the operator's file: every rule refused alone, with its line and column") {
   const PaperFixture fixture;
-  // The default file has [account] on line 1 and its keys on 2-3; [limits] on 5 and its keys on 6-9; [mock] on 11
-  // and its keys on 12-14.
+  // [account] is on line 1 and its keys on 2-3; [limits] on 5, its keys on 6-9; [mock] on 11, its keys on 12-14.
   const std::string fifty = [] {
     std::string list;
     for (int i = 0; i < 51; ++i) {
@@ -253,7 +252,6 @@ TEST_CASE("the operator's file: every rule refused alone, with its line and colu
         ""
       ),
       "config.invalid", 0},
-    // What toml++ refuses: the cases CLI11's reader let through.
     {"a repeated key", with("", limits_plus("daily_orders = 4"), ""), "config.invalid", 10},
     {"a table opened twice", ConfigParts{}.text() + "[limits]\ncollar = 0.1\n", "config.invalid", 15},
     {"an unclosed table", ConfigParts{}.text() + "[limits\n", "config.invalid", 15},
@@ -309,7 +307,6 @@ TEST_CASE("a valid operator's file: defaults filled, paths beside it, the armed 
   CHECK(c.limits_.plan_ttl_ == 60);
   CHECK(c.limits_.portfolio_age_ == 30);
   CHECK(c.limits_.order_value_ == "5000000");
-  // A standard table for position, an order value written as a decimal, phases and bounds at their limits.
   fixture.write_config(with(
     "",
     "symbols = [\"005930\", \"000660\"]\norder_value = \"10000000000000.0\"\ndaily_orders = 0\ncollar = 0.30\n"
@@ -339,7 +336,6 @@ TEST_CASE("a valid operator's file: defaults filled, paths beside it, the armed 
   CHECK(cmdatl::load_operator_config<cmdatl::Quantities::WHOLE>().state_ == cmdatl::ConfigSnapshot::State::INVALID);
   capped("kis");
   CHECK(cmdatl::load_operator_config().state_ == cmdatl::ConfigSnapshot::State::INVALID);
-  // A run budget with its fees and a withdrawal, kept as written.
   fixture.write_config(with(
     "",
     limits_plus(
@@ -381,7 +377,6 @@ TEST_CASE("a broker folder's options in the operator's file are kept as written,
   CHECK(
     cmdatl::options::text_of(c.options_) == R"({"exchange":"KO","history":9007199254740993,"live":false,"rate":2.5E-1})"
   );
-  // None given: an empty object.
   fixture.write_config("[account]\nbroker = \"acme\"\nadapter = \"a\"\n\n[limits]\n" + ConfigParts{}.limits_);
   const auto bare = cmdatl::load_operator_config();
   REQUIRE(bare.state_ == cmdatl::ConfigSnapshot::State::OK);
@@ -454,7 +449,7 @@ TEST_CASE("an operator's file with a character outside ASCII outside a string is
   CHECK(
     reply_of(ran.out_).at("error").as_object().at("message").as_string().find("outside ASCII") != std::string::npos
   );
-  // In a comment it is read, as before.
+  // In a comment it is read.
   fixture.write_config(ConfigParts{}.text() + "# \xe3\x80\x81\n");
   CHECK(fixture.json({"status"}).exit_ == 0);
 }
@@ -570,7 +565,6 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     return reply_of(fixture.json({"env"}).out_);
   };
   {
-    // Unset: PATH.
     const ScopedVariable unset("CMDATL_CONFIG", std::nullopt);
     const auto reply = env();
     CHECK(reply.at("atlc").as_object().at("source").as_string() == "PATH");
@@ -592,7 +586,6 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(body.at("config").as_object().at("state").as_string() == "missing");
   }
   {
-    // Invalid: the same, with the line.
     fixture.write_config("[account\n");
     const auto backtest = fixture.json({"strategy", "backtest", "s.toml"});
     CHECK(backtest.exit_ == 1);
@@ -616,7 +609,6 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(!body.at("atlc").as_object().at("ok").as_bool());
   }
   {
-    // Valid with an atlc key that runs.
     fixture.write_config("atlc = \"bin/atlc\"\n" + ConfigParts{}.text());
     const auto body = env();
     CHECK(body.at("atlc").as_object().at("source").as_string() == "config");
@@ -639,7 +631,6 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(body.at("owner").is_null());
   }
   {
-    // Valid without the key: PATH.
     fixture.write_config(ConfigParts{}.text());
     CHECK(env().at("atlc").as_object().at("source").as_string() == "PATH");
   }
@@ -655,8 +646,7 @@ TEST_CASE("the config route: backtest and env read one snapshot, and a named fil
     CHECK(body.at("config").as_object().at("state").as_string() == "invalid");
   }
   {
-    // One snapshot per invocation: an atlc that spoils the file while it answers --version leaves env reporting the
-    // file as it was read.
+    // The atlc spoils the file while it answers --version.
     const auto spoiled = fixture.dir() / "script.cfg";
     spit(spoiled, "atlc = \"bin/atlc\"\n" + ConfigParts{}.text());
     spit(fixture.dir() / "script", "version out atlc 0.0.0-9000\nversion spoil cfg\n");

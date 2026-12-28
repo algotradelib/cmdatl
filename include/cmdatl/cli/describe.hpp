@@ -457,8 +457,7 @@ inline std::vector<std::string> check_table(const Table& table) {
         problems.push_back(name + ": the line field " + field.first + " is also a reply's field");
       }
     }
-    // An example calls its own command: its leading words resolve to this entry, not to a longer path (an
-    // example of `clock` must not be `clock advance`). Its arguments and options are checked by the tests.
+    // The leading words must resolve to this entry: an example of `clock` must not be `clock advance`.
     for (const auto& example : command.examples_) {
       std::vector<std::string> words;
       std::istringstream in(example);
@@ -482,8 +481,7 @@ inline std::vector<std::string> check_table(const Table& table) {
     if ((runs_on_account || runs_on_config) && command.env_ != "account") {
       problems.push_back(name + ": runs on the account but its replies do not carry the account's environment");
     }
-    // The result handling by kind leans on these marks: what is thrown inside a command that sends or changes the
-    // journal is unknown (4).
+    // What is thrown inside a command with these marks is unknown (4).
     const auto kind = command.account_;
     if (runs_on_account && (kind == AccountKind::PLACE || kind == AccountKind::CANCEL) != command.may_send_) {
       problems.push_back(name + ": an account command that sends is not marked sends(), or one that does not is");
@@ -491,8 +489,7 @@ inline std::vector<std::string> check_table(const Table& table) {
     if (runs_on_account && (kind == AccountKind::RELEASE || kind == AccountKind::ADVANCE) != command.mutates_) {
       problems.push_back(name + ": an account command that changes the journal or the clock is not marked mutates()");
     }
-    // On a broker's account only an account command answers; of those only `order place` and `order cancel` send,
-    // and the mock clock's two never answer there.
+    // On a broker's account only `order place` and `order cancel` send.
     if (
       command.broker_ &&
       (!runs_on_account || (command.may_send_ && kind != AccountKind::PLACE && kind != AccountKind::CANCEL) ||

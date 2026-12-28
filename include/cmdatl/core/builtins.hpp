@@ -1,13 +1,5 @@
 #pragma once
 
-// What cmdatl decides about the library's built-in brokers, as constants: its word for each, the login it asks for, the
-// roles it permits, and the rules the library does not state. Everything the library states (demo or not, capabilities)
-// is read from its traits (`brokers/derive.hpp`); `src/catalog.cpp` checks at compile time that every row names a client
-// of the library's list (a listed client without a row is not offered).
-//
-// Inside cmdatl's code a built-in is named by its traits name (`name_`); the user's word (`word_`) is read only through
-// `from_word` and written back where a user sees it.
-
 #include <array>
 #include <cstddef>
 #include <string>
@@ -152,7 +144,6 @@ constexpr bool rows_are_distinct() {
   return true;
 }
 
-// A row copied from another and left with its name or word would send one broker's commands to the other.
 static_assert(rows_are_distinct(), "two rows of builtin::FACTS share a name_ or a word_");
 
 /**

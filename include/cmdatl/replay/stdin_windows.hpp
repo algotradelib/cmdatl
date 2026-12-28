@@ -1,7 +1,5 @@
 #pragma once
 
-// Reading standard input on Windows, included by stdin.hpp.
-
 #include <io.h>
 
 namespace cmdatl {

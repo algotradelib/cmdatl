@@ -1,6 +1,3 @@
-// The replay module's Parquet store loader, compiled with CMDATL_DUCKDB (this executable's own definition) against
-// DuckDB's C library: a store of two fetched versions written here, read as it is, as of an instant, and for a
-// coordinate it does not hold.
 #include <cmdatl/replay/replay.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -177,7 +174,6 @@ TEST_CASE("replay store: as of an instant between the two fetches the first vers
   CHECK(replay::iso(bars.back().timestamp_) == "2020-01-10T00:00:00Z");
   CHECK(bars.back().close_ == algotradelib::Decimal64::parse("110"));
   CHECK(bars[5].close_ == algotradelib::Decimal64::parse("106"));
-  // replay.from and replay.to cut the bars read.
   const auto cut = replay::load(
     settings(
       {"bars.store=test/1d/AAA", "bars.store_root=" + store.root(), "replay.from=2020-01-03", "replay.to=20200105"}

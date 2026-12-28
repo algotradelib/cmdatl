@@ -1,10 +1,5 @@
 #pragma once
 
-// A broker's desk: what the account and order commands see of a broker's account, borrowing the two sessions a run
-// builds (the desk interface is written out above `AccountDesk` in `account.hpp`).
-// Its trading session is the placement boundary (`GuardedSession`), the only session with `place` or `cancel` that
-// leaves the desk; the market session is a read-only view, since on a real account it is the trading session itself.
-
 #include "../core/time.hpp"
 #include "../system/lock.hpp"
 #include "./market.hpp"

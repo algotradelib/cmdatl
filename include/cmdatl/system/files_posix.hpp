@@ -1,7 +1,5 @@
 #pragma once
 
-// Files on macOS and Linux, included by files.hpp; the state files' calls go through `sys` for the fault test.
-
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>

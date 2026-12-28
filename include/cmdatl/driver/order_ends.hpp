@@ -1,17 +1,5 @@
 #pragma once
 
-// How a run's orders on a broker's account ended, as events: from the closing lines the library's serialized runner
-// appends to the account's journal (`CONFIRMED`), observed as they are appended, never read back from the file.
-//
-// The runner writes one closing line per order it accounts for: when holdings show exactly the holding the order was
-// decided against plus what it filled, or its own history row shows it ended with nothing filled; with a run budget,
-// the line also books what the history row says it filled and cost. The line keeps no terminal status, so the part of
-// an order that did not fill is `ended`, with no reason; `cancel_acknowledged` says only that the broker acknowledged a
-// cancellation of that placement.
-//
-// Delivery is best effort: an event queued for an append that succeeded is lost if the process dies before the next
-// drain; the journal keeps the line, and a later run does not replay it.
-
 #include "./events.hpp"
 
 #include <algotradelib/runner>
@@ -130,13 +118,13 @@ public:
   }
 
 protected:
-  // A placement not yet closed, as its lines showed it.
+  /** @brief A placement not yet closed, as its lines showed it. */
   struct Open {
-    // Its first line: the order, and the holding it was decided against (`baseline_`).
+    /** @brief Its first line: the order, and the holding it was decided against (`baseline_`). */
     atl::runner::JournalEntry first_;
-    // The order number its acknowledgement named; empty without one.
+    /** @brief The order number its acknowledgement named; empty without one. */
     std::string accepted_;
-    // Whether the broker acknowledged a cancellation of it.
+    /** @brief Whether the broker acknowledged a cancellation of it. */
     bool cancel_acknowledged_{false};
   };
 
@@ -148,14 +136,13 @@ protected:
     return a.has_value() == b.has_value() && (!a || same(*a, *b));
   }
 
-  // Follows one line; a closing line queues its events when `report` is set.
+  /** @brief Follows one line; a closing line queues its events when `report` is set. */
   void observe(const atl::runner::JournalEntry& entry, bool report) const {
     using Outcome = atl::runner::JournalOutcome;
     if (entry.action_ == atl::runner::JournalAction::CANCEL) {
       if (entry.outcome_ != Outcome::ACCEPTED || entry.order_id_.empty()) {
         return;
       }
-      // Tied to the placement it names: acknowledged with this number, not yet closed, the same order.
       // The symbol, not the whole instrument: a listed row can name a venue the placement left unspecified.
       for (auto& [id, open] : open_) {
         const auto& placed = open.first_;
@@ -205,7 +192,7 @@ protected:
     }
   }
 
-  // Queues the events of a closing line: `filled` when any filled, `ended` for what did not.
+  /** @brief Queues the events of a closing line: `filled` when any filled, `ended` for what did not. */
   void close(const atl::runner::JournalEntry& line, const Open& open) const {
     const auto zero = atl::Decimal64::parse("0");
     const bool booked = line.run_ && line.run_->filled_;
@@ -219,7 +206,6 @@ protected:
     } else if (!line.baseline_) {
       filled = zero;
     }
-    // A quantity nothing here can account for is not reported.
     if (!filled || atl::decimal_less(*filled, zero) || atl::decimal_less(line.quantity_, *filled)) {
       return;
     }
@@ -241,7 +227,6 @@ protected:
         event[key] = value;
       }
       event["quantity"] = filled->str();
-      // Booked from the order's own history row; otherwise derived from holdings.
       event["evidence"] = booked ? "broker_row" : "holdings";
       if (booked && line.run_->amount_ && line.run_->fee_) {
         event["amount"] = line.run_->amount_->amount_.str();
@@ -268,7 +253,7 @@ protected:
   }
 
   atl::runner::FileJournal* journal_;
-  // `replay()` is const for the runner, and seeds on its first call.
+  /** @brief Whether the first `replay()` has seeded the open placements. */
   mutable bool seeded_{false};
   mutable bool lost_{false};
   mutable std::map<std::string, Open> open_;
@@ -309,7 +294,6 @@ public:
 
 private:
   void settle(const atl::runner::JournalEntry& entry, const atl::runner::OrderSettlement& settled) {
-    // The fill as a run with a budget books it, so the events are worked out in one place.
     const auto run = std::make_shared<atl::runner::RunRecord>(entry.run_ ? *entry.run_ : atl::runner::RunRecord{});
     run->filled_ = settled.filled_;
     auto line = entry;

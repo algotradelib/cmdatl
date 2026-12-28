@@ -64,8 +64,7 @@ inline Tool find_tool(
     }
   }
   if (set) {
-    // A path is used as given; a bare name is looked up on PATH only, never in the current directory. An override
-    // that resolves to nothing stays unresolved: it is reported, never replaced by another.
+    // A bare name is looked up on PATH only, never in the current directory.
     tool.requested_ = *set;
     tool.source_ = override_name;
     const bool bare_name = set->find('/') == std::string::npos && set->find('\\') == std::string::npos;

@@ -1,8 +1,5 @@
 #pragma once
 
-// What cmdatl shows of a broker folder adapter's error: its category, HTTP status and a short broker code, never its
-// text (a vendor may put its token in a URL, and the adapter is not cmdatl's code).
-
 #include <algotradelib/core>
 
 #include <algorithm>

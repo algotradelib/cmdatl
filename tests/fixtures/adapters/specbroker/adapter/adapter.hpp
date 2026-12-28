@@ -1,9 +1,5 @@
 #pragma once
 
-// A spec's generated header for tests: atlbroker's contract (`connect(login, options, env)`, naming no account) over
-// the library's mock broker, on an empty market of its own. `connect` throws when the login's `env` is not the one
-// given, so a run shows which it was handed.
-
 #include <algotradelib/mock>
 
 #include <boost/json.hpp>

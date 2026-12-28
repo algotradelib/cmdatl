@@ -1,7 +1,5 @@
 #pragma once
 
-// Files on Windows, included by files.hpp.
-
 #include <process.h>
 
 namespace cmdatl {

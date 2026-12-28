@@ -135,7 +135,6 @@ TEST_CASE("every mock.data case refuses at open and writes nothing") {
     header + "005930,2024-03-25,78000,79000,79500,78500,1\n000660,2024-03-25,1,1,1,1,1\n",
     header + "005930,2024-03-25,0.9,1,0.9,1,1\n000660,2024-03-25,1,1,1,1,1\n",
     header + "005930,2024-03-25,1.00001,2,1,1,1\n000660,2024-03-25,1,1,1,1,1\n",
-    // A symbol of limits.symbols without rows.
     header + "005930,2024-03-25,78000,79000,77500,78500,1\n",
     // mock.start before the first date's close, and after the last date's close plus a day.
     header + "005930,2024-03-26,78000,79000,77500,78500,1\n000660,2024-03-26,1,1,1,1,1\n",

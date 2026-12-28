@@ -1,22 +1,5 @@
 #pragma once
 
-// A run on a broker's account: the driver `cmdatl run` builds for a KIS account and then becomes, in the caller's
-// foreground. It trades the program through the same live wiring as a mock run (`live.hpp`), behind the same placement
-// boundary (`account/session.hpp`), on the wall clock (`WallClock`).
-//
-// The account is shared with everything else that trades it, so the run holds the account's lock for its life and uses
-// the account's journal, kept across runs.
-// What an earlier run left owed on the run's symbols, the library's recovery settles from the broker's lists before
-// anything is placed there; owed on another symbol, the run refuses to start.
-// It starts only with no order resting on the account but an earlier run's own (`inherited_orders`).
-// The account's holdings of its symbols are its position from the start: every sellable share of them is its to sell.
-// The daily allowance is what the journal leaves today; with none left, a run that inherits owed orders still starts,
-// to settle them, and places nothing.
-// A signal or a closed output withdraws the run's own orders (`order_claims`); removing the armed file quiesces.
-//
-// Generic over its sessions and clock, so the tests drive it with the library's mock client; `main.cpp` builds the
-// broker's sessions from the logins `cmdatl run` hands over on descriptor 3 (`builtin_account.hpp`).
-
 #include "../account/account.hpp"
 #include "../account/capabilities.hpp"
 #include "../account/market.hpp"
@@ -234,7 +217,6 @@ inline bool reduces_on_evidence(
   if (!committed) {
     return false;
   }
-  // A long less the sells committed; a short (negative) plus the buys committed.
   const auto left = sell ? atl::decimal_subtract(held->second, *committed) : atl::decimal_add(held->second, *committed);
   return left && reduces_position(order, *left);
 }
@@ -523,8 +505,7 @@ public:
       bool whole = true;
       for (const auto& row : answer.value().orders_) {
         const auto& symbol = row.order_.instrument_.symbol_;
-        // A row of no positive quantity, a fill outside [0, ordered], or an amendable quantity below 0 or above what is
-        // left is no commitment to sum: no evidence for its symbol. A valid row commits its full ordered quantity.
+        // An implausible row leaves its symbol without evidence; a valid one commits its full ordered quantity.
         const atl::Decimal64 zero;
         const auto& ordered = row.order_.quantity_;
         const auto& filled = row.order_.execution_.filled_quantity_;
@@ -623,8 +604,7 @@ inline json::object account_heartbeat(
 }
 
 /**
- * @brief Runs a program on a broker's account; see the file comment. Writes the events and the reply, and returns the
- *   exit.
+ * @brief Runs a program on a broker's account, writes the events and the reply, and returns the exit.
  *
  * **This places orders** on the account, through the placement boundary.
  * @tparam AskedTrades Whether the run spec asked for the trade stream (`build.trade_stream`).
@@ -662,8 +642,7 @@ int run_account(
   const auto now = [&clock] {
     return clock.now();
   };
-  // The account's lock, held for the run's life: the agent commands and another run answer busy. A command's hold is
-  // waited out for at most 10 s, as a command waits; another run's is busy at once.
+  // Another run's hold is busy at once; a command's is waited out, for at most 10 s.
   std::error_code ec;
   if (make_private_folders(run.account_dir_) != 0 || !std::filesystem::is_directory(run.account_dir_, ec)) {
     return run_error(
@@ -699,8 +678,7 @@ int run_account(
     if (!std::filesystem::exists(config.armed_path(), ec)) {
       return run_error(base, Exit::REFUSED, "refused.not_armed", "the operator's armed file does not exist");
     }
-    // The account's journal, kept across runs: what an earlier run left owed is this run's to account for first.
-    // Read once and kept: the start's checks read it, and append nothing.
+    // Kept across runs: what an earlier run left owed is this run's to account for first.
     const auto journal_path = run.account_dir_ + "/journal.jsonl";
     const auto scope = config.scope();
     const auto trading_market = account_market(config);
@@ -728,8 +706,7 @@ int run_account(
         ACCOUNT_UNKNOWN_NEXT
       );
     }
-    // An order owed on a run symbol is the library's to settle from the broker's lists before anything is placed
-    // there; one on another symbol is not this run's to read or withdraw.
+    // An order owed on another symbol is not this run's to read or withdraw.
     std::set<std::string> elsewhere;
     for (const auto& owed : at_start.owed_) {
       if (std::find(run.symbols_.begin(), run.symbols_.end(), owed.symbol_) == run.symbols_.end()) {
@@ -758,7 +735,6 @@ int run_account(
       );
     }
     left = std::max<std::int64_t>(left, 0);
-    // The reads before the start are read again after a rate or token refusal, each wait noted on stderr at once.
     // One token wait per session; on a real account the market-data session is the trading one.
     StartBudget trading_budget;
     StartBudget market_budget;
@@ -772,8 +748,6 @@ int run_account(
     const auto start_note = [](const std::string& line) {
       (void)write_line(line + "\n", stderr);
     };
-    // No order resting but an earlier run's own.
-    // The holdings of the run's symbols are its position: every sellable share of them is the run's to sell.
     json::object holdings_at_start;
     {
       const auto read_orders = read_at_start(
@@ -833,8 +807,7 @@ int run_account(
       }
       holdings_at_start = std::move(*net);
     }
-    // The trading calendar, read before anything starts: the loop decides the phase from it, and a first read failing
-    // after the start would cost the first decision until its next read, hours later. The client keeps what it read.
+    // A first read failing after the start would cost decisions until the calendar's next read, hours later.
     {
       const auto read_calendar = read_at_start(
         [&market, &trading_market]() {
@@ -870,7 +843,6 @@ int run_account(
         base, Exit::FAILED, "file.unwritable", "the account's journal could not be opened: " + journal.rejection()
       );
     }
-    // How the run's orders ended, from the closing lines the runner appends (`order_ends.hpp`).
     std::conditional_t<Inner::Caps::has_base_fee, SettlementJournal, NotifyingJournal> ends(journal);
     EventLog events;
     atl::runner::StopSource stop;
@@ -883,7 +855,6 @@ int run_account(
     std::size_t session_refused = 0;
     std::size_t signal_refused = 0;
     std::size_t placed = 0;
-    // What the loop last read through the boundary: the heartbeat's figures, and the books' gate's evidence.
     LastReads reads;
     reads.currency_ = trading_market.currency_;
     GuardedSession<Inner, Market> guarded(
@@ -907,9 +878,7 @@ int run_account(
           ++(event.reason_ == "signal" || event.reason_ == "stopping" ? signal_refused : session_refused);
           line["reason"] = event.reason_;
         }
-        // With the books' gate, whatever was sent counts against a reducing order until the reads show it, an outcome
-        // not known included; it cannot throw between the send and the order's record line: an order it cannot keep
-        // stops reductions for the rest of the run.
+        // An outcome not known counts too; this must not throw between the send and the order's record line.
         auto& evidence = reads.evidence_;
         if (event.sent_ && evidence.mono_ && !evidence.lost_) {
           try {
@@ -926,19 +895,14 @@ int run_account(
     });
     // Trades: nothing is placed until every lane is acknowledged; a give-up for good withdraws, as a stop does.
     [[maybe_unused]] std::optional<std::chrono::steady_clock::time_point> trades_from;
-    // Books, for a program that reads them: while they are not ready now only an order that reduces the position goes;
-    // a give-up withdraws every working order of the run, a resting exit included. The
-    // counts are copied by value while the source lives (`Wiring::book_sync_`), and the first bar without a top is said
-    // once, before any placement after it.
+    // The counts are copied by value while the source lives (`Wiring::book_sync_`).
     constexpr bool gates_trades = AskedTrades && atl::is_trade_stream<Stream>;
     constexpr bool reports_books = AskedDepth && atl::is_depth_stream<Stream>;
     constexpr bool gates_books = reports_books && cmdatl::replay::reads_books<Program>::value;
-    // A reducing order's evidence may be no older, at the gate, than a heartbeat and one more read of the account
-    // (`REDUCE_EVIDENCE_WITHIN`), nor than the operator lets a decision's portfolio be.
+    // No older than a heartbeat and one more read of the account, nor than the operator's portfolio age.
     [[maybe_unused]] const auto evidence_age = std::chrono::nanoseconds(
       std::min<std::chrono::seconds>(REDUCE_EVIDENCE_WITHIN, std::chrono::seconds(config.limits_.portfolio_age_))
     );
-    // Only a run with the books' gate keeps the evidence, on the steady clock.
     if constexpr (gates_books) {
       reads.evidence_.mono_ = [&clock]() {
         return clock.monotonic_now();
@@ -990,9 +954,7 @@ int run_account(
               guard.latch("depth_stream_gave_up", atl::runner::StopIntent::WITHDRAW, now());
               return std::string("stopping");
             case Readiness::WAITING:
-              // No new exposure without books; an order that only reduces the position held still goes, through every
-              // other check, so a lost book never traps the shares a run holds. Evidence failed, unrepresentable or
-              // older than limits.portfolio_age at this instant reduces nothing.
+              // A lost book must not trap shares, so a reducing order goes; failed or old evidence reduces nothing.
               if (!reduces_on_evidence(order, reads.evidence_, clock.monotonic_now(), evidence_age)) {
                 return std::string("depth_stream_not_ready");
               }
@@ -1015,26 +977,19 @@ int run_account(
     guarded.set_ownership([&](const std::vector<atl::WorkingOrder<typename Inner::BrokerTag>>& rows) {
       return order_claims<typename Inner::BrokerTag>(inner, journal_path, scope, trading_market, now(), run.ids_, rows);
     });
-    // A stop signal is taken at the edge of the broker call it arrived during, not at the loop's next sleep: an
-    // iteration's reads can take many seconds at a broker's pace, and the loop takes a stop latched during an iteration
-    // straight after it. Before each call too, so no placement leaves after the signal.
+    // Taken at the edge of each broker call: an iteration's reads can take many seconds at a broker's pace.
     const auto take_signal = [&guard, &now]() {
       if (interrupted()) {
         guard.latch("signal", atl::runner::StopIntent::WITHDRAW, now());
       }
     };
     RecordingSession<GuardedSession<Inner, Market>> session(guarded, run.ids_, now, reads, take_signal);
-    // The market-data reads (bars, quotes) go through their own session, which is asked for no account read.
     LastReads market_reads;
     RecordingSession<Market> market_session(market, {}, now, market_reads, take_signal);
     std::optional<std::chrono::steady_clock::time_point> heartbeat;
-    // A budgeted run's figures, readable while the runner exists (filled by trade_on_rails after recovery).
     RunView run_view;
-    // The stream's inbox, never its text.
     StreamReport stream_report(run.order_stream_);
-    // The trades' acknowledgements and give-up, never their text.
     StreamReport trade_report(gates_trades ? "starting" : "", "trade_stream", trade_stream_reason);
-    // The books' acknowledgements and give-up, and their record.
     BookRecorder recorder(reports_books && run.record_depth_, run.run_dir_, run.symbols_);
     StreamReport depth_report(reports_books ? "starting" : "", "depth_stream", depth_stream_reason);
     const auto sample_stream = [&]() {
@@ -1072,7 +1027,6 @@ int run_account(
         );
       }
     };
-    // The heartbeat's and the end's trade fields: the state, and with a trade stream its minutes so far.
     const auto trade_fields = [&](json::object& line) {
       if (trade_report.state().empty()) {
         return;
@@ -1082,7 +1036,6 @@ int run_account(
         line["flow_minutes"] = flow_minutes(stream->flow());
       }
     };
-    // The heartbeat's and the end's book fields: the state, and for a program that reads books its bars so far.
     const auto depth_fields = [&](json::object& line) {
       if (depth_report.state().empty()) {
         return;
@@ -1153,8 +1106,7 @@ int run_account(
       ) {
         guarded.set_session(std::move(decided), std::move(now));
       };
-    // The newest rows a broker returns include the unfinished bar, which the source withholds: one more than the
-    // warm-up, so the first decision has every bar it needs.
+    // One more than the warm-up: the newest row is the unfinished bar, which the source withholds.
     wiring.interval_ = run.interval_;
     atl::live::set_account_pace<Market>(wiring);
     wiring.bar_count_ = static_cast<int>(std::max<std::size_t>(run.warmup_, 1) + 1);
@@ -1197,7 +1149,6 @@ int run_account(
       run_fields(run_view, run.symbols_, run.ids_, start);
       stream_start_fields(run.order_stream_, run.order_stream_text_, start);
       trade_start_fields(gates_trades, start);
-      // Opened before the start line: a failed open is said right after it.
       recorder.open(now(), [&guard](json::object line) {
         guard.emit(std::move(line));
       });
@@ -1374,7 +1325,6 @@ int run_account(
     }
     body["stopped"] = guard.stopped_.empty() ? json::value(nullptr) : json::value(guard.stopped_);
     body["ended_at"] = at_text(now());
-    // The broker's own figures for the run's symbols, read once more.
     auto holdings = holdings_at_end(inner, run.ids_, clock, start_note);
     body["holdings_at_end"] = std::move(holdings.held_);
     body["holdings_at_end_error"] = std::move(holdings.error_);
@@ -1393,7 +1343,6 @@ int run_account(
       body["error"] = json::object{{"code", code}, {"message", message}, {"next", ACCOUNT_UNKNOWN_NEXT}};
     }
     body["result"] = exit == Exit::OK ? "ended" : "unknown";
-    // A give-up after the last slice is still said, and the first bar without a top.
     sample_stream();
     say_book_missing();
     json::object end{

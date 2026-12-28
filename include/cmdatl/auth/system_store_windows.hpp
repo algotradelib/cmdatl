@@ -106,7 +106,6 @@ private:
     return L"cmdatl/" + std::wstring(name.begin(), name.end());
   }
 
-  // The answer of a call that just failed.
   static StoreAnswer failure() {
     const DWORD error = ::GetLastError();
     switch (error) {

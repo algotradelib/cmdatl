@@ -1,7 +1,5 @@
 #pragma once
 
-// A run's live wiring: the library's steps of a live run (`live::LiveRun`), with cmdatl's own code between them.
-
 #include "../core/runs.hpp"
 #include "../system/process.hpp"
 #include "./stream.hpp"
@@ -378,7 +376,7 @@ inline void take_ending(Traded& traded, atl::live::RunResult result) {
   traded.run_refusal_ = result.run_refusal_;
 }
 
-// Whether a strategy counts the targets it could not price, as atlc's generated strategies do.
+/** @brief Whether a strategy counts the targets it could not price. */
 template <typename Strategy, typename = void>
 struct counts_pricing_refusals : std::false_type {};
 
@@ -389,7 +387,7 @@ struct counts_pricing_refusals<
 
 namespace live_detail {
 
-// Empties the run's readers when `trade` returns: its figures, then the boundary's sessions.
+/** @brief Empties the run's figures, then the boundary's sessions, when `trade` returns. */
 class Detach {
 public:
   Detach(const Wiring* wiring, bool session) : wiring_(wiring), session_(session) {}
@@ -409,7 +407,7 @@ private:
   bool session_;
 };
 
-// The book counts by value, so the end and a pending `book_missing` outlive the source.
+/** @brief Copies the book counts a last time when it ends, so that they outlive the source. */
 class BookSync {
 public:
   explicit BookSync(std::function<void()>* sync) : sync_(sync) {}
@@ -430,7 +428,7 @@ private:
   std::function<void()>* sync_;
 };
 
-// cmdatl's part of a run, between the library's steps (`live::trade`).
+/** @brief cmdatl's part of a run, between the library's steps (`live::trade`). */
 template <bool AskedDepth, typename Ready, typename Closed, typename Stream>
 struct RailHooks : atl::live::RunHooks {
   const Wiring* wiring_;
@@ -440,7 +438,7 @@ struct RailHooks : atl::live::RunHooks {
   Stream* stream_;
   Traded* traded_;
   StartBudget* budget_;
-  // The instrument whose reference read a signal ended; empty for none.
+  /** @brief The instrument whose reference read a signal ended; empty for none. */
   std::string interrupted_;
 
   template <typename Runner>
@@ -476,7 +474,7 @@ struct RailHooks : atl::live::RunHooks {
     }
   }
 
-  // Lot size and price grid, once, read again after a rate or token refusal, within bounds.
+  /** @brief Reads the lot size and the price grid, again after a rate or token refusal, within bounds. */
   template <typename MarketData, typename Clock>
   auto reference(MarketData& market_data, const atl::InstrumentId& instrument, Clock& clock) {
     auto read = read_at_start(

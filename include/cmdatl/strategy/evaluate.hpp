@@ -1,9 +1,5 @@
 #pragma once
 
-// `strategy evaluate`: the settings read and checked as a backtest's, with `[evaluate]` and `[grid]`, the backtest's
-// driver built (a backtest's build serves it, a fetch included), run with `evaluate.method=grid`, and each of its JSON
-// lines emitted as a `replay` event before the final reply, which carries the driver's summary (and the fetch's).
-
 #include "../system/terminal.hpp"
 #include "./backtest.hpp"
 
@@ -160,7 +156,7 @@ private:
 };
 
 /**
- * @brief `strategy evaluate TARGET [KEY=VALUE]...`; see the file comment.
+ * @brief `strategy evaluate TARGET [KEY=VALUE]...`.
  * @param invocation The arguments.
  * @param output Where progress and each replay's line go.
  * @return The reply.

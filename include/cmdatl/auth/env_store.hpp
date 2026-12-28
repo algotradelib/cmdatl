@@ -1,8 +1,5 @@
 #pragma once
 
-// The logins of the brokers' environment variables: `src/main.cpp` takes the built-in ones at start (`env_logins`), a
-// command that reads a broker folder takes the folder's, and `open_store` puts them behind the system's store.
-
 #include "../system/process.hpp"
 #include "./brokers.hpp"
 #include "./store.hpp"

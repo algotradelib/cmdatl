@@ -1,4 +1,3 @@
-// Measures of a run spec's own for the acceptance cases: one that computes, and two that cannot be called as a measure.
 #pragma once
 
 #include <algotradelib/backtest>

@@ -1,14 +1,5 @@
 #pragma once
 
-// The account's owner lock and its owner record.
-//
-// What the lock guarantees: two cmdatl processes never hold an account at once, provided nobody removes or replaces
-// its `lock` file while it is held (cmdatl never removes it).
-// A replacement while a process waits is caught at acquisition; a replacement after acquisition is caught at the
-// holder's next check, made before every write to the account and before its reply.
-// The window between a check and the write it guards is not closed: whoever can replace `lock` is the agent's own
-// user, who can edit every state file anyway.
-
 #include "./files.hpp"
 
 #include <algotradelib/src/core/types.hpp>
@@ -115,8 +106,7 @@ public:
     bool run_holds = false;
     const auto taken = lock_.acquire(timeout, LOCK_STEP, interrupted, [&]() {
       const auto holder = holder_text(dir_);
-      // A run holds its account for its life: busy at once when the record names one (it only describes; a
-      // missing or stale record waits as for a command).
+      // The record only describes: a missing or stale one waits as for a command.
       if (holder.rfind("run ", 0) == 0) {
         error_ = holder;
         run_holds = true;

@@ -1,21 +1,3 @@
-// A test-only cmdatl, never installed: the whole command line on the shipped KIS setup (`cli/builtin.hpp`) and the shipped
-// table, with three differences, all made in this file: the logins come from files the test wrote (made-up ones), every
-// KIS client talks to a loopback server, and the live clock starts at an instant the test gives.
-//
-//   kis-command INSTANT_MS TRADING_PORT MARKET_PORT LOGINS_DIR -- CMDATL_ARGS...
-//
-// INSTANT_MS is the live clock's start, in milliseconds since the epoch; the clock then moves with the steady clock.
-// TRADING_PORT serves the account's client, MARKET_PORT the real login's client on a demo account (unused on a real
-// account, whose one client serves both). LOGINS_DIR holds `kis-demo` and `kis-real`, each a login document; a missing
-// file is a login not stored.
-// Once a file `spoil-token` appears in LOGINS_DIR, the next call of the setup's `now()` or `stopped()` empties the account
-// client's token in memory, once: the client's next request takes the token step (the store, then KIS) as it would for
-// a token that expired then. The command reads the clock when it stamps a journal line and at the boundary, and asks
-// for a stop before each read and at the boundary, so a test that creates the file while a held request proves where the
-// command is knows which request comes next.
-//
-// It is the only test code that compiles the KIS client with its transport replaced.
-
 #include <cmdatl/cli/builtin.hpp>
 #include <cmdatl/cmdatl>
 
@@ -215,7 +197,7 @@ private:
     }
   }
 
-  // Declared first, so it is destroyed after the clients that borrow it.
+  /** @brief Declared first, so that it outlives the clients that borrow it. */
   boost::asio::ssl::context context_;
   Wiring wiring_;
   std::chrono::steady_clock::time_point started_;
@@ -235,9 +217,10 @@ bool stdout_is_terminal() {
 } // namespace
 
 /**
- * @brief The test-only cmdatl; see the file comment.
+ * @brief cmdatl on the shipped KIS setup, against loopback servers and on a clock the test starts.
  * @param argc The number of arguments.
- * @param argv The arguments.
+ * @param argv `INSTANT_MS TRADING_PORT MARKET_PORT LOGINS_DIR -- CMDATL_ARGS...`; the directory holds `kis-demo` and
+ *   `kis-real`, a missing one being a login not stored.
  * @return The exit code: cmdatl's, or 64 for a bad command line of its own.
  */
 int main(int argc, char** argv) {

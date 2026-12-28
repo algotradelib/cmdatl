@@ -7,9 +7,11 @@
 #include <vector>
 
 namespace cmdatl {
-// The account path on a built-in broker: `src/accounts.cpp`, the one unit of the binary that compiles a broker's client.
+/** @brief Runs an account command on a built-in broker's account. */
 Reply builtin_account_command(const Command&, const Invocation&, const ConfigSnapshot&, Output&);
+/** @brief Which account a login's keys trade. */
 std::string builtin_discover_account(std::string_view word, const std::string& login);
+/** @brief The same for a login from the environment. */
 std::string builtin_discover_env_account(std::string_view word, const std::string& login);
 } // namespace cmdatl
 
@@ -22,16 +24,13 @@ std::string builtin_discover_env_account(std::string_view word, const std::strin
 int main(int argc, char** argv) {
   // SIGINT and SIGTERM stop a command's child and still give a reply; a closed output fails through its stream.
   cmdatl::handle_signals();
-  // cmdatl::run turns everything after a command starts into a reply or a minimal report with its exit code; an
-  // exception reaching here was thrown before any command started, so nothing was sent.
+  // An exception reaching here was thrown before any command started, so nothing was sent.
   try {
     // The brokers' variables are taken before any thread or child.
     cmdatl::auth::env_logins() = cmdatl::auth::take_env_logins();
     cmdatl::auth::env_logins().discover_ = cmdatl::builtin_discover_env_account;
     const std::vector<std::string> args(argv + 1, argv + argc);
-    // auth login asks a broker that lists its accounts which account its keys trade, through the same unit.
     cmdatl::auth::account_discoverer() = cmdatl::builtin_discover_account;
-    // The commands on a built-in broker's account are compiled in `src/accounts.cpp` alone.
     return cmdatl::run(args, std::cout, std::cerr, cmdatl::sys::is_terminal(1), cmdatl::builtin_account_command);
   } catch (const std::exception& e) {
     std::cerr << "cmdatl: internal error: " << e.what() << "\n";

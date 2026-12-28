@@ -157,17 +157,14 @@ TEST_CASE(
   CHECK(slurp(fixture.log()) == log);
   CHECK(slurp(fixture.account() / "owner.json") == owner);
   CHECK(!std::filesystem::exists(fixture.journal()));
-  // Emptied.
   spit(fixture.journal(), "");
   expect("unknown.journal_missing", {"status"});
   CHECK(slurp(fixture.journal()).empty());
-  // Removed, with only a log of more than a genesis and no owner record.
   std::filesystem::remove(fixture.journal());
   std::filesystem::remove(fixture.account() / "owner.json");
   expect("unknown.journal_missing", {"status"});
   CHECK(!std::filesystem::exists(fixture.account() / "owner.json"));
   CHECK(slurp(fixture.log()) == log);
-  // The log removed or emptied beside a journal.
   spit(fixture.journal(), journal_text);
   std::filesystem::remove(fixture.log());
   expect("unknown.mock_state", {"status"});
@@ -175,7 +172,6 @@ TEST_CASE(
   spit(fixture.log(), "");
   expect("unknown.mock_state", {"status"});
   CHECK(slurp(fixture.log()).empty());
-  // Restored, it opens again.
   spit(fixture.log(), log);
   initialize(fixture);
 }
@@ -204,7 +200,6 @@ TEST_CASE("a state file cut inside its first line beside a journal is exit 4 and
     CHECK(slurp(fixture.log()) == left);
     CHECK(slurp(fixture.journal()) == journal_text);
   }
-  // Restored, the account holds its shares again.
   spit(fixture.log(), log);
   const auto held = reply(fixture, {"account"});
   INFO(boost::json::serialize(held));
@@ -248,7 +243,6 @@ TEST_CASE("a folder of an earlier version's paper account is refused: create the
   CHECK(!std::filesystem::exists(fixture.log()));
   CHECK(!std::filesystem::exists(fixture.account() / "owner.json"));
   CHECK(slurp(fixture.journal()) == journal_text);
-  // Moved aside, the account starts afresh.
   std::filesystem::rename(fixture.account(), fixture.dir() / "old-account");
   initialize(fixture);
 }
@@ -278,20 +272,17 @@ TEST_CASE("state files that are links or special files are refused before anythi
   expect(4, "unknown.mock_state");
   CHECK(slurp(fixture.dir() / "elsewhere") == log + "{\"op\":");
   restore();
-  // The journal a symbolic link.
   spit(fixture.dir() / "journal-elsewhere", journal_text);
   std::filesystem::remove(fixture.journal());
   std::filesystem::create_symlink(fixture.dir() / "journal-elsewhere", fixture.journal());
   expect(4, "unknown.journal_damaged");
   restore();
-  // The log and the journal two names of one file.
   spit(fixture.log(), log + "{\"op\":");
   std::filesystem::remove(fixture.journal());
   std::filesystem::create_hard_link(fixture.log(), fixture.journal());
   expect(4, "unknown.journal_damaged");
   CHECK(slurp(fixture.log()) == log + "{\"op\":");
   restore();
-  // FIFOs, without blocking.
   {
     const Watchdog watchdog("FIFO state files", 30);
     std::filesystem::remove(fixture.log());
@@ -309,14 +300,12 @@ TEST_CASE("state files that are links or special files are refused before anythi
     expect(4, "unknown.mock_state");
     restore();
   }
-  // The lock a second name of the owner record.
   spit(fixture.account() / "owner.json", "{}");
   std::filesystem::remove(fixture.account() / "lock");
   std::filesystem::create_hard_link(fixture.account() / "owner.json", fixture.account() / "lock");
   expect(1, "state.unavailable");
   CHECK(slurp(fixture.account() / "owner.json") == "{}");
   restore();
-  // The lock a symbolic link.
   std::filesystem::create_symlink(fixture.dir() / "lock-elsewhere", fixture.account() / "lock");
   expect(1, "state.unavailable");
   CHECK(!std::filesystem::exists(fixture.dir() / "lock-elsewhere"));
@@ -337,8 +326,7 @@ TEST_CASE("a stray owner temporary is never truncated, and the record is skipped
   initialize(fixture);
   CHECK(slurp(temporary) == "stray");
   CHECK(slurp(fixture.account() / "owner.json") == owner);
-  // Such a temporary a second name of the journal: the journal, no longer one name, is refused before anything is
-  // written, and its bytes stay.
+  // A second name of the journal.
   std::filesystem::remove(temporary);
   std::filesystem::create_hard_link(fixture.journal(), temporary);
   const auto journal_text = slurp(fixture.journal());
@@ -379,7 +367,7 @@ TEST_CASE("the journal's view: today's placements, what is owed, and what the ma
       place_entry("j0", runner::JournalOutcome::REJECTED, kst("2024-03-25T10:00")),
       place_entry("j1", runner::JournalOutcome::PENDING, kst("2024-03-26T08:59")),
       place_entry("j1", runner::JournalOutcome::ACCEPTED, kst("2024-03-26T09:00"), "1"),
-      // A regression: an order whose pending line alone survives is still owed.
+      // An order whose pending line alone survives is still owed.
       place_entry("j2", runner::JournalOutcome::PENDING, kst("2024-03-26T09:01"), "", "000660"),
     }
   );
@@ -507,7 +495,6 @@ TEST_CASE("a journal that is not this account's, or damaged, makes every account
   CHECK(reply(fixture, {"status"}).at("owed").as_array().size() == 1);
   spit(fixture.journal(), stamped + runner::journal_entry_to_line(unscoped_entry) + "\n");
   CHECK(reply(fixture, {"status"}).at("owed").as_array().size() == 2);
-  // Unreadable: refused the same way.
   ::chmod(fixture.journal().c_str(), 0200);
   if (::access(fixture.journal().c_str(), R_OK) != 0) {
     const auto ran = fixture.json({"status"});
@@ -744,7 +731,6 @@ TEST_CASE("the account commands' replies, in every format, with every declared f
     CHECK(in_jsonl.exit_ == 0);
     CHECK(lines_of(in_jsonl.out_).size() == 1);
   }
-  // The values themselves.
   const auto orders = reply(fixture, {"order", "list"}).at("orders").as_array();
   REQUIRE(orders.size() == 2);
   CHECK(orders[0].as_object().at("order_id").as_string() == "1");
@@ -792,7 +778,6 @@ TEST_CASE("the account commands' replies, in every format, with every declared f
   CHECK(account.at("positions").as_array()[0].as_object().at("quantity").as_string() == "10");
   CHECK(reply(fixture, {"account", "--symbol", "000660"}).at("positions").as_array().empty());
   CHECK(reply(fixture, {"clock", "advance", "--minutes", "5", "--fields", "from,now,phase,events"}).contains("events"));
-  // env and schema stay offline.
   CHECK(reply(fixture, {"env"}).at("env").as_string() == "offline");
   CHECK(reply(fixture, {"schema", "status"}).at("env").as_string() == "offline");
 }

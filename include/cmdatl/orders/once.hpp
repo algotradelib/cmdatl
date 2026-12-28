@@ -1,28 +1,5 @@
 #pragma once
 
-// once(): one target, one decision, one call, on an account whose lock the caller holds and whose journal the caller
-// opened; and release(), the operator's settlement of what the journal owes.
-//
-// The rules:
-//   1. Nothing places unless the armed file exists; a withdrawal needs none, since it adds no exposure.
-//   2. The caller holds the account's owner lock for the whole command; once() checks it is still the file at its
-//      path before it writes.
-//   3. `recover_runner` runs before any read; damage the journal shows is an unknown.
-//   4. Nothing is submitted unless the working-order listing was read in this call.
-//   5. The runner is armed in one place (`arm`): a known portfolio, the observed instant, the portfolio's age bound.
-//   6. One order per instrument until it is accounted for: the runner is serialized, an owed order the broker never
-//      named (or one held for the operator) is an unknown, and a named one is a wait until holdings show it.
-//   7. Targets only, limit orders only, the limit inside a collar around the last price and on the tick grid.
-//   8. A cancel and a placement never go out in one call: with an order working, the call finds the target met by it
-//      or withdraws it, and the placement waits for a call that sees it gone.
-//   9. Unknown is never reported as anything else: the reply after the send is mapped by whether the desk counted a
-//      send in the call (`map_report`), and anything unmapped or thrown after a send is an unknown.
-//  10. Only in a permitted phase, except a withdrawal.
-//
-// The options a caller turns on: `dry_run_` (a plan, and how reconcile runs), `withdraw_only_` (a cancel),
-// `refuse_unjournaled_orders_` (a working order the journal does not own refuses the call: on the mock, one no journal
-// line names; on a broker's account, one without the run's positive evidence, `inherited_orders`).
-
 #include "../account/market.hpp"
 #include "../account/operator.hpp"
 #include "../account/owned_orders.hpp"
@@ -156,7 +133,7 @@ struct OnceConfig {
   bool dry_run_{false};
   /** @brief A cancel: never submit; withdraw every listed order on the instrument, in any phase and unarmed. */
   bool withdraw_only_{false};
-  /** @brief Refuse when the listing holds an order on the instrument the journal does not own (see the file's top). */
+  /** @brief Refuse when the listing holds an order on the instrument the journal does not own. */
   bool refuse_unjournaled_orders_{false};
   /** @brief The account's market: the calendar's country, the account's day and the phase. */
   AccountMarket market_;
@@ -278,7 +255,7 @@ inline std::string described(const atl::BrokerError& error) {
 }
 
 /**
- * @brief Rule 5: what a runner driven without a loop must be told before it may plan.
+ * @brief What a runner driven without a loop must be told before it may plan.
  * @tparam Runner The runner.
  * @param runner The runner.
  * @param now The decision's instant.
@@ -513,7 +490,7 @@ Mapped map_report(
 }
 
 /**
- * @brief Plans or places one target on an account, under the rules at the top of this file.
+ * @brief Plans or places one target on an account; a cancellation and a placement never go out in one call.
  *
  * Only a caller that holds the account's lock and has opened its journal can call it; the journal must outlive the
  * call, and the desk's live clock dates the decision and the journal's lines.
@@ -566,11 +543,9 @@ OnceResult once(
     return !config.armed_file_.empty() && std::filesystem::exists(config.armed_file_, ec);
   };
 
-  // 1. Armed, unless a plan or a withdrawal.
   if (!config.dry_run_ && !config.withdraw_only_ && !armed()) {
     return refuse("not_armed", "the armed file does not exist: " + config.armed_file_);
   }
-  // 2. The caller's lock, still the account's.
   if (!lock.still_at_path()) {
     return unknown("lock_lost", "the account's lock file was replaced; nothing was written");
   }
@@ -582,11 +557,9 @@ OnceResult once(
     bound.set_run_opening(*config.run_opening_);
   }
 
-  // 3. Recovery before any read.
+  // Before any read.
   const auto recovery = atl::runner::recover_runner(bound, journal);
-  // A budget's run that did not open, by the library's kind: no run refuses a placement (a cancel goes on as without
-  // a budget); damage is unknown; a setting the run cannot take is the operator's file's; an unwritten opening is
-  // unknown.
+  // Without an open run a placement is refused, and a cancel goes on as without a budget.
   if (config.limits_.run_budget_) {
     const auto& run = bound.run_recovery();
     if (run && !run->opened_) {
@@ -651,7 +624,6 @@ OnceResult once(
   }
   bound.context().set_instrument(std::move(reference.value()));
 
-  // 4. The working-order listing, then the rest of the book.
   atl::live::SessionSource<Session, atl::runner::FileJournal, MarketSession> source(
     session, desk.market_session(), {request.instrument_}
   );
@@ -700,7 +672,7 @@ OnceResult once(
   const auto phase = market_phase<typename MarketSession::Caps>(config.market_, &bound.context().calendar(), at);
   bound.context().set_phase(phase);
   result.phase_ = std::string(atl::strategy::market_phase_name(phase));
-  // 10. Outside a permitted phase, refused before the book is judged; a withdrawal is let through.
+  // A withdrawal is let through.
   if (
     const auto& permitted = config.limits_.permitted_phases_;
     !config.withdraw_only_ && permitted && std::find(permitted->begin(), permitted->end(), phase) == permitted->end()
@@ -711,7 +683,7 @@ OnceResult once(
   }
   const auto& book = bound.context().portfolio();
 
-  // 6. An order still owed on the instrument, after this call's listing, history and holdings.
+  // After this call's listing, history and holdings.
   bound.refresh_unconfirmed();
   if (const auto failure = bound.local_failure()) {
     return refuse(
@@ -766,7 +738,7 @@ OnceResult once(
     return waiting("an order on this instrument is not yet accounted for by holdings; call again after they show it");
   }
 
-  // 7. A limit on the grid, inside the collar; a call that never submits carries none.
+  // A call that never submits carries no limit.
   std::optional<atl::strategy::Price> price;
   if (request.limit_) {
     const auto last = bound.context().last_price(request.instrument_);
@@ -788,7 +760,7 @@ OnceResult once(
     }
   }
 
-  // 8. With an order working on the instrument: met by it, or withdraw it and place on a later call.
+  // Met by the order working, or withdraw it and place on a later call.
   std::vector<std::decay_t<decltype(book.working_.front())>> working_rows;
   auto committed = typename Q::Sum(typename Q::Number());
   for (const auto& working : book.working_) {
@@ -934,7 +906,6 @@ OnceResult once(
           );
         }
       }
-      // A limit is a placement's: sized as the library sizes it. Reconcile gives none and asks only what moved.
       atl::strategy::TargetPosition target;
       target.instrument_ = request.instrument_;
       target.target_quantity_ = request.target_quantity_;
@@ -1005,8 +976,7 @@ OnceResult once(
     bound.clear_retained_targets();
     const auto logged = desk.sends() - logged_before;
     const bool failed = !failed_before && bound.local_failure().has_value();
-    // Read right after the settle: the executor's error is its last request's, and the runner keeps the market's
-    // last refusal.
+    // Right after the settle: the executor's error is its last request's.
     const auto& binding = bound.executor().last_error();
     const auto& broker = bound.last_broker_refusal();
     const auto mapped = map_report(
@@ -1029,7 +999,6 @@ OnceResult once(
       result.order_ = std::move(order);
     }
     if (mapped.exit_ == OnceExit::REFUSED) {
-      // Nothing reached the market: no withdrawal was sent.
       result.withdrawn_.clear();
     }
     result.exit_ = mapped.exit_;

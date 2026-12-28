@@ -1,8 +1,5 @@
 #pragma once
 
-// What every built-in broker's clients share, across clients and processes: the access tokens and the trading calendar,
-// in cmdatl's cache. A run, a command and a backtest's fetch on one key reuse one token instead of asking a new one.
-
 #include "../system/files.hpp"
 
 #include <algotradelib/network>

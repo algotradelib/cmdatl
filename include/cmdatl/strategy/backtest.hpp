@@ -1,9 +1,5 @@
 #pragma once
 
-// `strategy backtest`: the settings read and checked against the program (`settings.hpp`), the backtest driver built
-// once per program shape (`build.hpp`, a driver whose main is `cmdatl::replay::main`), a copy of it run with the
-// settings as its arguments, and its report returned unchanged.
-
 #include "../auth/login.hpp"
 #include "../core/reply.hpp"
 #include "../core/table.hpp"
@@ -189,8 +185,7 @@ inline std::optional<Reply> prepare_fetch(const GivenSettings& given, const Chec
   std::string options = "{}";
   fetch.login_command_ = "cmdatl auth login --broker " + fetching;
   if (built_in != nullptr) {
-    // The real login, or the demo one where the row says its paper keys read the same bars (Alpaca), so a backtest never
-    // needs keys that can spend real money.
+    // The demo login where the row says its paper keys read the same bars (Alpaca).
     const auto* broker = auth::find_broker(fetching);
     fetch.name_ = auth::login_name(*broker, built_in->demo_bars_);
     fetch.login_command_ += broker->has_demo_ ? (built_in->demo_bars_ ? " --env demo" : " --env real") : "";
@@ -427,8 +422,6 @@ inline std::optional<Reply> driver_argv(
   }
   const bool fetching = !checked.resolved_.fetch_source_.empty();
   for (const auto& [key, value] : checked.resolved_.args_) {
-    // A broker folder's history is read from the store it is fetched into; how many bars and of which interval are
-    // the fetch's.
     if (fetching && key == "bars.source") {
       argv.push_back("bars.source=store");
     } else if (fetching && (key == "bars.count" || key == "bars.interval")) {
@@ -461,7 +454,7 @@ inline bool same_output(const std::filesystem::path& a, const std::filesystem::p
 }
 
 /**
- * @brief `strategy backtest TARGET [KEY=VALUE]... [--fills FILE] [--equity FILE]`; see the file comment.
+ * @brief `strategy backtest TARGET [KEY=VALUE]... [--fills FILE] [--equity FILE]`.
  * @param invocation The arguments.
  * @param output Where progress goes: cmdatl's first line, then atlc's and the build's and the driver's stderr lines.
  * @return The reply.
@@ -516,8 +509,7 @@ inline Reply backtest_reply(const Invocation& invocation, Output& output) {
     equity = std::filesystem::absolute(invocation.get("equity")).string();
     argv.push_back("output.equity=" + equity);
   }
-  // The login on descriptor 3 for the driver only: a pipe made after the build (no build child sees it), mapped onto 3
-  // in the driver alone, and closed here once the driver has ended, on every path.
+  // Made after the build, so no build child sees it; closed here on every path.
   StagedLogin staged;
   if (!fetching.empty()) {
     if (const int error = staged.stage(fetch.login_)) {

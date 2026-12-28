@@ -1,7 +1,3 @@
-// The account and order commands on a broker's account: the command path on a stand-in setup (the library's mock
-// session and an in-memory login store, so no case can reach a broker), and KIS's own setup on made-up logins, which
-// stops at the logins or at a held lock. Every login here is made up.
-
 #include "./broker-support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -114,9 +110,7 @@ TEST_CASE("a read on a broker's account answers from its sessions, as of one ins
   );
   CHECK(setup.market_->order_history(atl::OrderHistoryQuery{}).orders_.size() == history);
   CHECK(setup.clock_calls_ == 1);
-  // The owner record names the command, as on the mock account.
   CHECK(reply_of(slurp(fixture.account() / "owner.json")).at("what").as_string() == "status");
-  // The other reads, each with the place and cancel faults still waiting.
   const auto account = run_on(setup, {"account", "--symbol", "005930"});
   INFO(account.out_);
   CHECK(account.exit_ == 0);
@@ -622,7 +616,6 @@ TEST_CASE("on a broker's account the table lets only order place and order cance
   };
   const cmdatl::Table shipped(cmdatl::command_list());
   CHECK(cmdatl::check_table(shipped).empty());
-  // The shipped broker set, by name: a tenth command on a broker's account is an edit here too.
   std::vector<std::string> on_broker;
   std::vector<std::string> sending;
   for (const auto& command : shipped.commands()) {
@@ -642,21 +635,18 @@ TEST_CASE("on a broker's account the table lets only order place and order cance
     }
   );
   CHECK(sending == std::vector<std::string>{"order place", "order cancel"});
-  // The mock clock's two never answer on a broker's account.
   for (const auto* name : {"clock", "clock advance"}) {
     INFO(name);
     CHECK(problems_with(name, [](cmdatl::Command& command) {
       command.broker_ = true;
     }).size() == 1);
   }
-  // A command that is not an account command never answers there, sending or not.
   for (const auto* name : {"run", "env"}) {
     INFO(name);
     CHECK(!problems_with(name, [](cmdatl::Command& command) {
       command.broker_ = true;
     }).empty());
   }
-  // Every other rule stays: a kind that sends is marked sends(), and only those kinds are.
   for (const auto* name : {"order place", "order cancel"}) {
     INFO(name);
     CHECK(problems_with(name, [](cmdatl::Command& command) {
@@ -998,7 +988,6 @@ TEST_CASE("a release settles today's placement whose reply was lost but proves n
   CHECK(!line.run_);
   CHECK(!line.baseline_);
   CHECK(!line.requires_operator_);
-  // Settled: a second release finds nothing.
   spit(fixture.paper_.dir() / "paper.release", "005930 j9\n");
   const auto again = run_on(setup, {"order", "release", "005930", "--reason", "read KIS's app"});
   INFO(again.out_);
@@ -1671,8 +1660,7 @@ TEST_CASE("a lost reply on a broker's account is exit 1 before the account dispa
   CHECK(usage.err_.find("its reply could not be written") != std::string::npos);
   CHECK(usage.err_.find("unknown") == std::string::npos);
   CHECK(setup.identified_ == 0);
-  // A login refusal inside the account dispatch, its reply lost: 4 for a command that may send though nothing was,
-  // 1 for a read.
+  // A login refusal inside the account dispatch, its reply lost.
   setup.logins_.failing_ = cmdatl::auth::StoreStatus::LOCKED;
   for (
     const auto& args :
@@ -1701,8 +1689,7 @@ TEST_CASE("a lost reply on a broker's account is exit 1 before the account dispa
 }
 
 TEST_CASE("on a broker's account two orders owed on one symbol are the operator's and no withdrawal is sent") {
-  // Each placement owns at most one working order, and two owed on one symbol are held for the operator: a broker's
-  // account never sends several withdrawals in one call.
+  // Two owed on one symbol are held for the operator, so one call never sends several withdrawals.
   for (const bool cancel : {true, false}) {
     INFO((cancel ? "order cancel" : "order plan, which would withdraw first"));
     const KisFixture fixture;
@@ -1747,7 +1734,6 @@ TEST_CASE("on a broker's account a read error at the boundary is refused before 
     outcomes(fixture.entries(), runner::JournalAction::PLACE) ==
     std::vector<runner::JournalOutcome>{runner::JournalOutcome::PENDING, runner::JournalOutcome::REJECTED}
   );
-  // Nothing is owed: a new plan is the way on.
   setup.trading().before_quote_ = nullptr;
   CHECK(run_on(setup, {"order", "plan", "005930", "--target", "1", "--limit", "78000"}).exit_ == 0);
 }
@@ -1827,9 +1813,7 @@ TEST_CASE("on a broker's account the phase is checked at the boundary's sample a
     CHECK(reply_of(ran.out_).at("error").as_object().at("message").as_string().find("phase") != std::string::npos);
     CHECK(setup.trading().places_ == 0);
   }
-  // The phase is taken after the boundary's calendar read: a slow read that ends after the close refuses, nothing sent.
-  // A slow send (a token request, the broker's pace) still carries the order past the phase it was checked in: the
-  // stated limit, an observation and not a guarantee at receipt.
+  // A slow send still carries the order past the phase it was checked in: a stated limit.
   for (const bool calendar : {true, false}) {
     INFO((calendar ? "the boundary's calendar read" : "the send"));
     const KisFixture fixture;
@@ -1880,7 +1864,6 @@ TEST_CASE("on a broker's account the phase is checked at the boundary's sample a
     CHECK(ran.exit_ == 0);
     CHECK(reply_of(ran.out_).at("phase").as_string() == "pre_open");
     CHECK(setup.trading().places_ == 1);
-    // It counts on the new day.
     const auto status = run_on(setup, {"status"});
     INFO(status.out_);
     CHECK(reply_of(status.out_).at("orders_left_today").as_int64() == 2);

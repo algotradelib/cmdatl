@@ -1,11 +1,3 @@
-// A stand-in for atlc in cmdatl's tests, and for a backtest driver in the test builds that name it so. What it does is
-// read from the file FAKE_ATLC_SCRIPT names: one step per line, `WHEN ACTION [TEXT]`, where WHEN is the command it was
-// called as (`version` for `--version`, `check`, `build`, `reference`, or `driver` when its first argument is a
-// `key=value` setting) or `any`; the steps of other commands are skipped. It exits 0 after the last step. As atlbroker,
-// `build generate` copies the files `SCRIPT.header` and `SCRIPT.info` to the paths after `-o` and `--info` when the
-// build names `--cmdatl`.
-// Where CMDATL_TEST_INHERITED names a file, it writes there which of the variables in CMDATL_TEST_NAMES it has.
-
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -143,7 +135,8 @@ void grandchild(const std::string& mode, const std::string& pids) {
 } // namespace
 
 /**
- * @brief Runs the steps of the script for the command it was called as.
+ * @brief Runs the steps of `FAKE_ATLC_SCRIPT` for the command it was called as: one a line, `WHEN ACTION [TEXT]`, where
+ *   WHEN is `version`, `check`, `build`, `reference`, `driver` (a first argument `key=value`) or `any`.
  * @param argc The number of arguments.
  * @param argv The arguments.
  * @return The exit code.

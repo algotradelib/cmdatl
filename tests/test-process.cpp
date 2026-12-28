@@ -314,8 +314,7 @@ TEST_CASE("an allocation failing anywhere in run_child or its lines or its tail 
   INFO("allocations swept: " << n << ", first leak at " << first_bad);
   CHECK(first_bad == 0);
 #if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
-  // The sanitizer's runtime takes the allocations libc++ makes inside its own library (std::string's members), so
-  // this binary's operator new sees, and fails, only the inlined ones.
+  // The sanitizer's runtime takes libc++'s own allocations: this operator new sees only the inlined ones.
   CHECK(threw > 5);
 #else
   CHECK(threw > 50);
@@ -445,8 +444,7 @@ TEST_CASE("descriptors running out at either pipe or at the spawn leak nothing")
   const FakeAtlc fake("run out ok\n");
   rlimit saved{};
   REQUIRE(::getrlimit(RLIMIT_NOFILE, &saved) == 0);
-  // The limit below leaves exactly `spare` descriptors free only when none is free under the highest open one.
-  // A runner can start the process with gaps there, so they are filled first.
+  // Descriptors can be free under the highest open one, so the gaps are filled first.
   const int highest = highest_fd();
   std::vector<int> fillers;
   for (;;) {
@@ -561,8 +559,7 @@ TEST_CASE("Ctrl-C on a terminal reaches cmdatl only and it stops atlc's group an
     const pid_t pid = ::fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
-      // Only async-signal-safe calls between fork and exec: a session of its own, the terminal as its controlling
-      // terminal, which makes cmdatl's group the foreground one.
+      // Only async-signal-safe calls between fork and exec.
       ::setsid();
       const int slave = ::open(slave_name.c_str(), O_RDWR);
       if (slave < 0) {

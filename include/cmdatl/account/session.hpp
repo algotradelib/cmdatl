@@ -1,13 +1,5 @@
 #pragma once
 
-// The placement boundary runs trade through: a session that forwards every call to the broker's session and, before
-// forwarding a placement, checks the operator's ceilings once more, as the last thing between the runner and the broker.
-//
-// The runner's own guard stays on; this repeats what the operator's file decides, at the final boundary, because the
-// library's guard admits an order closing toward flat outside the permitted phases, and a broker (the mock among them)
-// accepts orders at any instant. A cancellation is checked only for the lock, and on a run for ownership.
-// It counts what it sends, so a caller can tell a call that sent nothing from one whose outcome may be at the broker.
-
 #include "../system/lock.hpp"
 #include "../system/process.hpp"
 #include "./accepted.hpp"
@@ -342,14 +334,12 @@ public:
       }
     }
     const auto phase = closed_ ? atl::strategy::MarketPhase::UNKNOWN : phase_now();
-    // A stop noted since the last step refuses at once: the guard withdraws at the next step, and nothing new goes out
-    // meanwhile.
+    // A stop noted since the last step refuses at once; the guard withdraws only at the next step.
     auto reason = interrupted() ?
       std::optional<std::string>("signal") :
       stopping_ && stopping_() ?
       std::optional<std::string>("stopping") :
       placement_refusal(policy_, closed_, order, mark, phase);
-    // The operator's reasons first; then the run's own gate.
     const bool gated = !reason && gate_ && (reason = gate_(order)).has_value();
     // A decision of one session is not sent in the next.
     if (!reason && decided_in) {
@@ -436,8 +426,7 @@ public:
         "refused before sending: the order is listed in another market than the account's";
       return Answer(std::move(error));
     };
-    // Refused in this order: another market's order (no ownership rule) or not the run's, then not recorded today under
-    // this reference, then a lost lock, last, after every read.
+    // The lock is checked after every read.
     if (!rule_ && foreign_.count(ref.primary_) != 0) {
       return refusal(false);
     }
@@ -555,7 +544,7 @@ private:
     }
   }
 
-  // An unlisted order is left to the record at the send; a listed one to the rule.
+  /** @brief Whose an order is: a listed one by the rule, an unlisted one left to the record at the send. */
   Claim claim_of(const Ref& ref) {
     if (ref.primary_.empty()) {
       return Claim::UNSURE;
@@ -588,7 +577,7 @@ private:
     return claims.rows_[at];
   }
 
-  // The market day that exactly one record line under this reference proves, or nothing.
+  /** @brief Today, when exactly one line of the record names this reference today; else nothing. */
   std::optional<std::int64_t> recorded_day(const Ref& ref) const {
     const auto record = read_accepted<BrokerTag>(policy_.accepted_, policy_.scope_);
     const auto today = market_day(policy_.market_, now_());

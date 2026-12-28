@@ -1,7 +1,5 @@
 #pragma once
 
-// Generating a spec's header on macOS and Linux, included by atlbroker.hpp.
-
 #include <fcntl.h>
 #include <stdlib.h>
 

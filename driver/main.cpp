@@ -1,19 +1,13 @@
-// The run driver's entry: the program atlc generated, its data read and the strategy built by cmdatl's replay module,
-// run on the mock market by cmdatl's driver. `program.hpp` is written for each build and names the program's struct.
-
 #include "program.hpp"
 
 #include <cmdatl/driver/run.hpp>
 #include <cmdatl/replay/replay.hpp>
 #if defined(CMDATL_DRIVER_BUILTIN)
-// The built-in broker this driver trades, written by cmdatl run: `BuiltinClient` and its library header.
 #include "broker.hpp"
 
 #include <cmdatl/brokers/derive.hpp>
 #include <cmdatl/driver/builtin_account.hpp>
 
-// A header, a type and a name that disagree do not compile, and neither does a broker cmdatl does not permit as an
-// account, whatever reaches the build.
 static_assert(
   cmdatl::brokers::facts_of<BuiltinClient>().name_ == CMDATL_DRIVER_BROKER &&
     cmdatl::brokers::facts_of<BuiltinClient>().account_,
@@ -21,7 +15,6 @@ static_assert(
 );
 
 #if defined(CMDATL_ORDER_STREAM) || defined(CMDATL_DEPTH_STREAM)
-// `build.order_stream` or `build.depth_stream`: the library's stream, masked, where the broker has one; else none.
 #include <cmdatl/driver/stream.hpp>
 
 namespace {
@@ -41,8 +34,7 @@ struct BuiltinStreamOf<Stream, true> {
 } // namespace
 
 #if defined(CMDATL_DEPTH_STREAM)
-// `build.depth_stream`: the broker's stream that also carries books. `cmdatl run` refuses the key for a broker without a
-// supported feed before building.
+/** @brief The broker's stream that also carries books. */
 using BuiltinBooks = algotradelib::depth_stream_t<algotradelib::BlockingSession<BuiltinClient>>;
 static_assert(
   algotradelib::is_depth_stream<BuiltinBooks>, "build.depth_stream on a broker whose session has no depth stream"
@@ -64,8 +56,7 @@ static_assert(
 #endif
 using BuiltinStream = cmdatl::driver::MaskedStream<BuiltinBooks>;
 #elif defined(CMDATL_TRADE_STREAM)
-// `build.trade_stream`: the broker's stream that also carries trades. `cmdatl run` refuses the key for a broker without
-// a supported feed before building.
+/** @brief The broker's stream that also carries trades. */
 using BuiltinTrades = algotradelib::trade_stream_t<algotradelib::BlockingSession<BuiltinClient>>;
 static_assert(
   algotradelib::is_trade_stream<BuiltinTrades>, "build.trade_stream on a broker whose session has no trade stream"
@@ -82,19 +73,20 @@ inline constexpr bool ASKED_STREAM = true;
 using BuiltinStream = cmdatl::driver::NoOrderStream;
 inline constexpr bool ASKED_STREAM = false;
 #endif
-// What the run asked for, which may be less than its stream carries.
 #if defined(CMDATL_TRADE_STREAM)
+/** @brief Whether the run asked for trades; its stream may carry them unasked. */
 inline constexpr bool ASKED_TRADES = true;
 #else
 inline constexpr bool ASKED_TRADES = false;
 #endif
 #if defined(CMDATL_DEPTH_STREAM)
+/** @brief Whether the run asked for books. */
 inline constexpr bool ASKED_DEPTH = true;
 #else
 inline constexpr bool ASKED_DEPTH = false;
 #endif
 #elif defined(CMDATL_DRIVER_USER)
-// A broker folder's adapter, copied into the build by cmdatl run, before the folder's part of the run.
+// Before user_account.hpp, which uses the adapter's namespace.
 #include "adapter/adapter.hpp"
 
 #include <cmdatl/driver/user_account.hpp>
@@ -244,8 +236,6 @@ Program make(const std::vector<std::string>& args, const std::vector<atl::Instru
  */
 int main(int argc, char** argv) {
 #if defined(CMDATL_DRIVER_BUILTIN)
-  // A built-in broker's account: the bars come from the broker, so only the symbols and the strategy are read from the
-  // arguments.
   return cmdatl::driver::builtin_account_main<
     Program, BuiltinClient, ASKED_TRADES, ASKED_DEPTH, BuiltinStream, ASKED_STREAM
   >(
@@ -256,7 +246,6 @@ int main(int argc, char** argv) {
     make
   );
 #elif defined(CMDATL_DRIVER_USER)
-  // A broker folder's account: as a built-in broker's account, through the folder's adapter.
   return cmdatl::driver::user_account_main<Program, ASKED_STREAM>(
     argc, argv,
     [](const std::vector<std::string>& args) {

@@ -1,7 +1,5 @@
 #pragma once
 
-// Processes and signals on Windows, included by process.hpp.
-
 #if !defined(NOMINMAX)
 #define NOMINMAX
 #endif

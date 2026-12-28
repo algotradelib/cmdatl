@@ -1,16 +1,5 @@
 #pragma once
 
-// Credentials handed from `cmdatl run` to the driver it becomes, on a pipe at descriptor 3, never on the command line
-// or in the environment (both readable by other processes of the same user).
-//
-// `cmdatl` reads the logins from the system's store (whose access list names `cmdatl`, not the driver, a new binary
-// per program shape), writes them here, closes the write end and `execve`s the driver; the driver reads descriptor 3 to
-// its end and closes it. The payload is bounded below a pipe's buffer, so the write before the exec never blocks.
-// On Windows the pipe is the driver's stdin, written once the driver has started.
-//
-// Framing: for each document, its length in decimal and a newline, then its bytes. An empty document (length 0) is
-// "none". The reader refuses anything else and never repeats what it read.
-
 #include "./files.hpp"
 #include "./process.hpp"
 

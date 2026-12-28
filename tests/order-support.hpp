@@ -1,8 +1,5 @@
 #pragma once
 
-// What the order tests share: running an order command in process, the state file's place and cancel lines, and the
-// invariant the exit table promises about them (`no_send_ok`).
-
 #include "./paper-support.hpp"
 
 #include <cmdatl/cmdatl>

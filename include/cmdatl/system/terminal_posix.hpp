@@ -1,7 +1,5 @@
 #pragma once
 
-// The terminal on macOS and Linux, included by terminal.hpp.
-
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>

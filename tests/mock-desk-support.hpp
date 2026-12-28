@@ -1,7 +1,5 @@
 #pragma once
 
-// A mock desk opened in process on the account a `PaperFixture` names, with the account's lock held.
-
 #include "./paper-support.hpp"
 
 #include <cmdatl/account/mock_desk.hpp>

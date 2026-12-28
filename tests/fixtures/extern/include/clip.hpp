@@ -1,4 +1,3 @@
-// The external function of mean-gap.atls.
 #pragma once
 
 #include <algorithm>

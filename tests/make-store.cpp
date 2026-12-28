@@ -1,7 +1,3 @@
-// Writes a Parquet store for the store backtest's acceptance case with DuckDB: one series, `test/1d/AAA`, 120 daily
-// bars from 2020-01-01 that swing, so a mean-reversion program trades; one fetched version of each bar.
-// Usage: make-store STORE_ROOT
-
 #include <duckdb.h>
 
 #include <cstdio>
@@ -29,7 +25,7 @@ bool exec(duckdb_connection con, const std::string& sql) {
 } // namespace
 
 /**
- * @brief Writes the store.
+ * @brief Writes a store of one series, `test/1d/AAA`: 120 daily bars from 2020-01-01.
  * @param argc The count.
  * @param argv The store's root.
  * @return 0, 1 when DuckDB fails, 2 on bad usage.

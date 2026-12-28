@@ -1,9 +1,5 @@
 #pragma once
 
-// A broker folder's adapter for tests: the library's mock broker behind the contract `user_account.hpp` reads. The
-// login is `{"account": ID, "demo": BOOL}`; `{"fail": TEXT}` makes `connect` throw with TEXT in its message, as an
-// adapter quoting a login would. An option `account` names the account instead of the login.
-
 #include <algotradelib/mock>
 
 #include <boost/json.hpp>

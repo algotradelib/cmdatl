@@ -1,9 +1,5 @@
 #pragma once
 
-// The mock market's history: one strict CSV of daily bars with the columns `symbol`, `date`, `open`, `high`, `low`,
-// `close` and `volume`, in any order: the columns `cmdatl strategy new` documents for bars.csv.
-// A daily bar stands for that date's 09:00-15:30 KST session.
-
 #include "../core/time.hpp"
 
 #include <algorithm>
@@ -236,7 +232,6 @@ inline std::optional<std::string> read_header(
  * @return The first problem, or nothing when the file is sound.
  */
 inline std::optional<BarsProblem> parse_bars(std::string_view text, MarketData& data) {
-  // Each field's cell in a row, in the order symbol, date, open, high, low, close, volume, as the header names them.
   const std::array<std::string_view, 7> fields{"symbol", "date", "open", "high", "low", "close", "volume"};
   std::array<std::size_t, 7> column{};
   data.bars_.clear();

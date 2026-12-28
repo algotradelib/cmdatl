@@ -1,8 +1,3 @@
-// A run on a broker's account that starts after an earlier run died with orders owed: `run_account` on the library's
-// mock client, each run in a forked child (as `test-account-run.cpp` runs them), the earlier run's orders placed on the
-// child's market and written to the account's journal by the library's own journaling executor before the run starts.
-// Each case asserts the journal on disk and starts the account again, so nothing settled only in memory passes.
-
 #include "paper-support.hpp"
 #include "run-strategy.hpp"
 #include "support.hpp"
@@ -709,7 +704,6 @@ TEST_CASE("a run settles an earlier run's working order on its symbol: withdrawn
   CHECK(ended.front().at("evidence").as_string() == "broker_row");
   CHECK(ended.front().at("acknowledged").as_bool());
   CHECK(ended.front().at("cancel_acknowledged").as_bool());
-  // Started again, the account owes nothing, and no end is written twice.
   script_target(std::nullopt);
   const auto again = owed_run(fixture, {}, false);
   CHECK(again.exit_ == 0);
@@ -746,7 +740,6 @@ TEST_CASE("a run settles an earlier run's order that filled from the holdings, a
     CHECK(ran.exit_ == 0);
     REQUIRE(!ran.events_.empty());
     CHECK(owed_ids(ran.events_.front().at("owed_at_start")) == std::vector<std::string>{"dead-1"});
-    // An earlier day's placement leaves today's allowance whole.
     CHECK(ran.events_.front().at("orders_left_today").as_int64() == 3);
     CHECK(ran.reply_.at("outcome").as_string() == "clean");
     CHECK(ran.held_after_.at("005930").as_string() == "1");
@@ -813,7 +806,6 @@ TEST_CASE("a run waits out an earlier run's delayed history and holdings, then s
   CHECK(ran.reply_.at("outcome").as_string() == "clean");
   CHECK(ran.held_after_.at("005930").as_string() == "1");
   CHECK(has(outcomes_of(fixture, "dead-1"), "confirmed"));
-  // Started again, the account owes nothing.
   const auto again = owed_run(fixture, {}, false);
   CHECK(again.exit_ == 0);
   REQUIRE(!again.events_.empty());
@@ -1298,8 +1290,7 @@ TEST_CASE("a placement sent yesterday and acknowledged in today's journal owns n
   fixture.write_config(kis_config());
   fixture.arm();
   script_target(std::nullopt);
-  // The earlier run sent yesterday and was suspended before it wrote the broker's answer, number 1, which it wrote
-  // today; today the broker gave number 1 to an unrelated order of the same shape.
+  // The broker gave number 1 to the owed order yesterday, and to an unrelated one of the same shape today.
   const auto earlier = [](Dead& dead) {
     atl::runner::JournalEntry entry;
     entry.id_ = "dead-1";
@@ -1400,7 +1391,6 @@ TEST_CASE("a working order is the journal's only by today's acknowledged number 
       return inherited_orders<Tag>(journal, rows, ids, cmdatl::market_of_word("kr"), today, listed, accepted);
     };
 
-  // The same order: owned, once.
   CHECK(owners(replay, named, {working("7")}) == std::vector<std::string>{"a-1"});
   CHECK(owners(replay, named, {working("7"), working("7")}) == std::vector<std::string>{"a-1", ""});
   // Only under the whole reference the record holds for today, once (KIS cancels by branch and number).

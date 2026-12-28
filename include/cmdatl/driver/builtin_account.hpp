@@ -1,9 +1,5 @@
 #pragma once
 
-// A built-in broker's part of an account run (`account_main.hpp`): the logins checked against the operator's file and
-// the two sessions built (`account/builtin.hpp`, shared with the commands on the account), then `run_account`.
-// Orders go where they always did. The driver compiles the one client its `broker.hpp` names.
-
 #include "../account/builtin.hpp"
 #include "../brokers/derive.hpp"
 #include "../core/builtins.hpp"
@@ -38,7 +34,7 @@ void set_token_minute(AccountRun& run) {
 }
 
 /**
- * @brief A built-in broker's part of an account run (see `account_main.hpp`): the account's login and, where the traits
+ * @brief A built-in broker's part of an account run (`account_main`): the account's login and, where the traits
  *   say so on demo (KIS), the real one for market data.
  *
  * `BuiltinBrokerTest` is defined by the tests alone, to read the configs `identify` built.
@@ -116,7 +112,6 @@ public:
       trading_config_.fractional_ = true;
     }
 #endif
-    // The feed the row names: KRX's tape wherever a config chooses one (`krx::use_krx_tape`).
     const auto& facts = brokers::facts_of<Client>();
     const auto feed = facts.feed_.empty() ? std::string() : ", " + std::string(facts.feed_);
     market_data = market_config_ ? std::string(facts.word_) + "-real (read only)" + feed : "own" + feed;
@@ -176,7 +171,7 @@ private:
 };
 
 /**
- * @brief Runs a program on a built-in broker's account; see the file comment.
+ * @brief Runs a program on a built-in broker's account.
  * @tparam Program The program.
  * @tparam Client The broker's blocking client.
  * @tparam AskedTrades Whether the run spec asked for the trade stream (`build.trade_stream`).

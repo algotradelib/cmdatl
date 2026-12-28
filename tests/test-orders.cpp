@@ -1,6 +1,3 @@
-// The order commands in process: their arguments, their checks in order, the plan book, once()'s mapping, release(),
-// reconcile's rows, the owed rows' hints, and the safety rules on cancels, unjournaled orders and withdrawals.
-
 #include "./order-support.hpp"
 
 #include <cmdatl/cli/command_list.hpp>
@@ -213,7 +210,6 @@ TEST_CASE("plan checks and in order and each refusing alone with nothing sent") 
     ask_checked(fixture, {"order", "plan", "005930", "--target", "10", "--limit", "78600"}).code_ ==
     "refused.order_value"
   );
-  // The collar and the tick grid are once()'s.
   CHECK(
     ask_checked(fixture, {"order", "plan", "005930", "--target", "1", "--limit", "70000"}).code_ == "refused.collar"
   );
@@ -265,7 +261,6 @@ TEST_CASE("the collar's exact edges at 0.05 and 0.30: the edge plans and places 
     const auto outside = ask_checked(fixture, {"order", "plan", "005930", "--target", "1", "--limit", edge.outside_});
     CHECK(outside.exit_ == 3);
     CHECK(outside.code_ == "refused.collar");
-    // The collar as env prints it.
     CHECK(
       std::string(outside.body_.at("error").as_object().at("message").as_string()) ==
       "limit " + edge.outside_ + " is outside " + edge.printed_ + " of the last price 80000"
@@ -432,8 +427,7 @@ TEST_CASE(
     auto text = slurp(path);
     auto plans = cmdatl::PlanBook::parse(text);
     REQUIRE(plans);
-    // The place's own second moves the clock one second: the plan's instant is set so that the age at place is
-    // plan_ttl plus the offset.
+    // The place's own second moves the clock, so the age at place is plan_ttl plus the offset.
     const auto now =
       cmdatl::nanos(*cmdatl::parse_kst(std::string(ask(fixture, {"clock"}).body_.at("now").as_string()).substr(0, 16)));
     (void)now;
@@ -511,7 +505,6 @@ TEST_CASE("map_report: every step reached and and its precedence") {
   );
   CHECK(mapped(binding, 0, true, 0).reason_ == "journal_unwritable");
   CHECK(mapped(binding, 0, true, 0).exit_ == OnceExit::REFUSED);
-  // On a broker's account the same outcomes name the broker, with the same reasons and exits.
   for (const auto* report : {&placed, &broker, &binding}) {
     const auto mock = sending::map_report(*report, report == &binding ? 0 : 1, report == &placed, 0, "", "");
     const auto kis = sending::map_report(*report, report == &binding ? 0 : 1, report == &placed, 0, "", "", false);
@@ -614,7 +607,6 @@ TEST_CASE("order release: the approval names exactly the owed set and renamed af
     }
   );
   const auto approval = fixture.dir() / "paper.release";
-  // Missing, a symbolic link to nothing, a FIFO, oversized, malformed.
   CHECK(
     ask_checked(fixture, {"order", "release", "005930", "--reason", "read the order list"}).code_ ==
     "refused.not_approved"
@@ -637,12 +629,10 @@ TEST_CASE("order release: the approval names exactly the owed set and renamed af
   CHECK(ask_checked(fixture, {"order", "release", "005930", "--reason", "read"}).code_ == "refused.not_approved");
   spit(approval, "005930 j9\n");
   CHECK(ask_checked(fixture, {"order", "release", "005930", "--reason", "read"}).code_ == "refused.not_approved");
-  // Disarmed.
   spit(approval, "005930 j1\n000660 j2\n");
   std::filesystem::remove(fixture.armed());
   CHECK(ask_checked(fixture, {"order", "release", "005930", "--reason", "read"}).code_ == "refused.not_armed");
   fixture.arm();
-  // The owed symbol answers unknown until released.
   CHECK(ask_checked(fixture, {"order", "plan", "005930", "--target", "1", "--limit", "75000"}).exit_ == 4);
   const auto released =
     ask_checked(fixture, {"order", "release", "005930", "--reason", "read the order list and holdings"});
@@ -654,11 +644,9 @@ TEST_CASE("order release: the approval names exactly the owed set and renamed af
   CHECK(!std::filesystem::exists(approval));
   CHECK(ask(fixture, {"account", "--symbol", "005930"}).body_.at("owed").as_array().empty());
   CHECK(ask(fixture, {"account", "--symbol", "000660"}).body_.at("owed").as_array().size() == 1);
-  // The same release again: no approval file.
   CHECK(ask_checked(fixture, {"order", "release", "005930", "--reason", "read"}).code_ == "refused.not_approved");
   spit(approval, "005930 j1\n");
   CHECK(ask_checked(fixture, {"order", "release", "005930", "--reason", "read"}).code_ == "refused.nothing_owed");
-  // After the release a plan works again.
   plan_id(fixture, "005930", "1", "75000");
 }
 

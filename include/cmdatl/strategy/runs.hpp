@@ -1,12 +1,5 @@
 #pragma once
 
-// `run`: a strategy on its own mock market or the operator file's broker account, in the caller's foreground.
-//
-// `run` reads and checks its settings (`settings.hpp`), makes the run's directory (`<state root>/runs/<account>/<run
-// id>`, new), builds the program's driver into it (`build.hpp`), and replaces itself with the driver (`execve`), so the
-// driver is the process the caller started: its events and its reply go to the caller's stdout, a signal reaches it
-// directly, and its exit is the command's. cmdatl holds no lock across the exec; the driver takes the run's own.
-
 #include "../account/account.hpp"
 #include "../account/operator.hpp"
 #include "../auth/login.hpp"
@@ -207,8 +200,7 @@ inline std::optional<Reply> read_run_logins(
     }
     account = std::move(document);
   }
-  // A second document only where the broker's market data comes from the real login on demo (empty on real): the
-  // count the driver unframes (`BuiltinAccountBroker::logins`).
+  // As many documents as the driver unframes (`BuiltinAccountBroker::logins`).
   const auto* built_in = found.folder_ ? nullptr : builtin::from_word(config.broker_);
   const bool second = broker->real_market_data_on_demo_;
   std::string market;
@@ -332,7 +324,7 @@ inline std::vector<std::string> driver_args(
 }
 
 /**
- * @brief `run TARGET [KEY=VALUE]...`; see the file comment. Returns only when the driver could not be started.
+ * @brief `run TARGET [KEY=VALUE]...`. Returns only when the driver could not be started.
  * @param invocation The arguments.
  * @param snapshot The operator's file, read and `OK`.
  * @param output Where progress goes.
@@ -341,8 +333,6 @@ inline std::vector<std::string> driver_args(
 inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snapshot, Output& output) {
   const auto& config = *snapshot.config_;
   const bool broker = config.broker_ != "mock";
-  // A built-in without buying power and no budget: refused before anything else, since nothing in the spec could
-  // change it.
   const bool budget = !config.limits_.budget_.empty();
   if (const auto* entry = brokers::find_entry(config.broker_); entry != nullptr && !entry->buying_power_ && !budget) {
     return error_reply(Exit::FAILED, "config.invalid", NO_BUYING_POWER_RUN, NO_BUYING_POWER_RUN_NEXT);
@@ -436,14 +426,12 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = std::string("replay.fill_header");
       return reply;
     }
-    // The early refusals, with nothing built; the driver checks each again, and its checks are what count, except
-    // `flow_refusal` below, which the driver does not repeat.
+    // The driver checks each again, except `flow_refusal` below.
     if (const auto refusal = spec_refusal(args, builtin::account_market_word(config.broker_))) {
       auto reply = error_reply(Exit::USAGE, "spec.invalid", refusal->second, "fix the run spec");
       reply.body_["key"] = refusal->first;
       return reply;
     }
-    // The interval, before any login is read; what a broker folder serves its driver checks.
     if (broker) {
       const auto* entry = brokers::find_entry(config.broker_);
       const auto interval = atlc_value(args, "bars.interval").value_or("1d");
@@ -478,9 +466,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       reply.body_["key"] = refusal->first;
       return reply;
     }
-    // Books before any login is read: the mock and broker folders have no depth stream; each symbol is asked of the
-    // broker's stream as the driver subscribes it.
-    // The catalog and the market are looked up only when a lane is checked: an ordinary run builds neither.
+    // Before any login is read; the mock and broker folders have no depth stream.
     std::optional<decltype(account_market(config))> lane_market;
     if (
       const auto refusal = book_refusal(
@@ -574,7 +560,6 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     request.fill_header_ = resolved.fill_header_;
     request.fill_function_ = resolved.fill_function_;
     request.header_ = resolved.header_;
-    // Read on a broker's account only; a mock run polls its own market.
     request.order_stream_ = broker && resolved.order_stream_;
     request.trade_stream_ = broker && resolved.trade_stream_;
     request.depth_stream_ = broker && resolved.depth_stream_;
@@ -583,7 +568,6 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
       request.broker_ = std::string(built_in->name_);
       request.fractional_ = built_in->fractional_quantity_ && (!built_in->fractional_asked_ || resolved.quantities_);
     } else if (broker) {
-      // A broker folder: compiled as it was read, and its login checked against those files below.
       const auto& snapshot = found.folder_->snapshot_;
       output.progress(
         "cmdatl: compiling the broker folder " + snapshot.folder_ + " (" + build::adapter_digest(snapshot) + ")"
@@ -593,8 +577,7 @@ inline Reply run_reply(const Invocation& invocation, const ConfigSnapshot& snaps
     const auto progress = [&output](const std::string& line) {
       output.progress(line);
     };
-    // The build before any login is read: a driver the installed library cannot compile, or a program it refuses at
-    // compile time, never asks the credential store.
+    // Before any login is read: a driver that does not compile never asks the credential store.
     if (auto failed = build::build_driver(request, dir, progress)) {
       return std::move(*failed);
     }

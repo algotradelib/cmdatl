@@ -1,4 +1,3 @@
-// The textbook convention: a market order fills at the close it was decided on (with no price yet, at the next open).
 #pragma once
 
 #include <algotradelib/backtest>

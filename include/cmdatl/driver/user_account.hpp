@@ -1,22 +1,5 @@
 #pragma once
 
-// A broker folder's part of an account run (`account_main.hpp`): the folder's `adapter.hpp`, copied into the build,
-// gives the client and `connect`; this file checks what it returned and trades through the generic run.
-//
-// The adapter's contract, in namespace `cmdatl_adapter`:
-// - `using Client = ...;`: a blocking client with `algotradelib::BrokerTraits<Client>`;
-// - `connect(const std::string& login, const std::string& options)`: from the stored login (JSON text) and the options
-//   the operator's file gives (`[account.options]`, checked against `broker.toml`'s declarations; a JSON object's text),
-//   an object with
-//   `std::shared_ptr<Client> client_`, `BrokerTraits<Client>::Account account_`, `std::string account_id_` (the account
-//   the login drives: stable, never a credential) and `bool demo_`; it owns what the client borrows, for the whole run,
-//   and throws on a login it cannot use.
-//
-// Fail closed for code cmdatl has not seen: a client stating no trading calendar, no working-order listing or no
-// reference data, or a data-only one, is refused before anything is read (the run reads each at its start), and the
-// generic run is never compiled for it. The adapter's error text is replaced before the run sees it (`ScrubbedSession`)
-// and an exception's is not shown: either could carry a credential (a vendor that puts its token in a URL).
-
 #include "../replay/adapter_text.hpp"
 #include "./account_main.hpp"
 
@@ -36,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-// The driver includes the folder's `adapter.hpp` (copied into the build as `adapter/adapter.hpp`) before this file.
+// The driver includes the folder's `adapter/adapter.hpp` before this file.
 #if !defined(CMDATL_ADAPTER_NAME)
 #error "CMDATL_ADAPTER_NAME names the broker folder this driver is built for"
 #endif
@@ -142,7 +125,7 @@ private:
   Inner* inner_;
 };
 
-/** @brief The broker folder's part of an account run; see the file comment. */
+/** @brief The broker folder's part of an account run, through its `cmdatl_adapter` (`docs/brokers.md`). */
 class UserAccountBroker {
 public:
   /** @brief The adapter's client. */
@@ -359,7 +342,7 @@ private:
 };
 
 /**
- * @brief Runs a program on a broker folder's account; see the file comment.
+ * @brief Runs a program on a broker folder's account.
  * @tparam Program The program.
  * @tparam ASKED Whether the run spec asked for the order stream (`build.order_stream`).
  * @tparam Symbols A callable from the run's arguments to its symbols.

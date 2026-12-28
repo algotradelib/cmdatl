@@ -1,16 +1,8 @@
-// The backtest driver's entry: the program atlc generated, replayed by cmdatl's replay module (`cmdatl::replay::main`).
-// `program.hpp` is written for each build: it names the program's struct and gives the fill model the run's market-price
-// rule (`program_fills`). Built with a broker folder's adapter (`CMDATL_FETCH_ADAPTER`) or a built-in broker's client
-// (`CMDATL_FETCH_BUILTIN`), it first fetches the bars into the store, with the login `strategy backtest` hands it on descriptor 3
-// (`cmdatl::replay::fetch_main`).
-
 #include "program.hpp"
 
 #if defined(CMDATL_FETCH_ADAPTER)
-// A broker folder's adapter, copied into the build by cmdatl strategy backtest, before the fetch.
 #include "adapter/adapter.hpp"
 #elif defined(CMDATL_FETCH_BUILTIN)
-// The built-in broker whose history this driver fetches, written by cmdatl: `BuiltinClient` and its library header.
 #include "broker.hpp"
 
 #include <cmdatl/brokers/connect.hpp>
@@ -43,7 +35,6 @@ int main(int argc, char** argv) {
   const auto payload = cmdatl::sys::read_staged_credentials();
   const auto documents = payload ? cmdatl::sys::unframe_credentials(*payload, 1) : std::nullopt;
   const auto login = documents ? std::optional<std::string>(documents->front()) : std::nullopt;
-  // Before any connection or store write.
   if (const int refused = cmdatl::replay::book_refusal<Program>(argc, argv)) {
     return refused;
   }

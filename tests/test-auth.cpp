@@ -604,7 +604,6 @@ TEST_CASE("auth logout and a replacing login remove the old login's saved token 
   CHECK(saved(kis_real));
   CHECK(saved(kiwoom_demo));
 
-  // A replacing login: the old key's token goes, the new key's stays.
   const auto other_real =
     R"({"app_key":")" + other_key + R"(","app_secret":")" + SECRET + R"(","account_number":"12345678","demo":false})";
   reply = login_with(store, "kis", "real", other_real, true);
@@ -659,7 +658,6 @@ TEST_CASE("auth logout and a replacing login remove the old login's saved token 
   CHECK(warning(reply).find("the stored login could not be read") != std::string::npos);
   CHECK(saved(kiwoom_demo));
 
-  // A delete that fails answers as it always did.
   REQUIRE(login_with(store, "kiwoom", "demo", kiwoom).exit_ == Exit::OK);
   store.fail_remove_ = auth::StoreStatus::UNAVAILABLE;
   reply = logout(store, "kiwoom", "demo");
@@ -669,8 +667,7 @@ TEST_CASE("auth logout and a replacing login remove the old login's saved token 
   CHECK(!reply.body_.contains("token_warning"));
   CHECK(store.items_.count("kiwoom/demo") == 1);
 
-  // A login the library's loader refuses, its key still a valid one: logout and replacement go, and say the token
-  // of that key may remain.
+  // A login the library's loader refuses, its key still a valid one.
   const auto refused =
     R"({"app_key":")" + KEY + R"(","app_secret":")" + SECRET + R"(","account_number":"1","demo":true})";
   publish(kis_demo);
@@ -713,7 +710,6 @@ TEST_CASE("auth logout and a replacing login remove the old login's saved token 
     CHECK(store.items_.count("alpaca/demo") == 0);
   }
 
-  // No token folder: nothing to remove, nothing created, no warning.
   {
     const ScopedVariable none("XDG_CACHE_HOME", (dir.path() / "none").string());
     reply = logout(store, "kis", "real");

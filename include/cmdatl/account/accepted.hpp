@@ -1,7 +1,5 @@
 #pragma once
 
-// `accepted.jsonl`: one line per placement the broker accepted, with the whole reference it gave.
-
 #include "../system/files.hpp"
 #include "../system/lock.hpp"
 

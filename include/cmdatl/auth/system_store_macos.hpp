@@ -141,8 +141,7 @@ inline StoreAnswer answer_of(OSStatus status) {
   return answer;
 }
 
-// SecKeychainSetUserInteractionAllowed is deprecated, but it is still the control the file-based keychain honours;
-// the SecItem replacements do not stop its dialogs.
+// Deprecated, but the SecItem calls do not stop the file-based keychain's dialogs.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
@@ -333,7 +332,7 @@ private:
   bool interaction_;
   keychain_detail::Cf<CFStringRef> service_{keychain_detail::string_of("cmdatl")};
 
-  // The query naming cmdatl's items, and one login's when `name` is given.
+  /** @brief The query for cmdatl's items, or for one login's when `name` is given. */
   keychain_detail::Cf<CFMutableDictionaryRef> base(const std::string* name) const {
     keychain_detail::Cf<CFMutableDictionaryRef> query(CFDictionaryCreateMutable(
       kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks

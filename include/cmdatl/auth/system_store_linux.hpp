@@ -82,7 +82,7 @@ struct Calls {
   Call<void(List*, void (*)(void*))> free_list_{"g_list_free_full"};
   Call<void*(void*, const void*)> look_up_{"g_hash_table_lookup"};
   Call<void(void*)> unref_table_{"g_hash_table_unref"};
-  // The service's own calls: the password calls can choose a file instead, as in a Snap's terminal.
+  /** @brief From here the service's own calls: the password calls can use a file instead, as in a Snap's terminal. */
   Call<void*(const Schema*, ...)> attributes_{"secret_attributes_build"};
   Call<int(void*, const Schema*, void*, const char*, const char*, void*, void*, Error**)> store_{
     "secret_service_store_sync"
@@ -255,13 +255,13 @@ private:
   static constexpr const char* END = nullptr;
   bool interaction_;
 
-  // What a search found: `OK` with its items, one for a login's name.
+  /** @brief What a search found: `OK` with its items, or why there are none. */
   struct Found {
     StoreAnswer answer_;
     secret_detail::Owned<secret_detail::List> items_{nullptr, &secret_detail::release_list};
   };
 
-  // What marks every login's item, or one login's when `name` is given.
+  /** @brief The attributes of every login's item, or of one login's when `name` is given. */
   static secret_detail::Owned<> attributes_of(const std::string* name) {
     using namespace secret_detail;
     return Owned<>(
@@ -272,7 +272,7 @@ private:
     );
   }
 
-  // Every login's item, or one login's when `name` is given; no secret is read.
+  /** @brief Finds every login's item, or one login's when `name` is given; reads no secret. */
   Found search(const std::string* name) const {
     using namespace secret_detail;
     constexpr int SESSION_BUS = 2;
@@ -311,7 +311,7 @@ private:
     return found;
   }
 
-  // Without a dialog: why a keyring that is locked, or a missing default one for a new login, stops cmdatl.
+  /** @brief Without dialogs, why a locked keyring, or no default one when `storing`, stops cmdatl; else nothing. */
   std::optional<StoreAnswer> refusal(bool storing) const {
     using namespace secret_detail;
     constexpr int LOAD_COLLECTIONS = 1 << 2;

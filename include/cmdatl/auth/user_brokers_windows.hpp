@@ -1,7 +1,5 @@
 #pragma once
 
-// Broker folders on Windows, included by user_brokers.hpp: not read in this version.
-
 namespace cmdatl {
 namespace auth {
 

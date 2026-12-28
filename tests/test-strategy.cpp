@@ -158,7 +158,6 @@ void check_form(const Ran& ran, const std::string& format, const Case& expected)
   CHECK(ran.exit_ == expected.exit_);
   CHECK(declares({"strategy", "backtest"}, ran.exit_, expected.code_));
   const auto failed = !expected.code_.empty();
-  // The words are sorted before anything is said: a usage error comes alone.
   const bool usage = expected.code_.rfind("usage.", 0) == 0;
   if (format == "json") {
     const auto lines = lines_of(ran.out_);
@@ -293,7 +292,6 @@ TEST_CASE("the backtest takes the program's measures from atlc and refuses a spe
   const auto ran =
     run({"strategy", "backtest", "other.toml", "params.lookback=3", "--fills", "f.csv", "--equity", "e.csv"});
   REQUIRE(ran.exit_ == 0);
-  // The success reply's fields, and the atlc that built it.
   const auto done = reply_of(ran.out_);
   CHECK(done.at("atlc").as_string() == "0.0.0-9000");
   std::set<std::string> keys;
@@ -397,7 +395,6 @@ TEST_CASE("the backtest refuses --fills and --equity naming one file before anyt
       "--fills and --equity name the same file: " + fills
     );
   }
-  // Nothing ran and nothing was written.
   CHECK(fake.args("check").empty());
   CHECK(slurp("kept.csv") == "kept\n");
   CHECK(!std::filesystem::exists("new.csv"));
@@ -417,20 +414,17 @@ TEST_CASE("a program as the target: settings only, the spec null, paths against 
   const auto reply = reply_of(ran.out_);
   CHECK(reply.at("spec").is_null());
   CHECK(reply.at("program").as_string() == dir + "/dip.atls");
-  // Without a spec, a setting missing from the command line is reported with no place.
   const auto bare = run({"strategy", "backtest", "../dip.atls"});
   CHECK(bare.exit_ == 2);
   CHECK(code_of(bare.out_) == "spec.invalid");
   CHECK(
     reply_of(bare.out_).at("error").as_object().at("message").as_string().find("give the closes") != std::string::npos
   );
-  // A spec that names no program, and one that cannot be read.
   spit("none.toml", "[bars]\nfile = 'x.csv'\n");
   CHECK(code_of(run({"strategy", "backtest", "none.toml"}).out_) == "spec.invalid");
   const auto missing = run({"strategy", "backtest", "missing.toml"});
   CHECK(missing.exit_ == 2);
   CHECK(reply_of(missing.out_).at("errors").as_array().at(0).at("code").as_string() == "unreadable");
-  // strategy is not a setting on the command line.
   CHECK(code_of(run({"strategy", "backtest", "../s.toml", "strategy.x=1"}).out_) == "spec.invalid");
 }
 
@@ -483,16 +477,13 @@ TEST_CASE("a program with a run spec: the spec's settings apply to it, and the s
     CHECK(error.at("file").as_string() == dir + "/specs/other.toml");
     CHECK(error.at("line").as_int64() == 2);
   }
-  // `strategy` keeps its own type check when a program is given.
   spit("specs/typed.toml", "strategy = 3\n[bars]\nfile = 'bars.csv'\n");
   CHECK(code_of(run({"strategy", "backtest", "dip.atls", "specs/typed.toml"}).out_) == "spec.invalid");
   CHECK(checks() == before);
-  // Without a program, the spec must name one.
   const auto alone = run({"strategy", "backtest", "specs/shared.toml"});
   CHECK(alone.exit_ == 2);
   CHECK(code_of(alone.out_) == "spec.invalid");
   CHECK(message(alone).find("no `strategy") != std::string::npos);
-  // Two programs are refused, naming them; a mistyped setting read as the spec says what a setting is.
   const auto two = run({"strategy", "backtest", "dip.atls", "params.lookback=3", "two.atls"});
   CHECK(two.exit_ == 2);
   CHECK(code_of(two.out_) == "usage.bad_value");
@@ -529,7 +520,6 @@ TEST_CASE("strategy new: the name rules with atlc's reserved names") {
     CHECK(strategy_new({name, "--dir", dir.path().string()}).exit_ == 0);
   }
   CHECK(strategy_new({std::string(64, 'a'), "--dir", dir.path().string()}).exit_ == 0);
-  // Nothing was written for a refused name.
   std::size_t files = 0;
   for (const auto& entry : std::filesystem::directory_iterator(dir.path())) {
     (void)entry;
@@ -871,7 +861,6 @@ TEST_CASE("strategy evaluate emits each replay as an event and replies with the 
   const auto args = fake.args("driver");
   CHECK(std::find(args.begin(), args.end(), "evaluate.method=grid") != args.end());
   CHECK(std::find(args.begin(), args.end(), "grid.lookback=10,20") != args.end());
-  // A summary key the table declares: every key the driver may give is one.
   const auto table = cmdatl::Table(cmdatl::command_list());
   const auto* evaluate = table.resolve({"strategy", "evaluate"}).command_;
   for (const auto& key : cmdatl::EVALUATE_SUMMARY) {
@@ -937,7 +926,6 @@ TEST_CASE("strategy evaluate: a broken line protocol, a stop or no report is rep
     CHECK(reply.at("error").as_object().at("message").as_string() == message);
     CHECK(reply.at("replays").as_int64() == replays);
   }
-  // A refusal of the settings before any replay is exit 2, with the driver's next.
   const FakeAtlc refusing(
     evaluation(
       {R"({"stopped":{"code":"evaluate.refused","message":"no window fits","next":"give a shorter windows.length"}})"}
@@ -955,9 +943,7 @@ TEST_CASE("strategy evaluate: a broken line protocol, a stop or no report is rep
 TEST_CASE("an interruption while strategy evaluate streams stops its driver, keeps the lines and answers 130") {
   const Watchdog watchdog("interrupted evaluation", 60);
   const FakeAtlc fake(evaluation({replay_line(0)}) + "driver pid\ndriver touch streaming\ndriver block\n");
-  // A real SIGINT to this thread, noted by cmdatl's handler, once the driver has printed its line (the stand-in
-  // driver is a test build's hook, so the command runs in this process). For the case's length SIGINT is unblocked
-  // here and noted; on every way out the helper is joined, then the disposition, the mask and the note restored.
+  // A real SIGINT to this thread; on every way out the disposition, the mask and the note are restored.
   struct Interrupting {
     struct sigaction saved_{};
     sigset_t mask_{};
@@ -1035,12 +1021,10 @@ TEST_CASE("cache clean clears each build under its lock and nothing else, never 
   spit(built / "lock", "");
   spit(built / "src" / "program.hpp", "#pragma once\n");
   std::filesystem::create_directory_symlink(outside / "keep", built / "build" / "link");
-  // A build another process holds.
   const auto held = drivers / "Dip-fedcba9876543210";
   std::filesystem::create_directories(held / "build");
   spit(held / "lock", "");
   spit(held / "build" / "driver", "x");
-  // Not builds: one without a lock, a name cmdatl does not make, and a link named as a build.
   std::filesystem::create_directories(drivers / "Dip-00000000000000aa" / "build");
   std::filesystem::create_directories(drivers / "models" / "build");
   spit(drivers / "models" / "lock", "");
@@ -1055,8 +1039,7 @@ TEST_CASE("cache clean clears each build under its lock and nothing else, never 
   CHECK(reply.at("in_use").as_int64() == 1);
   CHECK(reply.at("ignored").as_int64() == 3);
   CHECK(reply.at("failed").as_array().empty());
-  // The build keeps its folder and its lock file itself (a waiting build gets the same file); its contents are gone,
-  // and the link's target is untouched.
+  // The folder and its lock file stay: a waiting build gets the same file.
   struct stat lock_after{};
   REQUIRE(::stat((built / "lock").c_str(), &lock_after) == 0);
   CHECK(lock_after.st_dev == lock_before.st_dev);
@@ -1138,7 +1121,6 @@ TEST_CASE("cache dir names the cache, and cache size counts each folder's files 
   const auto& backtests = reply.at("backtests").as_object();
   CHECK(backtests.at("bytes").as_int64() == 10);
   CHECK(backtests.at("entries").as_int64() == 2);
-  // A missing folder is empty, not an error.
   for (const auto* missing : {"calendars", "tokens"}) {
     const auto& folder = reply.at(missing).as_object();
     CHECK(folder.at("bytes").as_int64() == 0);
@@ -1146,8 +1128,7 @@ TEST_CASE("cache dir names the cache, and cache size counts each folder's files 
     CHECK(!folder.contains("error"));
   }
   CHECK(reply.at("bytes").as_int64() == 110);
-  // A folder that cannot be read fails the reply instead of counting as empty, even for one value (root reads it
-  // anyway: then nothing to check).
+  // Root reads the folder anyway: then nothing to check.
   const auto locked = root / "backtests" / "a1b2c3";
   ::chmod(locked.c_str(), 0);
   if (::access(locked.c_str(), R_OK) != 0) {

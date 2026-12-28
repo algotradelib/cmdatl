@@ -1,9 +1,5 @@
 #pragma once
 
-// The command path on a built-in broker's account: the logins read in this process, as `cmdatl run` reads them, and the
-// two sessions a run builds (`account/builtin.hpp`). Included by `src/accounts.cpp` alone, which `main` hands to
-// `cmdatl::run`, so no other translation unit of the binary compiles a broker's client.
-
 #include "../account/builtin.hpp"
 #include "../auth/login.hpp"
 #include "../brokers/derive.hpp"
@@ -18,7 +14,7 @@
 namespace cmdatl {
 
 /**
- * @brief A built-in broker's setup for `broker_command_reply` (see `broker_command.hpp`).
+ * @brief A built-in broker's setup for `broker_command_reply`.
  * @tparam Client The broker's blocking client.
  */
 template <typename Client>
@@ -60,7 +56,6 @@ public:
     if (const auto mismatch = read_builtin_logins<Client>(config, documents, trading, account, market, effective)) {
       return error_reply(Exit::FAILED, "auth.account_mismatch", *mismatch, ACCOUNT_MISMATCH_NEXT);
     }
-    // A whole order is sent as without it, and cmdatl refuses a whole target for a fractional holding itself.
     if constexpr (builtin::fractional_asked<algotradelib::BrokerTraits<Client>>) {
       trading.fractional_ = true;
     }

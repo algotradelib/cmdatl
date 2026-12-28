@@ -1,14 +1,9 @@
-// A run on a broker's account in process: `run_account` with the library's mock client standing in for the broker,
-// the wall clock replaced by the mock market's (each slice of a wait moves the market), each run in a forked child
-// with a fixture operator file naming a KIS demo account, its stdout captured, under a watchdog.
-
 #include "broker-folders.hpp"
 #include "paper-support.hpp"
 #include "run-strategy.hpp"
 #include "support.hpp"
 
-// A broker folder's adapter over the library's mock broker (`tests/fixtures/adapters/mockbroker`), as a run's driver
-// includes one before the folder's part of the run.
+// Before user_account.hpp, which uses the adapter's namespace.
 #include "adapter/adapter.hpp"
 
 #include <algotradelib/krx>
@@ -340,7 +335,6 @@ private:
   atl::FlowBuckets flow_;
 };
 
-// The mask keeps the trades visible to the library's source, and adds none to a stream without them.
 static_assert(atl::is_trade_stream<cmdatl::driver::MaskedStream<TradeStream>>, "MaskedStream hides the trades");
 static_assert(!atl::is_trade_stream<cmdatl::driver::MaskedStream<WorkerStream>>, "MaskedStream invents trades");
 
@@ -426,7 +420,6 @@ struct BookProgram : runtest::Program {
   static constexpr bool reads_top_of_book = true;
 };
 
-// The mask keeps the books visible to the library's source; any stream but none carries notices.
 static_assert(atl::is_depth_stream<cmdatl::driver::MaskedStream<BookStream>>, "MaskedStream hides the books");
 static_assert(
   atl::is_depth_stream<cmdatl::driver::MaskedStream<BookAndTradeStream>> &&
@@ -953,7 +946,6 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
     CHECK(held_at_start(ran, "005930") == "0");
     const auto placed = events_of(ran, "placed");
     REQUIRE(placed.size() == 1);
-    // Withdrawn at the signal: its end names the placement, nothing filled, the cancellation acknowledged.
     CHECK(events_of(ran, "filled").empty());
     const auto ended = events_of(ran, "ended");
     REQUIRE(ended.size() == 1);
@@ -961,7 +953,6 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
     CHECK(ended.front().at("quantity").as_string() == "1");
     CHECK(ended.front().at("cancel_acknowledged").as_bool());
     CHECK(ended.front().at("acknowledged").as_bool());
-    // The heartbeat names what the loop last read, each with its time.
     const auto beats = events_of(ran, "heartbeat");
     REQUIRE(!beats.empty());
     CHECK(beats.front().contains("phase"));
@@ -972,7 +963,6 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
     CHECK(ran.reply_.at("owed_at_end").as_array().empty());
     CHECK(ran.reply_.at("holdings_at_end").as_object().at("005930").as_string() == "0");
     CHECK(ran.reply_.at("holdings_at_end_error").is_null());
-    // The account's journal, kept for the next run.
     CHECK(std::filesystem::exists(kis_account_dir(fixture) / "journal.jsonl"));
     if (!stream) {
       CHECK(start.at("order_stream").is_null());
@@ -980,8 +970,7 @@ TEST_CASE("an account run places at its first decision, withdraws on a signal, a
       CHECK(!beats.front().contains("order_stream"));
       CHECK(!beats.front().contains("trade_stream"));
       CHECK(events_of(ran, "order_stream").empty());
-      // Asked where there is none (Toss, a broker folder): the start says so with a fixed reason, and so does the
-      // heartbeat.
+      // Toss and a broker folder have no order stream to ask for.
       json::object none;
       cmdatl::driver::stream_start_fields("none", cmdatl::driver::NO_FOLDER_STREAM, none);
       CHECK(none.at("order_stream").as_string() == "none");
@@ -1032,7 +1021,6 @@ TEST_CASE("an account run with trades places nothing until every lane is acknowl
       REQUIRE(!refused.empty());
       CHECK(refused.front().at("reason").as_string() == reason);
     }
-    // The start, the heartbeat and the end say the trades' state; a give-up is said once, under a fixed code.
     REQUIRE(!ran.events_.empty());
     CHECK(ran.events_.front().at("trade_stream").as_string() == "starting");
     const auto said = events_of(ran, "trade_stream");
@@ -1054,7 +1042,6 @@ TEST_CASE("an account run with trades places nothing until every lane is acknowl
       CHECK(ends.front().at("trade_stream").as_string() == "gave_up");
     }
   }
-  // The library's fixed reasons, each under its code; any other text is `failed`.
   CHECK(
     std::string(cmdatl::driver::trade_stream_reason("Kiwoom refused the trade registration (REG of 0B)").code_) ==
     "refused"
@@ -1188,7 +1175,6 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
         CHECK(line.at("bids").as_array().at(0).as_array().at(0).as_string() == "70000");
         CHECK(line.at("valid_until").is_null());
       } else {
-        // A failed open is said once, and the run goes on.
         const auto stopped = events_of(ran, "depth_record");
         REQUIRE(stopped.size() == 1);
         CHECK(stopped.front().at("reason").as_string() == "open");
@@ -1214,8 +1200,7 @@ TEST_CASE("an account run with books places only on ready books, says a bar with
 }
 
 TEST_CASE("an account run on minute bars warms up on the minutes so far and places on a live bar") {
-  // Started at 09:05:30 with a warm-up of ten bars: the first read holds five closed minutes, fed as history; the run
-  // decides on the tenth, the 09:09 minute, at the first poll after it ends, polling bars every ten seconds.
+  // From 09:05:30 the first read holds five closed minutes; the run decides on the tenth, the 09:09 minute.
   PaperFixture fixture;
   fixture.write_config(kis_config());
   fixture.arm();
@@ -1233,8 +1218,7 @@ TEST_CASE("an account run on minute bars warms up on the minutes so far and plac
 }
 
 TEST_CASE("an account run refuses a minute decision whose boundary reads cross into the next session") {
-  // Both phases permitted. The 08:58 pre-open minute decides at the first poll after 08:59; the boundary's calendar read
-  // before the placement ends at 09:00:01, in the regular session: refused there, nothing sent.
+  // The 08:58 minute decides, and the calendar read before the placement ends at 09:00:01, in the regular session.
   PaperFixture fixture;
   fixture.write_config(kis_config() + "phases = [\"pre_open\", \"open\"]\n");
   fixture.arm();
@@ -1363,9 +1347,7 @@ TEST_CASE("an account run refuses to start with an order resting anywhere on the
 }
 
 TEST_CASE("an account run withdraws only its own order at a signal and names the orders it did not place") {
-  // Once the run's own buy rests, two orders arrive as from the broker's app, far below the market: one on the run's
-  // symbol, one on another. The signal comes half a minute later, after the run has listed them; just before it, the
-  // journal is made unreadable when `unreadable` says so.
+  // Two orders as from the broker's app, once the run's own buy rests; the signal comes half a minute later.
   const auto run_beside_app_orders = [](const PaperFixture& fixture, bool unreadable) {
     atl::mock::Market* market = nullptr;
     atl::BlockingSession<atl::mock::MockClient>* app = nullptr;
@@ -1432,8 +1414,7 @@ TEST_CASE("an account run withdraws only its own order at a signal and names the
   REQUIRE(ends.size() == 1);
   CHECK(ends.front().at("left_resting") == ran.reply_.at("left_resting"));
 
-  // With the journal unreadable nothing can be shown to be the run's or another's: nothing is withdrawn, and the run
-  // ends unknown with nothing named.
+  // With the journal unreadable no order can be shown to be the run's.
   PaperFixture broken;
   broken.write_config(kis_config());
   broken.arm();
@@ -1503,8 +1484,7 @@ TEST_CASE("an account run holding more than its cap sells only by one order that
   CHECK(guard_refused(ran) >= 1);
   CHECK(ran.held_after_.at("005930").as_string() == "3");
 
-  // To the cap, with room for 2 shares an order: one sell of 2.
-  // A fresh account: real brokers never give one number twice a day, as fresh mock markets do.
+  // Room for 2 shares an order, on a fresh account: fresh mock markets give the same order numbers again.
   PaperFixture fixture_2;
   fixture_2.arm();
   fixture_2.write_config(capped_config("200000"));
@@ -1513,8 +1493,7 @@ TEST_CASE("an account run holding more than its cap sells only by one order that
   CHECK(ran.exit_ == 0);
   CHECK(placed_sells(ran) == std::vector<std::string>{"2"});
 
-  // Flat, with room for 3 shares an order: one sell of 3.
-  // A fresh account: real brokers never give one number twice a day, as fresh mock markets do.
+  // Room for 3 shares an order, on a fresh account: fresh mock markets give the same order numbers again.
   PaperFixture fixture_3;
   fixture_3.arm();
   fixture_3.write_config(capped_config("300000"));
@@ -1523,8 +1502,7 @@ TEST_CASE("an account run holding more than its cap sells only by one order that
   CHECK(ran.exit_ == 0);
   CHECK(placed_sells(ran) == std::vector<std::string>{"3"});
 
-  // To the cap, with room for 1 share an order: no order fits, and nothing is placed.
-  // A fresh account: real brokers never give one number twice a day, as fresh mock markets do.
+  // Room for 1 share an order: none fits. On a fresh account: fresh mock markets give the same order numbers again.
   PaperFixture fixture_4;
   fixture_4.arm();
   fixture_4.write_config(capped_config("100000"));
@@ -1576,7 +1554,7 @@ TEST_CASE("the start's holdings sum every row of an instrument, are 0 without on
 }
 
 namespace {
-// A session whose holdings and working orders the test sets, for the books' gate's evidence.
+/** @brief A session whose holdings and working orders the test sets. */
 struct EvidenceSession {
   using Caps = void;
   using BrokerTag = atl::BlockingSession<atl::mock::MockClient>::BrokerTag;
@@ -1783,7 +1761,6 @@ TEST_CASE("a KIS run reads KRX's tape on every config it builds on demo and on r
     CHECK(effective.number_ == "87654321-01");
     CHECK(!BuiltinBrokerTest::trading(broker).is_demo_);
     CHECK(BuiltinBrokerTest::trading(broker).market_tape_ == atl::kis::MarketTape::KRX);
-    // The account's own session reads the market data.
     CHECK(!BuiltinBrokerTest::market(broker));
     CHECK(market_data == "own, KRX");
   }
@@ -1821,7 +1798,6 @@ TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from
   CHECK(
     cmdatl::brokers::order_route_of<atl::BrokerTraits<atl::alpaca::AlpacaBlockingClient>>() == atl::Venue::UNSPECIFIED
   );
-  // Both assumptions show in status and on the start line; KIS, which states both, shows none.
   CHECK(
     cmdatl::account_assumptions<atl::BlockingSession<atl::kiwoom::KiwoomBlockingClient>>() ==
     json::array{"trading_day_from_bars", "holdings_valuation_only"}
@@ -1836,7 +1812,6 @@ TEST_CASE("a Kiwoom account states its holdings scope and reads KRX's tape, from
     proves_day<atl::kiwoom::KiwoomBlockingClient> && !proves_day<atl::kis::KisBlockingClient>,
     "only the session of a broker without a calendar proves its day"
   );
-  // A login stored before cmdatl learned the account is refused with the login to run again.
   KiwoomBroker unnamed;
   CHECK(unnamed.identify(
     json::object{}, config, {R"({"appkey":"fake-key","secretkey":"fake-secret","demo":true})"}, effective, market_data
@@ -1861,19 +1836,16 @@ TEST_CASE("an Alpaca account's number comes from its login, its paper keys save 
       config, {login}, trading, account, market, effective
     );
   };
-  // auth login stores the number Alpaca names; a login stored before that is refused with what to run.
   const auto old_login = read(paper);
   REQUIRE(old_login);
   CHECK(old_login->find("run cmdatl auth login --broker alpaca --env demo again") != std::string::npos);
   const std::string numbered =
     R"({"key_id":"fake-key","secret_key":"fake-secret","demo":true,"account_number":"PA0000000001"})";
   CHECK(!read(numbered));
-  // The operator file's number, when written, must be the login's.
   config.number_ = "PA0000000002";
   CHECK(read(numbered));
   config.number_ = "PA0000000001";
   CHECK(!read(numbered));
-  // A live login in a demo file is refused before anything is sent.
   CHECK(read(R"({"key_id":"fake-key","secret_key":"fake-secret","demo":false,"account_number":"PA0000000001"})"));
   {
     config.number_.clear();
@@ -1968,7 +1940,6 @@ TEST_CASE("a Binance account is its key and its name, and its run trades the USD
   auto effective = config;
   REQUIRE(!cmdatl::read_builtin_logins<Client>(config, {login}, trading, account, market, effective));
   CHECK(effective.number_ == "main");
-  // A real login is read for a real account, and only for it.
   auto real = login;
   real.replace(real.find("true"), 4, "false");
   CHECK(cmdatl::read_builtin_logins<Client>(config, {real}, trading, account, market, effective));
@@ -2115,7 +2086,6 @@ TEST_CASE(
   CHECK(ends.append(line("c-2", cancel, Outcome::ACCEPTED, "10", std::nullopt, "2")));
   // Unbooked, partly filled: its terminal row capped the fill at 4, and holdings showed it.
   CHECK(ends.append(line("e-2", place, Outcome::CONFIRMED, "10", "4", "2")));
-  // Booked from its history row.
   CHECK(ends.append(line("e-3", place, Outcome::PENDING, "2", "4", "")));
   CHECK(ends.append(line("e-3", place, Outcome::ACCEPTED, "2", "4", "3")));
   auto booked = line("e-3", place, Outcome::CONFIRMED, "2", "6", "3");
@@ -2127,7 +2097,6 @@ TEST_CASE(
   record->fee_estimated_ = true;
   booked.run_ = record;
   CHECK(ends.append(booked));
-  // Held for the operator: no end.
   CHECK(ends.append(line("e-4", place, Outcome::PENDING, "1", "6", "")));
   CHECK(ends.append(line("e-4", place, Outcome::HELD, "1", "6", "")));
   std::vector<json::object> events;
@@ -2178,8 +2147,7 @@ TEST_CASE(
   CHECK(ends.lost());
   ends.drain(collect);
   CHECK(events.empty());
-  // A later read of the journal that finds a damaged line, as the order poll reads it: the runner gets the same replay,
-  // and a closing line after it is not reported.
+  // A damaged line found by a later read, as the order poll reads it.
   cmdatl::driver::NotifyingJournal later(journal);
   CHECK(later.replay().unreadable_lines_ == 0);
   CHECK(later.append(line("e-8", place, Outcome::PENDING, "1", "6", "")));
@@ -2291,7 +2259,6 @@ TEST_CASE("a fee in its own currency is stated from the order's history row, and
   CHECK(events[0].at("fee_estimated") == true);
   CHECK(!events[0].contains("fee_currency"));
 
-  // A line the file did not take states nothing.
   events.clear();
   atl::runner::FileJournal second(path, "binance:real:binance");
   REQUIRE(!second.open());
@@ -2484,7 +2451,6 @@ TEST_CASE("a run on a broker folder's account reads its own login, bound to the 
   fixture.write_config(folder_config("missing", "", (project.root() / "missing").string()));
   CHECK(code() == "adapter.not_found");
 
-  // The operator's file names a broker folder's path for a name that is not built in, and only then.
   text = folder_config("acme", "", acme.string());
   text.erase(text.find("adapter"), text.find("env") - text.find("adapter"));
   fixture.write_config(text);
@@ -2538,7 +2504,6 @@ TEST_CASE("a run on a broker folder's account checks the operator file's options
     CHECK(error.at("line").to_number<std::int64_t>() == line);
     CHECK(std::string(error.at("message").as_string()).find(says) != std::string::npos);
   }
-  // A folder declaring none takes none.
   const auto plain = project.folder("plain", BROKER_TOML);
   auto config = folder_config("plain", "", plain.string());
   fixture.write_config(config.replace(config.find("\n[limits]"), 0, "[account.options]\nexchange = \"KO\"\n"));
@@ -2733,8 +2698,7 @@ TEST_CASE("the boundary cancels only an order recorded today under its whole ref
   substituted.secondary_ = "other-branch";
   CHECK(!guarded.cancel(substituted, whole));
   CHECK(guarded.not_owned() == 4);
-  // The day turns between the proof and the send: while the rule reads, after the listing, or after the record is read
-  // (during the lock check). Refused each time.
+  // The day turns while the rule reads, after the listing, or during the lock check.
   inner.reshape_ = {};
   for (const int step : {0, 1, 2}) {
     REQUIRE(guarded.working_orders());
@@ -2896,23 +2860,19 @@ TEST_CASE("a broker folder's run checks the login the adapter connects with agai
   CHECK(failed.at("error").at("code") == "auth.account_mismatch");
   CHECK(json::serialize(failed).find("SECRET-TOKEN-123") == std::string::npos);
 
-  // The operator file, read again by the driver, names another folder than the one it was built from, or none that
-  // exists: refused before the adapter connects (a login it cannot use would answer auth.account_mismatch).
+  // A login `connect` cannot use would answer auth.account_mismatch: the refusal comes before it.
   const std::string fixtures = std::string(CMDATL_SOURCE_DIR) + "/tests/fixtures/adapters/";
   fixture.write_config(folder_config("mockbroker", "", fixtures + "limited/adapter"));
   CHECK(identify_child(fixture, R"({"fail":"x"})", number).at("error").at("code") == "unsupported.broker");
   fixture.write_config(folder_config("mockbroker", "", fixtures + "none"));
   CHECK(identify_child(fixture, R"({"fail":"x"})", number).at("error").at("code") == "unsupported.broker");
-  // The same folder written another way is the same folder.
   fixture.write_config(folder_config("mockbroker", "", fixtures + "mockbroker/adapter/../adapter"));
   CHECK(identify_child(fixture, R"({"account":"acct-1"})", number).empty());
 
-  // The operator file's number is a pin.
   fixture.write_config(folder_config("mockbroker", "acct-2"));
   CHECK(identify_child(fixture, R"({"account":"acct-1"})", number).at("error").at("code") == "auth.account_mismatch");
   CHECK(identify_child(fixture, R"({"account":"acct-2"})", number).empty());
 
-  // The operator file's options reach connect: this adapter takes its account from an option.
   auto text = folder_config("mockbroker");
   fixture.write_config(text.replace(text.find("\n[limits]"), 0, "[account.options]\naccount = \"acct-9\"\n"));
   CHECK(identify_child(fixture, R"({"account":"acct-1"})", number).empty());
@@ -3049,8 +3009,7 @@ TEST_CASE("a broker folder's driver connects only with the options cmdatl run ch
   fixture.arm();
   auto text = folder_config("mockbroker");
   fixture.write_config(text.replace(text.find("\n[limits]"), 0, "[account.options]\naccount = \"acct-9\"\n"));
-  // The file changed after the check (other options, or options where none were checked): refused before connect,
-  // which would have answered auth.account_mismatch for this login.
+  // A login `connect` cannot use would answer auth.account_mismatch: the refusal comes before it.
   for (
     const auto& given :
     std::vector<std::vector<std::string>>{{"run.options={\"account\":\"acct-8\"}"}, {"run.options={}"}}
@@ -3064,7 +3023,6 @@ TEST_CASE("a broker folder's driver connects only with the options cmdatl run ch
   auto [exit, reply] =
     driver_child(fixture, CMDATL_DRIVER_MOCKBROKER, R"({"fail":"x"})", {"run.options={\"account\":\"acct-9\"}"});
   CHECK(reply.at("error").at("code") == "auth.account_mismatch");
-  // Options checked where the file now has none.
   fixture.write_config(folder_config("mockbroker"));
   std::tie(exit, reply) =
     driver_child(fixture, CMDATL_DRIVER_MOCKBROKER, R"({"fail":"x"})", {"run.options={\"account\":\"acct-9\"}"});
@@ -3082,7 +3040,6 @@ TEST_CASE("a broker folder's driver connects only with the options cmdatl run ch
     cmdatl::runs::driver_args("d", "r1", false, "{}", "demo", {"x=y"}) ==
     std::vector<std::string>{"d", "run.id=r1", "x=y"}
   );
-  // Given twice: a usage error.
   std::tie(exit, reply) =
     driver_child(fixture, CMDATL_DRIVER_MOCKBROKER, R"({"fail":"x"})", {"run.options={}", "run.options={}"});
   CHECK(reply.at("error").at("code") == "usage.bad_value");

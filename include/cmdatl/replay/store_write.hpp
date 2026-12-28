@@ -1,14 +1,5 @@
 #pragma once
 
-// Writing fetched bars into the Parquet store `bars.source = "store"` reads, in its layout and by its rule:
-// `<root>/bars/source=S/interval=I/symbol=SYM/bars.parquet`, the columns `source, interval, symbol, ts, stamp, open,
-// high, low, close, volume, adj_close, currency, basis, fetched_at`, prices DECIMAL(22,8) and volume DECIMAL(28,8),
-// every version kept. A bar is appended when its `ts` is new or any value differs from the latest stored version (null
-// equal to null); the file is rewritten whole under the symbol directory's `.lock`, held across the read, the
-// comparison and the rename, so two writers never lose each other's versions. Eight decimals hold a coin's units and a
-// price below one won; a file written with four (DECIMAL(18,4) and DECIMAL(24,4)) reads the same values, and takes
-// eight when a rewrite adds a version.
-
 #include "./replay.hpp"
 
 #include <algotradelib/core>
@@ -85,7 +76,7 @@ inline bool fits_decimal(const std::string& text, std::size_t whole, std::size_t
 
 #if defined(CMDATL_DUCKDB)
 /**
- * @brief Writes one fetched series into the store as the version fetched at `fetched_at_us`; see the file comment.
+ * @brief Writes one fetched series into the store as the version fetched at `fetched_at_us`.
  * @param root The store's root.
  * @param source The source (the broker folder's name).
  * @param interval The interval's name (`1d`).
@@ -103,8 +94,7 @@ inline StoredSeries store_series(
   if (!store_symbol(symbol)) {
     throw std::invalid_argument("the symbol '" + symbol + "' cannot be a directory of the store");
   }
-  // The root as the spec names it; below it, each directory made one at a time, none of them a link: a link would
-  // write outside the store.
+  // None below the root may be a link, which would write outside the store.
   std::filesystem::create_directories(root);
   std::filesystem::path dir(root);
   for (const auto& part : {std::string("bars"), "source=" + source, "interval=" + interval, "symbol=" + symbol}) {

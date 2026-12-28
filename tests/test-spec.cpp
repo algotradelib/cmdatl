@@ -1,6 +1,3 @@
-// Run settings (`strategy/spec.hpp`): the file read by toml++, command-line settings typed by key, each key's rule,
-// and the rules against the program's facts, ported from atlc's run-spec tests.
-
 #include "./paper-support.hpp"
 #include "./support.hpp"
 
@@ -287,7 +284,6 @@ TEST_CASE("values are checked key by key, each error at its file and line") {
   CHECK(mixed.errors_[0].rfind(FILE_PATH + ":2: ", 0) == 0);
   CHECK(has(mixed.errors_[1], FILE_PATH + ":3: `replay.from`: write a date"));
   CHECK(mixed.errors_[2].rfind(FILE_PATH + ":4: ", 0) == 0);
-  // Every key's error, not only the first, each at its line.
   const auto parsed = spec("strategy = \"m.atls\"\nfoo = 1\n[replay]\ncash = 0\nshorts = \"yes\"\n");
   REQUIRE(parsed.errors_.size() == 3);
   CHECK(parsed.errors_[0].rfind(FILE_PATH + ":2: ", 0) == 0);
@@ -366,7 +362,6 @@ TEST_CASE("numbers that are not decimals are refused, as are dates and times wri
     INFO(value << ": " << e);
     CHECK(has(e, "write a date or a time as a string"));
   }
-  // In an array too.
   CHECK(has(one_error("[bars]\nfiles = [\"a\", 0x10]\n"), "write a decimal number"));
 }
 
@@ -531,7 +526,6 @@ TEST_CASE("command-line values are typed by their key, never read as TOML values
   CHECK(has(cli_error("run.id=r0123456789ab"), "unknown setting `run.id`"));
   CHECK(has(cli_error("build.algotradelib=/opt"), "cmdatl builds against the algotradelib it was built with"));
   CHECK(cli_error("replay.cash=1e8").empty());
-  // A relative path is read against the working directory.
   const ScratchDir dir;
   const InDir here(dir.path());
   CHECK(cli_value("bars.file=bars.csv") == (dir.path() / "bars.csv").string());
@@ -660,7 +654,6 @@ TEST_CASE("a broker folder's history names the folder in the spec file, and runs
   const auto r = resolve({parsed.entries_, line}, p);
   REQUIRE(r.errors_.size() == 1);
   CHECK(has(r.errors_.front(), "`bars.adapter` names C++ that cmdatl compiles and runs"));
-  // A fetch takes a market-price rule and a DuckDB directory of the spec's own, as any backtest does.
   CHECK(run(folder("adapter = \"v\"\n", "fill_header = \"r.hpp\"\nfill_function = \"f\"\n"), p).errors_.empty());
   CHECK(run(folder("adapter = \"v\"\n", "[build]\nduckdb = \"duck\"\n"), p).resolved_.duckdb_ == "/specs/duck");
   const auto store =
@@ -704,7 +697,6 @@ TEST_CASE("a built-in broker's history takes its word and an interval it serves 
   const auto crypto = run(built_in("upbit", "interval = \"4h\"\n"), p);
   REQUIRE(crypto.errors_.empty());
   CHECK(crypto.arg("replay.market") == std::optional<std::string>("crypto"));
-  // An evaluation fetches as a backtest does.
   sp::Resolved evaluated;
   CHECK(sp::resolve({spec(built_in("kiwoom")).entries_}, p, evaluated, false, sp::Purpose::EVALUATE).empty());
 }
@@ -764,8 +756,6 @@ TEST_CASE("a broker folder's options are flat, typed by its broker.toml on the c
   CHECK(options("", {}, {}, text).empty());
   CHECK(text == "{}");
 
-  // Each refused at its place, never with a login's text: undeclared (also when none is), of another type, outside the
-  // choices, a command-line word that is not of its type, a required one missing.
   const std::vector<std::tuple<std::string, std::vector<std::string>, std::string>> refused{
     {"exchange = \"XX\"\n", {},
       "/specs/s.toml:10: `bars.options.exchange` is one of \"US\", \"KO\" (broker.toml), not \"XX\""},
@@ -796,7 +786,6 @@ TEST_CASE("a broker folder's options are flat, typed by its broker.toml on the c
     INFO(errors.front());
     CHECK(has(errors.front(), says));
   }
-  // The options' JSON is a driver argument, bounded as the others are.
   const auto large = options("exchange = \"US\"\n", {"bars.options.code=" + std::string(4100, 'x')}, five, text);
   REQUIRE(large.size() == 1);
   CHECK(has(large.front(), "/specs/s.toml:4: the broker folder's options make more than 4096 bytes of JSON"));
@@ -804,7 +793,6 @@ TEST_CASE("a broker folder's options are flat, typed by its broker.toml on the c
   REQUIRE(none.size() == 1);
   CHECK(has(none.front(), "(it declares none)"));
 
-  // Flat scalars only, and only beside a broker folder's history.
   CHECK(has(one_error(base + "[bars.options.deep]\nx = 1\n"), "[bars.options] holds options"));
   CHECK(
     has(one_error(base + "list = [\"a\"]\n"), "`bars.options.list` is a string, a number or a boolean, not an array")
@@ -819,8 +807,7 @@ TEST_CASE("a broker folder's options are flat, typed by its broker.toml on the c
   REQUIRE(beside.errors_.size() == 1);
   CHECK(has(beside.errors_.front(), "the command line: `bars.options.exchange` applies to"));
 
-  // A table in place of an option is refused, empty or not; an empty [bars.options] is kept, never lost: beside a folder
-  // it gives no options (so a required one is missing), beside a built-in source or a broker's account it is refused.
+  // An empty [bars.options] is kept: beside a folder it gives no options, elsewhere it is refused.
   CHECK(has(one_error(base + "history = {}\n"), "`bars.options.history`: [bars.options] holds options"));
   CHECK(has(one_error(base + "[bars.options.typo]\n"), "`bars.options.typo`: [bars.options] holds options"));
   CHECK(has(cli_error("bars.options=x"), "[bars.options] holds options"));
@@ -925,7 +912,6 @@ TEST_CASE("a market-price rule is a build setting, never a driver argument") {
   CHECK(has(r.resolved_.fill_header_, "rules/close.hpp"));
   CHECK_FALSE(r.arg("replay.fill_header"));
   CHECK_FALSE(r.arg("replay.fill_function"));
-  // replay.fill names the library's rule, a driver argument that builds nothing.
   const auto preset = run(WIDE_SPEC + "[replay]\nfill = \"decision-close\"\n", plain);
   REQUIRE(preset.errors_.empty());
   CHECK(preset.arg("replay.fill") == std::optional<std::string>("decision-close"));
@@ -951,7 +937,6 @@ TEST_CASE("a market-price rule comes from the spec file, not the command line") 
   CHECK(has(r.errors_.front(), "not on the command line"));
   CHECK(has(r.errors_[2], "`build.order_stream`"));
   CHECK(has(r.errors_.back(), "`build.trade_stream`"));
-  // The order stream from the file: compiled in, never a driver argument; off by default.
   const auto plain = resolve({file.entries_}, single());
   const auto streamed = resolve({spec(WIDE_SPEC + "[build]\norder_stream = true\n").entries_}, single());
   REQUIRE(streamed.errors_.empty());
@@ -966,8 +951,6 @@ TEST_CASE("a market-price rule comes from the spec file, not the command line") 
   CHECK(traded.resolved_.trade_stream_);
   CHECK(traded.resolved_.undefined_flow_);
   CHECK(traded.resolved_.args_ == plain.resolved_.args_);
-  // The depth stream and its record: the spec file's, the record only with the stream; undefined books reach the
-  // driver, which decides for the compiled program.
   const auto depth_line =
     resolve({file.entries_, cli({"build.depth_stream=true", "record.depth=true"}, errors)}, single());
   REQUIRE(depth_line.errors_.size() == 2);
@@ -1017,8 +1000,7 @@ TEST_CASE("the program's header: read against the spec, a regular file the inclu
     CHECK(has(r.errors_.front(), file + ":2"));
     CHECK(has(r.errors_.front(), "is not a regular file"));
   }
-  // A regular file whose path the include cannot quote, or whose trigraph a compiler may read as `#` or `\`; a line
-  // break is refused with any control character.
+  // Two paths an include cannot quote, and two whose trigraph a compiler may read as `#` or a backslash.
   for (const auto* name : {"a\"b.hpp", "a\\b.hpp", "good?\?=.hpp", "good?\?/.hpp"}) {
     spit(dir.path() / name, "#pragma once\n");
   }
@@ -1050,7 +1032,6 @@ TEST_CASE("measures: C++ names in order, from the spec file only, never a driver
   CHECK_FALSE(listed.arg("measures"));
   CHECK(run("measures = \"calmar\"\n" + WIDE_SPEC, single()).resolved_.measures_ == std::vector<std::string>{"calmar"});
   CHECK(plain.resolved_.measures_.empty());
-  // Each refusal at the key's line.
   std::string many = "[";
   for (int k = 0; k < 65; ++k) {
     many += (k == 0 ? "\"m" : ", \"m") + std::to_string(k) + "\"";
@@ -1142,7 +1123,6 @@ TEST_CASE("data values map to files checked against the program") {
   CHECK(ok.arg("data.level.time_format") == std::optional<std::string>("yyyymmdd"));
   REQUIRE(ok.arg("data.level.file"));
   CHECK(ok.arg("data.level.file")->back() != '/');
-  // Unmapped, undeclared, and a program without data {}.
   CHECK(has(run(WIDE_SPEC, program).errors_.front(), "reads data `level`: map it to a file"));
   const auto other = run(WIDE_SPEC + "[data.level]\nfile = \"a.csv\"\n[data.vix]\nfile = \"b.csv\"\n", program).errors_;
   REQUIRE(other.size() == 1);
@@ -1164,7 +1144,6 @@ TEST_CASE("data values map to files checked against the program") {
       .errors_.front(),
     "reads one value of `level` for the program"
   ));
-  // Keys of the wrong shape or kind.
   CHECK(has(one_error("[data.level]\nlayout = \"tall\""), "one of \"long\", \"wide\""));
   CHECK(has(one_error("[data.level]\ntimezone = \"Asia/Seoul\""), "a fixed offset"));
   CHECK(has(one_error("[data.level]\nfiles = \"a.csv\""), "[data.NAME] takes file, layout"));
@@ -1392,8 +1371,7 @@ TEST_CASE("the driver's arguments are bounded and only ever settings' keys") {
   const auto too_many = run(many, universe);
   REQUIRE(too_many.errors_.size() == 1);
   CHECK(has(too_many.errors_.front(), "more than 1000"));
-  // Whatever is given, the arguments' keys are settings' keys: never the driver's own run.id, output.fills or
-  // output.equity.
+  // Never the driver's own run.id, output.fills or output.equity.
   const auto every = run(
     WIDE_SPEC +
       "[replay]\nmarket = \"kr\"\ncash = 1\n[orders]\ntype = \"limit\"\noffset = 0.01\n[instruments]\na = \"A\"\n",
@@ -1468,7 +1446,6 @@ TEST_CASE("atlc check --info's object is read only when every field cmdatl uses 
   const auto error = read(failed);
   REQUIRE(error);
   CHECK(!error->ok_);
-  // Each field broken in turn, hostile values included.
   std::vector<std::pair<std::string, boost::json::object>> broken;
   const auto with = [&broken, &object](const std::string& name, const std::function<void(boost::json::object&)>& f) {
     auto o = object();
@@ -1807,7 +1784,6 @@ TEST_CASE("an evaluation's keys: only for strategy evaluate, the grid typed by t
     evaluate("measures = [\"calmar\"]\n" + WIDE_SPEC + "[evaluate]\nobjective = \"measures.calmar\"\n");
   CHECK(measured.errors_.empty());
   CHECK(measured.arg("evaluate.objective") == std::optional<std::string>("measures.calmar"));
-  // One spec measure written as a string is a measure too.
   CHECK(
     evaluate("measures = \"calmar\"\n" + WIDE_SPEC + "[evaluate]\nobjective = \"measures.calmar\"\n").errors_.empty()
   );
@@ -1819,7 +1795,6 @@ TEST_CASE("an evaluation's keys: only for strategy evaluate, the grid typed by t
   CHECK(has(
     grid_error("[grid]\nlookback = [1]\n[grid.entry]\nfrom = 1\nto = 2\n"), "gives `grid.entry.from`, `.to` and `.step`"
   ));
-  // An evaluation fetches as a backtest does.
   const auto fetch = evaluate(
     "[bars]\nsource = \"vendor\"\nadapter = \"/a\"\ncount = 10\nstore_root = \"/s\"\n[replay]\nmarket = \"kr\"\n"
   );
@@ -1906,7 +1881,6 @@ TEST_CASE("walk-forward's keys: lengths of one kind in periods or spans; a grid 
       .errors_.at(0),
     "stdin paths are evaluate.method = \"grid\"'s"
   ));
-  // Under another method each key of [walk_forward] is refused.
   const auto other = evaluate(WIDE_SPEC + lengths);
   REQUIRE(other.errors_.size() == 2);
   CHECK(has(other.errors_[0], "`walk_forward.train` is for evaluate.method = \"walk-forward\""));
@@ -2053,7 +2027,6 @@ TEST_CASE("windows and bootstrap keys: lengths in periods or spans; each method 
     grid_error(windows.substr(WIDE_SPEC.size()) + "length = 20\n[grid]\nlookback = [1, 2]\n"),
     "replays one parameter set"
   ));
-  // A method's table under another method, and both tables refused outside an evaluation.
   CHECK(has(grid_error("[windows]\nlength = 20\n"), "`windows.length` is for evaluate.method = \"windows\""));
   CHECK(has(
     evaluate(

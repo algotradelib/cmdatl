@@ -1,8 +1,5 @@
 #pragma once
 
-// A broker folder's adapter for tests whose client states no trading calendar, no working-order listing and no
-// reference data: the run driver must compile against it and refuse it at start.
-
 #include <algotradelib/mock>
 
 #include <memory>

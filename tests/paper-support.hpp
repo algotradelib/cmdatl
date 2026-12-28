@@ -1,8 +1,5 @@
 #pragma once
 
-// A mock account in a scratch directory for the tests: the operator's file, its bars and the state root, with
-// CMDATL_CONFIG and XDG_STATE_HOME pointed at them while the fixture lives (never at the real home).
-
 #include "./support.hpp"
 
 #include <cmdatl/account/account.hpp>

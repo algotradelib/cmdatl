@@ -1,10 +1,5 @@
 #pragma once
 
-// What the library states about a built-in broker, read from its traits at compile time, beside cmdatl's own facts
-// (`core/builtins.hpp`): demo or not, the tape setting and the login's loader; and the binary's catalog of them, defined
-// in `src/catalog.cpp` (the one unit that reads the library's list; a driver never calls it).
-// Includes only the facts and the library, so the catalog links no inline function a test builds with its hooks.
-
 #include "../core/builtins.hpp"
 
 #include <algotradelib/broker>
@@ -92,8 +87,7 @@ constexpr const builtin::Facts& facts_of() {
     row->market_ == "kr" || algotradelib::BrokerCaps<Client>::has_calendar_sessions,
     "a builtin::FACTS row outside the kr market needs a client that states its session hours (has_calendar_sessions)"
   );
-  // cmdatl names no venue where the broker sends an unnamed order where it sends a named one (KIS: KRX; Toss: nowhere
-  // in particular); a broker that needs one named gets KRX, which it must route to.
+  // KIS sends an unnamed venue to KRX, and Toss to none in particular; a broker that needs one named gets KRX.
   constexpr auto route = order_route_of<Traits>();
   static_assert(
     route == unnamed ?

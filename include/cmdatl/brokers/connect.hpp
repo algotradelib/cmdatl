@@ -1,9 +1,5 @@
 #pragma once
 
-// A built-in broker as a backtest's bar source: the connection `replay::fetch_main` takes, in the shape a broker folder's
-// `connect` returns. The fetch reaches the session only through `replay::BarsOnly`; the account bound is the traits'
-// `no_account()` where they declare one (it cannot trade), else `Account{}`, chosen generically.
-
 #include "./derive.hpp"
 #include "./stores.hpp"
 

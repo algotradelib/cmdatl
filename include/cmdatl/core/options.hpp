@@ -1,10 +1,5 @@
 #pragma once
 
-// A broker folder's options: what its `broker.toml` declares (`[[options]]`), and the values a run spec's
-// `[bars.options]` or the operator's `[account.options]` give, checked against the declarations before anything is
-// built and without running the adapter. Flat scalars only and no defaults; the adapter receives them as a JSON
-// object's text, typed as declared.
-
 #include "./toml.hpp"
 
 #include <boost/json.hpp>

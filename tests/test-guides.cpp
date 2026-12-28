@@ -1,6 +1,3 @@
-// The guides and skills: `cmdatl guide`, the skills' files, the words they share with the help and the docs, the agent
-// guide's session run as written on a mock account, and its KIS procedure on the stand-in for a broker's account.
-
 #include "./broker-support.hpp"
 #include "./order-support.hpp"
 
@@ -179,7 +176,6 @@ TEST_CASE("each skill's frontmatter is the open format's and its body is short a
     }
     CHECK(ascii);
   }
-  // No other skill is shipped unchecked.
   std::size_t folders = 0;
   for (const auto& entry : std::filesystem::directory_iterator(ROOT / "skills")) {
     CHECK(std::filesystem::exists(entry.path() / "SKILL.md"));
@@ -386,7 +382,7 @@ TEST_CASE("a run whose reply is lost before its driver started exits 1: nothing 
 
 TEST_CASE("the agent guide's session runs as written and each reply holds what the guide says") {
   const auto session = block_after(skill("agent"), "## A session", "```sh");
-  // The walkthrough this case checks, line for line: a changed walkthrough changes this case in the same commit.
+  // The walkthrough this case checks, line for line.
   const std::vector<std::string> expected{
     "cmdatl status",
     "cmdatl env",
@@ -560,7 +556,7 @@ TEST_CASE("the agent guide's KIS procedure runs as written on a broker's account
   const auto at = agent.find("## Orders on a broker's account");
   REQUIRE(at != std::string::npos);
   const auto section = agent.substr(at, agent.find("\n## ", at + 1) - at);
-  // The procedure's command lines, in its numbered steps' order: a changed procedure changes this case too.
+  // The procedure's command lines, in its numbered steps' order.
   std::vector<std::string> steps;
   const std::regex command("`(cmdatl [^`]*)`");
   for (const auto& line : lines_of(section)) {

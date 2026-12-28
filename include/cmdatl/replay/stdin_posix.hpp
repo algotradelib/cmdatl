@@ -1,7 +1,5 @@
 #pragma once
 
-// Reading standard input on macOS and Linux, included by stdin.hpp.
-
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>

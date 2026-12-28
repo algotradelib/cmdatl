@@ -265,9 +265,7 @@ void set_params(Strategy& strategy, const Settings& s) {
     }
     params.emplace_back(param.first, value);
   }
-  // A generated `set` stores the value, then checks every bound with the values so far, so a bound on another
-  // parameter (`real<upper=entry> exit`) could refuse a value the next one makes valid. Every value is set first,
-  // whatever the checks say, then set again: the second pass checks every bound against the final values.
+  // Set twice: a bound on another parameter may refuse a value that the next one makes valid.
   for (const auto& param : params) {
     try {
       strategy.set(param.first, param.second);

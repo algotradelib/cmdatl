@@ -1,10 +1,3 @@
-// Writes the header that carries the run driver's sources inside cmdatl: each file as an array of string literals of at
-// most 16 KiB, every byte that is not plain printable ASCII (and every quote, backslash and question mark) written as a
-// three-digit octal escape, so any bytes survive and no literal outgrows a compiler's limit.
-//
-// Usage: embed OUTPUT NAME=SOURCE...
-// NAME is the file's path in the driver's source directory; SOURCE is the file to read.
-
 #include <cstddef>
 #include <cstdio>
 #include <fstream>

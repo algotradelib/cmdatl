@@ -1,6 +1,3 @@
-// Logins from environment variables. Its own executable: it changes the environment. Every value is fake; nothing
-// reaches a broker.
-
 #include "./broker-folders.hpp"
 #include "./support.hpp"
 

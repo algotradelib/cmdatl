@@ -1,7 +1,5 @@
 #pragma once
 
-// Handing logins to a driver on macOS and Linux, included by credential_pipe.hpp.
-
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -150,7 +148,6 @@ public:
       return lifted;
     }
     std::size_t written = 0;
-    // As above: a full pipe is an error.
     const int error = ::fcntl(ends[1], F_SETFL, O_NONBLOCK) != 0 ?
       errno :
       write_whole(ends[1], payload->data(), payload->size(), written);
@@ -191,8 +188,7 @@ inline DriverFailure become_driver(
     envp.push_back(const_cast<char*>(entry.c_str()));
   }
   envp.push_back(nullptr);
-  // The stops are blocked from the last check through the exec: one arriving in between stays pending, and the
-  // driver receives it once it has noted its own handlers (`handle_signals` unblocks them).
+  // Blocked through the exec: a stop in between stays pending until the driver's `handle_signals` unblocks it.
   const sigset_t stops = stop_signals();
   sigset_t before;
   ::sigprocmask(SIG_BLOCK, &stops, &before);
@@ -200,7 +196,6 @@ inline DriverFailure become_driver(
     ::sigprocmask(SIG_SETMASK, &before, nullptr);
     return {DriverFailure::Kind::INTERRUPTED};
   }
-  // A broker's logins on descriptor 3, staged last so no build child inherited them.
   if (logins != nullptr) {
     const auto payload = sys::frame_credentials(*logins);
     const int staged = payload ? sys::stage_credentials(*payload) : EMSGSIZE;

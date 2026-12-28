@@ -1,6 +1,3 @@
-// Fractions of a share in the order commands: the command path on Alpaca's client, against a loopback server standing in
-// for Alpaca. Every login here is made up.
-
 #include "./broker-support.hpp"
 #include "./local_https_server.hpp"
 

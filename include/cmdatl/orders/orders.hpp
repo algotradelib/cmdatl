@@ -1,15 +1,5 @@
 #pragma once
 
-// The order commands: `order plan`, `order place`, `order cancel`, `order reconcile` and `order release`, as reply
-// builders on an open account.
-//
-// Every one of them, in this order: its arguments by their grammar before the account opens; the account opened under
-// its lock; on the mock account one simulated second, whose market events are the reply's `events`; its own checks; an interrupt noted
-// before once() is called answers exit 130; the journal checked to be the file the account opened and opened as the
-// one writer; once() or release(); the view read again for the reply's `owed`, which only enriches a result already
-// known.
-// Nothing places or cancels except through once().
-
 #include "../account/account.hpp"
 #include "../account/broker_desk.hpp"
 #include "../account/reads.hpp"
@@ -203,8 +193,7 @@ inline sending::OnceConfig once_config(const OperatorConfig& config, algotradeli
   once.confirmation_timeout_ = std::chrono::minutes(10);
   once.refuse_unjournaled_orders_ = true;
   once.market_ = account_market(config);
-  // Every order command takes up the account's current run; none is opened here, and no transfer is applied (only
-  // cmdatl run --resume applies them).
+  // None is opened here, and only `cmdatl run --resume` applies transfers.
   if (once.limits_.run_budget_) {
     algotradelib::runner::RunOpening opening;
     opening.resume_ = true;
@@ -323,7 +312,6 @@ inline Reply from_once(const sending::OnceResult& result, json::object body) {
   const auto exit = result.exit_ == sending::OnceExit::REFUSED ? Exit::REFUSED : Exit::UNKNOWN;
   body["reason"] = result.reason_;
   if (!result.code_.empty()) {
-    // A setting of the operator's file the run cannot take: nothing was sent.
     return with_body(error_reply(Exit::FAILED, result.code_, result.detail_, result.next_), std::move(body));
   }
   auto reply = coded(exit, once_code(result.exit_, result.reason_), result.detail_, std::move(body));
@@ -794,8 +782,7 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
     account.desk().session(), account.config().scope(), instrument_of(account.market(), plan->symbol_), plan->target_,
     plan->limit_, journal_size(account), account.market().currency_
   );
-  // Its age on the live clock, after the snapshot's reads and just before it is used: it bounds admission, not the
-  // broker's receipt.
+  // Its age just before use bounds admission, not the broker's receipt.
   const auto age = nanos(account.desk().live_now()) - plan->sim_;
   const auto ttl =
     std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::seconds(account.config().limits_.plan_ttl_))
@@ -839,7 +826,6 @@ Reply place_reply(const Invocation& invocation, BasicAccount<Desk>& account, Out
   }
   sys::kill_point("order.before_once");
   if (interrupted()) {
-    // The plan is used and nothing was sent: a new plan works.
     return finish(account, interrupted_before_send(std::move(body)), plan->symbol_);
   }
   sending::OnceResult result;

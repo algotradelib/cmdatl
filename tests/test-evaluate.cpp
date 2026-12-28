@@ -1,8 +1,3 @@
-// Many replays in one driver (include/cmdatl/replay/evaluate.hpp, loops.hpp): the index order, the lines, the choice of
-// the best, the runner on threads (order, the waiting-line bound, stops that join every thread), and the methods
-// windows, walk-forward and bootstrap. The `[threads]` cases also
-// run under ThreadSanitizer (a build with `-fsanitize=thread`, `test-replay "[threads]"`), so the program here keeps its
-// state per instance; the few atomics below are what the tests observe.
 #include <cmdatl/replay/evaluate.hpp>
 
 #include "./run-strategy.hpp"
@@ -366,7 +361,6 @@ TEST_CASE("evaluate: one set's line carries the single backtest's report on one 
     "{\"summary\":{\"method\":\"grid\",\"jobs\":1,\"param_sets\":1,\"invalid\":0,\"tried\":1,\"replays\":1,"
     "\"paths\":null,\"failed\":0,\"objective\":null,\"direction\":null,\"best\":null}}"
   );
-  // Without a grid: one replay, params {}.
   const auto plain = drive(on_csv(file, {"param.k=2"}));
   CHECK(
     lines_of(plain.out_).front() == "{\"index\":0,\"params\":{},\"window\":null,\"path\":null,\"report\":" + flat + "}"
@@ -693,7 +687,6 @@ TEST_CASE("evaluate: a broken stdin stream prints the stop line naming its line 
   // The first path's line stands before the stop line.
   const auto first = on_stdin(std::get<0>(cases[0]), {"bars.path_column=path"});
   CHECK(lines_of(first.out_).at(0).rfind("{\"index\":0,", 0) == 0);
-  // One backtest does not read standard input.
   const auto single = drive({"bars.source=stdin", "bars.symbol=AAA", "instrument.x=AAA"});
   CHECK(single.exit_ == 1);
   CHECK(single.err_.find("bars.source = stdin is read by an evaluation") != std::string::npos);
@@ -978,7 +971,6 @@ TEST_CASE("loops: windows in periods are the library's folds rolling and expandi
   CHECK(summary.at("uncovered_from") == json::value("2024-02-07"));
   CHECK(summary.at("length").as_int64() == 10);
   CHECK(summary.at("warmup").as_int64() == 2);
-  // Without windows.summary the lines are the output: no summary of them.
   CHECK(!summary.contains("summary"));
   CHECK(summary.at("halted").as_int64() == 0);
   const auto expanding = drive<Holder>(
@@ -1046,7 +1038,6 @@ TEST_CASE("loops: windows.summary gives the statistics named of each figure and 
       ",\"measures\":{\"points\":{\"defined\":5,\"null\":0,\"max\":30,\"q25\":15,\"mean\":20,\"q05\":11,\"median\":20}}}"
     ) != std::string::npos
   );
-  // An unknown or malformed name, or one named twice, is refused before any replay.
   for (
     const auto& [names, message] :
     {std::pair<std::string, std::string>{"mean,q5", "windows.summary names no statistic: 'q5'"},
@@ -1404,8 +1395,7 @@ TEST_CASE("loops: walk-forward refuses what fits no fold and lengths past the ca
     json::value("give walk_forward.train and walk_forward.test both as periods or both as spans")
   );
   CHECK(refusal(run("1", "5")).at("message") == json::value("walk_forward.train is 2 periods or more, not 1"));
-  // Anchored on a Sunday before Monday's first bar, a day's training holds none: refused whatever the sets, even when
-  // the bounds refuse every one (no set's warm-up then checks it).
+  // Anchored on a Sunday before Monday's first bar, a day's training holds none.
   const auto weekdays = dir.write("weekdays.csv", days_of(20240108, 30, true));
   for (const auto* grid : {"grid.k=-1,-2", "grid.k=1,2"}) {
     INFO(grid);
@@ -1420,7 +1410,6 @@ TEST_CASE("loops: walk-forward refuses what fits no fold and lengths past the ca
     CHECK(empty.at("message") == json::value("fold 0: the training window holds 0 bars, fewer than 2"));
     CHECK(empty.at("next") == json::value("give a longer walk_forward.train"));
   }
-  // Folds times sets plus the tests past the cap is refused before any replay.
   std::string many = "grid.k=1";
   for (int k = 2; k <= 1000; ++k) {
     many += "," + std::to_string(k);
@@ -1576,9 +1565,7 @@ TEST_CASE("loops: bootstrap joins blocks and rebuilds whole bars") {
   // Chained changes end at 200 + 100 and 60 + 10; the drawn prices at 200 and 60.
   CHECK(equity(held({"bootstrap.join=differences"}), 1) == 100000 - 200 - 600 + 300 + 700);
   CHECK(equity(held({"bootstrap.join=levels"}), 1) == 100000 - 200 - 600 + 200 + 600);
-  // Whole bars: a market buy decided on bar 1 fills at bar 2's open, here bar 1's (150, 210, 140, 200) joined to the
-  // close 200 by each join, at a commission of 10 %; the equity is 100000 less the open and its commission plus the
-  // last close.
+  // A market buy decided on bar 1 fills at bar 2's open, here bar 1's joined to the close 200, at a 10 % commission.
   runtest::script() = runtest::Script{};
   runtest::script().decisions_[2] = runtest::Decision{1, "1", true};
   const auto bars = dir.write(
@@ -1619,14 +1606,12 @@ TEST_CASE("loops: bootstrap joins blocks and rebuilds whole bars") {
   const auto levels = bought({"bootstrap.join=levels"});
   CHECK(value(levels, 1, "commission_paid") == 15);
   CHECK(equity(levels, 1) == 100035);
-  // A limit buy at 1.5 times bar 1's close, 300, fills at the limit against bar 2's rebuilt low, 280; a flat bar at
-  // 400 would not fill it.
+  // A limit of 300 fills against bar 2's rebuilt low, 280; a flat bar at 400 would not fill it.
   runtest::script().decisions_[2] = runtest::Decision{1, "1.5"};
   const auto limited = bought({"orders.type=limit"});
   CHECK(line_of(limited, 1).at("report").at("executions") == 1);
   CHECK(equity(limited, 1) == 100000 - 300 - 30 + 400);
-  // A market-price rule of one's own runs on the paths, said in warnings: here the market buy fills at bar 2's
-  // rebuilt close, 400, with a commission of 40.
+  // The market buy fills at bar 2's rebuilt close, 400, with a commission of 40.
   runtest::script().decisions_[2] = runtest::Decision{1, "1", true};
   const auto ruled = drive<runtest::Program>(
     on_csv(
@@ -1640,8 +1625,7 @@ TEST_CASE("loops: bootstrap joins blocks and rebuilds whole bars") {
   );
   CHECK(summary_of(ruled).at("warnings") == json::parse("[{\"code\":\"fill_rule_on_paths\"}]"));
   CHECK(equity(ruled, 1) == 100000 - 400 - 40 + 400);
-  // Open points: a limit buy at bar 2's opening price (the program's fifth bar) fills at the path's rebuilt open, 300;
-  // the history's open there, 180, lies below that bar's rebuilt low and would not fill.
+  // The path's rebuilt open is 300; the history's open, 180, lies below that bar's rebuilt low and would not fill.
   runtest::script().decisions_ = {{5, runtest::Decision{1, "1"}}};
   std::vector<std::string> session{
     "bars.source=csv", "bars.file=" + bars, "bars.symbol_column=symbol", "instrument.x=AAA", "bars.open_point=true",
@@ -1658,8 +1642,7 @@ TEST_CASE("loops: bootstrap joins blocks and rebuilds whole bars") {
   CHECK(equity(points, 0) == 100000 - 180 - 18 + 100);
   CHECK(equity(points, 1) == 100000 - 300 - 30 + 400);
   runtest::script() = runtest::Script{};
-  // Chained changes whose low alone falls below zero fail the path before it is replayed, counted as failed and null:
-  // bar 1 (90, 95, 5, 90) drawn again from the path's close 90, 90 + x - 100, gives (80, 85, -5, 80).
+  // Bar 1 (90, 95, 5, 90) drawn again from the path's close 90 gives (80, 85, -5, 80): a low below zero.
   const auto falls = drive<runtest::Program>(on_csv(
     dir.write(
       "falls.csv",
@@ -1730,7 +1713,6 @@ TEST_CASE("loops: one job and four print the same bytes for every method", "[thr
     const auto many = drive<Holder>(four);
     INFO(args.back() << one.out_ << one.err_);
     REQUIRE(one.exit_ == 0);
-    // The windows' summary is compared too.
     CHECK((args.back().rfind("windows.summary=", 0) != 0 || one.out_.find("\"q05\":") != std::string::npos));
     auto expected = one.out_;
     expected.replace(expected.find("\"jobs\":1,"), 9, "\"jobs\":4,");
@@ -1760,7 +1742,6 @@ TEST_CASE("loops: bootstrap intervals for the metrics the user names; measures i
   CHECK(total.at("level").to_number<double>() == 0.95);
   CHECK(total.at("defined").as_int64() + total.at("null").as_int64() == 20);
   CHECK(wide95.at("measures.executions").at("defined").as_int64() == 20);
-  // A narrower level nests inside a wider one, around the same median.
   const auto& half = narrow.at("total_return").as_object();
   CHECK(half.at("median") == total.at("median"));
   CHECK(total.at("lower").to_number<double>() <= half.at("lower").to_number<double>());

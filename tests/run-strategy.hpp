@@ -1,8 +1,5 @@
 #pragma once
 
-// A hand-written program with the interface of an atlc-generated strategy, and a loader standing in for the replay
-// module's, for the run's in-process tests and the replay module's own: neither needs atlc.
-
 #include <algotradelib/krx>
 #include <cmdatl/driver/run.hpp>
 
@@ -296,7 +293,7 @@ struct SessionProgram : Program {
   static constexpr bool atls_session = true;
   static constexpr bool atls_on_open = true;
   static constexpr bool atls_on_close = true;
-  // A stand-in meets no session edge, as a program on the wrong market's bars would.
+  /** @brief None: a stand-in meets no session edge. */
   std::size_t session_opens() const {
     return 0;
   }

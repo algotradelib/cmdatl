@@ -1,7 +1,5 @@
 #pragma once
 
-// Reading and checking a broker folder or a spec on macOS and Linux, included by user_brokers.hpp.
-
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>

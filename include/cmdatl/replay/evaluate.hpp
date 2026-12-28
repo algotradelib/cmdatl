@@ -682,5 +682,5 @@ int evaluate_main(const Settings& s, Fills& fills_of, const Measures& measures, 
 
 #include "./stdin.hpp"
 
-// The methods `evaluate_main` hands every `evaluate.method` but `grid` to.
+// Last: loops.hpp uses what is defined above.
 #include "./loops.hpp"

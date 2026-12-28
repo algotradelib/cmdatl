@@ -1,10 +1,5 @@
 #pragma once
 
-// The market an account trades, from its broker's row of the facts (`core/builtins.hpp`): `kr` for KIS, the mock and
-// broker folders, `us` for Alpaca, `crypto` for Upbit, `crypto-usdt` for Binance. Every account path takes its
-// instruments, the calendar's country, the currency, the account's day and the phase from here, never from a KRX
-// constant.
-
 #include "../brokers/derive.hpp"
 #include "../core/builtins.hpp"
 #include "../core/time.hpp"

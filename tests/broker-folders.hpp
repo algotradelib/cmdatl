@@ -1,8 +1,5 @@
 #pragma once
 
-// Broker folders for tests: a scratch project directory, private to the user, holding `adapters/<name>/` folders
-// written private to the user, as a user keeps them beside their strategies.
-
 #include "paper-support.hpp"
 #include "support.hpp"
 

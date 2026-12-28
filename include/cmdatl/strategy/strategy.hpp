@@ -480,7 +480,6 @@ inline Reply new_reply(const Invocation& invocation) {
   if (auto refused = write_pair(program, starter->text_, spec, spec_text, invocation.has("force"))) {
     return std::move(*refused);
   }
-  // The paths as typed from the working directory.
   std::error_code cwd_error;
   const auto cwd = std::filesystem::current_path(cwd_error);
   const auto typed = [&](const std::filesystem::path& path) {

@@ -1,8 +1,3 @@
-// `run`: the pure parts (grammars, the cache key, the build's file writes) in process, and the command as a process
-// against the real atlc and algotradelib (tagged `[acceptance][runs]`: they build a driver with CMake, and skip,
-// reported, without CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX). `run` replaces itself with its driver, so it is never run
-// in process.
-
 #include "./broker-folders.hpp"
 #include "./paper-support.hpp"
 #include "./support.hpp"
@@ -112,8 +107,6 @@ TEST_CASE("the market settings a run refuses before anything is built") {
   CHECK(key(true, true, &feed, {"bars.interval=1m", "instrument.x=005930", "instrument.y=000660"}) == "instruments");
   CHECK(key(true, true, &feed, one).empty());
   CHECK(key(false, true, &feed, one).empty());
-  // Books: the key, a broker with a depth stream (none yet), intraday bars for a program reading them, the symbols,
-  // each one the stream takes as the run subscribes it.
   auto depth = *cmdatl::builtin::from_word("kiwoom");
   depth.depth_stream_ = true;
   depth.depth_symbols_ = 1;
@@ -236,8 +229,7 @@ TEST_CASE("an account's market follows its broker's row and a run on Alpaca is r
   CHECK(code_of(ran.out_) == "config.invalid");
   CHECK(ran.out_.find("states no buying power") != std::string::npos);
   CHECK(!std::filesystem::exists(fixture.dir() / "state"));
-  // With a run budget the refusal is lifted; transfers fund the current run, so a new run refuses them, and --resume
-  // needs a budget.
+  // Transfers fund the current run, so a new run refuses them.
   const std::string budgeted =
     "[account]\nbroker = \"alpaca\"\nenv = \"demo\"\nnumber = \"PA0000000001\"\n\n[limits]\nsymbols = [\"SPY\"]\n"
     "position = { SPY = 2 }\norder_value = \"1000\"\ndaily_orders = 3\nbudget = \"500\"\n"
@@ -466,7 +458,6 @@ TEST_CASE("the program's header is in the shape's key by its path and bytes, and
   const auto lookup = [](const std::string& key) {
     return cmdatl::variable(key.c_str());
   };
-  // Without a header, the key a backtest's shape always had.
   const auto plain = shape_of();
   CHECK(
     plain ==
@@ -631,7 +622,6 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
   }
   env = {{"PATH", "/y"}};
   CHECK(build::shape_name("/p/a.atls", "A", "incremental", lookup, "/pkg") == base);
-  // The order stream is its own shape on a broker's account, and changes nothing where it is not built.
   build::Request request{"atlc", "1", "/p/a.atls", "A", "incremental"};
   request.broker_ = "kis";
   const auto polling = build::shape_extras(request);
@@ -639,15 +629,12 @@ TEST_CASE("a shape's key changes with each input it holds, and with nothing else
   const auto streaming = build::shape_extras(request);
   CHECK(polling == std::vector<std::string>{"broker=kis"});
   CHECK(streaming == std::vector<std::string>{"broker=kis", "order_stream"});
-  // So are the trades, which come with the order stream.
   request.trade_stream_ = true;
   CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "order_stream", "trade_stream"});
-  // And the books, which bring their own stream.
   request.order_stream_ = false;
   request.trade_stream_ = false;
   request.depth_stream_ = true;
   CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "depth_stream"});
-  // And a program that trades fractions.
   request.depth_stream_ = false;
   request.fractional_ = true;
   CHECK(build::shape_extras(request) == std::vector<std::string>{"broker=kis", "quantities=fractional"});
@@ -707,7 +694,6 @@ TEST_CASE("the driver's sources are carried inside cmdatl, and only the modules 
     CHECK(path.find("cmdatl/strategy/") == std::string::npos);
     CHECK(path.find("atls/") == std::string::npos);
   }
-  // A file's bytes come back whole.
   for (const auto& file : cmdatl::DRIVER_FILES) {
     if (std::string(file.path_) == "cmdatl/core/runs.hpp") {
       std::string text;
@@ -736,7 +722,7 @@ TEST_CASE("the table's run command: arguments, codes and the schema version") {
   CHECK(cmdatl::usage(*run).rfind("TARGET [SETTING...]", 0) == 0);
   CHECK(run->may_send_);
   CHECK(static_cast<bool>(run->run_config_));
-  // The old subcommands are gone: each word is now run's TARGET.
+  // Each word is run's TARGET.
   for (const auto* gone : {"start", "status", "log", "stop"}) {
     const auto* found = table.resolve({"run", gone}).command_;
     REQUIRE(found != nullptr);
@@ -754,8 +740,6 @@ TEST_CASE("the table's run command: arguments, codes and the schema version") {
   CHECK(cmdatl::check_table(table).empty());
   CHECK(cmdatl::SCHEMA_VERSION == 30);
 }
-
-// --- Processes, against the real atlc and algotradelib ---
 
 namespace {
 
@@ -1019,8 +1003,7 @@ TEST_CASE(
   const auto backtest = fixture.json({"strategy", "backtest", shared().spec("dip"), "--fills", fills.string()});
   REQUIRE(backtest.exit_ == 0);
   const auto expected = backtest_fills(fills);
-  // The conditions that make equality expected, asserted before comparing: bars that trade, every limit inside the
-  // collar and the operator's caps (the spec's offset is 1 %, the collar 5 %, the cap 100,000 shares), enough cash.
+  // What makes equality expected: bars that trade, every limit inside the collar and the caps, enough cash.
   REQUIRE(expected.size() >= 6);
   const auto ran = run_process({shared().spec("dip")});
   INFO(ran.out_);
@@ -1044,7 +1027,6 @@ TEST_CASE(
   const auto at = ran.err_.find(said);
   REQUIRE(at != std::string::npos);
   const std::filesystem::path shape = ran.err_.substr(at + said.size(), ran.err_.find('\n', at) - at - said.size());
-  // The driver's include closure, from the compiler's own dependency files: no CLI11, nothing of cmdatl's cli/ or strategy/ (the layout check's driver row, seen in the real build).
   // Only `<source>.o.d`: on Linux the linker also writes `link.d`, which lists libraries.
   std::size_t read = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(shape / "build")) {
@@ -1221,9 +1203,7 @@ TEST_CASE("run gives its own refusals before anything is built", "[acceptance][r
     CHECK(run_code(other) == "refused.symbol_not_allowed");
   }
   {
-    // A program with session handlers: run gives the driver's own refusal before anything is built, whatever the
-    // settings say, from a spec, with a setting, or with the program as the target. The account is not armed, so the refusal
-    // is shown to come before the operator's checks; the case's own cache shows that nothing was built.
+    // Not armed, so the refusal comes before the operator's checks; the case's own cache shows nothing was built.
     const PaperFixture fixture(run_operator());
     const RunEquipped equipped(equipment->first, equipment->second);
     const ScratchDir cache;
@@ -1264,7 +1244,6 @@ TEST_CASE("run gives its own refusals before anything is built", "[acceptance][r
     const auto plain_message = std::string(plain.reply_.at("error").as_object().at("message").as_string());
     // Refused at the spec (a rule with limit orders) or by the run (a rule at all): either names the rule.
     CHECK(plain_message.find("rule") != std::string::npos);
-    // So is the library's rule, named on the command line: refused by the check the run's driver repeats.
     spit(fixture.dir() / "preset.toml", "strategy = \"plain.atls\"\n" + spec.substr(spec.find('\n')));
     const auto preset = run_process({(fixture.dir() / "preset.toml").string(), "replay.fill=decision-close"});
     INFO(preset.out_);
@@ -1359,8 +1338,7 @@ TEST_CASE("a driver is built against the package it names and no other", "[accep
     SKIP("CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX name no atlc and algotradelib prefix: the run cases did not run");
   }
   const ScratchDir work;
-  // Two installations of the library, each a whole prefix, and a toolchain file that makes the second reachable: a
-  // build that fell back to any package CMake could find would succeed against it.
+  // The toolchain file makes the second prefix reachable: a build that fell back to it would succeed.
   const auto a = work.path() / "a";
   const auto b = work.path() / "b";
   std::filesystem::copy(equipment->second, a, std::filesystem::copy_options::recursive);
@@ -1383,7 +1361,6 @@ TEST_CASE("a driver is built against the package it names and no other", "[accep
   for (const auto* name : {"run-a", "run-b"}) {
     std::filesystem::create_directories(work.path() / name);
   }
-  // Two packages sharing one cache: two shapes, each built against its own.
   REQUIRE(!build::build_driver(request(package_a), work.path() / "run-a", quiet));
   REQUIRE(!build::build_driver(request(package_b), work.path() / "run-b", quiet));
   CHECK(std::filesystem::exists(work.path() / "run-a" / "driver"));
@@ -1407,7 +1384,7 @@ TEST_CASE(
     SKIP("CMDATL_TEST_ATLC and CMDATL_TEST_PREFIX name no atlc and algotradelib prefix: the run cases did not run");
   }
   const auto guide = slurp(std::filesystem::path(CMDATL_SOURCE_DIR) / "skills" / "cmdatl-strategy" / "SKILL.md");
-  // The walkthrough this case checks, line for line: a changed walkthrough changes this case in the same commit.
+  // The walkthrough this case checks, line for line.
   const std::vector<std::string> expected{
     "cmdatl strategy new dip --template mean-reversion",
     "cmdatl strategy reference builtins",
@@ -1428,8 +1405,7 @@ TEST_CASE(
   REQUIRE(made.exit_ == 0);
   CHECK(std::filesystem::exists("dip.atls"));
   auto spec = slurp("dip.toml");
-  // The starter places market orders and names no market: a run refuses it until the guide's block replaces its
-  // last three tables.
+  // The starter names no market: the guide's block replaces its last three tables.
   CHECK(spec.find("type = \"market\"") != std::string::npos);
   CHECK(spec.find("market = ") == std::string::npos);
   const auto reference = fixture.json({"strategy", "reference", "builtins"});
@@ -1550,8 +1526,7 @@ TEST_CASE("the README's quick start runs on the example mock account and its run
   REQUIRE(reconciled.exit_ == 0);
   CHECK(reply_of(reconciled.out_).at("reason").as_string() == "clean");
   CHECK(reply_of(ask({"account"}).out_).at("cash").as_string() == "998980");
-  // The run spec run accepts: it ends clean, every order placed is filled, none is refused, and it trades as the
-  // backtest of the same program and bars does (10 executions).
+  // It trades as the backtest of the same program and bars does (10 executions).
   const auto ran = run_process({"examples/run.toml"});
   INFO(ran.out_ << ran.err_);
   REQUIRE(ran.exit_ == 0);

@@ -1,13 +1,5 @@
 #pragma once
 
-// Run settings: what a program is replayed or run on, read from an optional TOML file (the run spec) and from
-// `KEY=VALUE` words on the command line, checked key by key and then as a whole against the program's facts
-// (`atlc check FILE --info`), and flattened to the `key=value` arguments the replay module (`replay/`) reads.
-//
-// The file is read by toml++; every number keeps the text it was written with (re-read from the file at the value's
-// position), so a rate such as 0.00015 reaches the replay as an exact decimal. A command-line value is typed by its
-// key, never read as TOML: `instruments.stock=005930` is the string 005930.
-
 #include "../account/operator.hpp"
 #include "../brokers/derive.hpp"
 #include "../core/builtins.hpp"
@@ -117,13 +109,10 @@ inline const std::string INTERVAL_FORM = "a number and one of s, m, h, d, w, mo 
  */
 inline const std::vector<Key>& keys() {
   static const std::vector<std::string> csv{"csv"};
-  // A long CSV's keys, from a file or standard input.
   static const std::vector<std::string> long_csv{"csv", "stdin"};
   static const std::vector<std::string> wide{"wide"};
   static const std::vector<std::string> store{"store"};
-  // A broker folder's name as bars.source: the bars fetched through its adapter into the store.
   static const std::vector<std::string> folder{"folder"};
-  // A built-in broker's word as bars.source: the same fetch through its client, with no folder or options.
   static const std::vector<std::string> fetching{"folder", "builtin"};
   static const std::vector<std::string> csv_or_folder{"csv", "stdin", "folder", "builtin"};
   static const std::vector<std::string> store_or_folder{"store", "folder", "builtin"};
@@ -973,8 +962,7 @@ inline std::optional<Error> check(Entry& e) {
   const auto bad = [&e](const std::string& what) {
     return Error::at(e.origin_, "`" + e.key_ + "` is " + what + ", not " + e.value_.describe());
   };
-  // A string must be UTF-8 (a command-line word need not be, and it is written into run.json) and hold no control
-  // character.
+  // A command-line word need not be UTF-8, and it is written into run.json.
   const auto refusal = [&e](const Value& v) -> std::optional<Error> {
     if (v.type_ != Value::Type::STR) {
       return std::nullopt;
@@ -1039,11 +1027,10 @@ inline std::optional<Error> check(Entry& e) {
       "shows it)"
     );
   } else if (e.key_.rfind("data.", 0) == 0 && known("bars." + e.key_.substr(5)) != nullptr) {
-    // The bar keys were `data.*` until [data] was renamed [bars]; an old spec is refused, never read from either.
+    // Bar keys under `data.` are refused, never read as [bars].
     return Error::at(at, "`" + e.key_ + "` moved to `bars." + e.key_.substr(5) + "`: [data] is now [bars]");
   } else if (e.key_ == "bars.options" || e.key_.rfind("bars.options.", 0) == 0) {
-    // A broker folder's options: flat, each checked against its broker.toml's declarations once the folder is read.
-    // An empty [bars.options] is a table only the file can give, kept for its presence.
+    // An empty [bars.options] is kept for its presence.
     if (e.value_.type_ == Value::Type::TABLE && e.key_ == "bars.options" && !at.command_line()) {
       return std::nullopt;
     }
@@ -1165,8 +1152,6 @@ inline std::optional<Error> check(Entry& e) {
       ) {
         return std::nullopt;
       }
-      // bars.source also names a broker folder, whose adapter fetches the bars (found when the backtest starts), or a
-      // built-in broker by its word.
       const bool source = e.key_ == "bars.source";
       if (
         source && e.value_.type_ == Value::Type::STR &&
@@ -1664,7 +1649,6 @@ inline std::vector<Error> resolve(
     return out;
   };
 
-  // The data source, and the keys that belong to it; a broker folder's keys are listed under `folder`.
   const auto source = text("bars.source").value_or(get("bars.store") != nullptr ? "store" : "wide");
   const bool folder = user_broker_name(source);
   const auto* built_in = brokers::find_entry(source);
@@ -1725,8 +1709,6 @@ inline std::vector<Error> resolve(
       }
     }
   } else if (folder) {
-    // The bars of a broker folder's history: its folder, how many, where they are kept, and the market they are quoted
-    // in.
     for (const auto* k : {"bars.adapter", "bars.count", "bars.store_root", "replay.market"}) {
       if (get(k) == nullptr) {
         errors.push_back(
@@ -1744,7 +1726,6 @@ inline std::vector<Error> resolve(
       }
     }
   } else if (built_in != nullptr) {
-    // A built-in broker's history: how many bars, where they are kept, an interval it serves, its row's market.
     const auto& facts = *built_in->facts_;
     for (const auto* k : {"bars.count", "bars.store_root"}) {
       if (get(k) == nullptr) {
@@ -1843,7 +1824,6 @@ inline std::vector<Error> resolve(
       );
     }
   } else if (source == "stdin") {
-    // Read only by an evaluation; one CSV of rows in the long layout, its symbols named once.
     if (purpose != Purpose::EVALUATE) {
       errors.push_back(
         Error::at(
@@ -1876,7 +1856,6 @@ inline std::vector<Error> resolve(
     const auto* e = get(key);
     return e == nullptr ? Error::nowhere(message) : Error::at(e->origin_, message);
   };
-  // replay.fill names a rule the library ships, and a header one of one's own: one rule per backtest.
   if (const auto* e = get("replay.fill"); e != nullptr && e->value_.text() != "next-open") {
     if (get("replay.fill_header") != nullptr || get("replay.fill_function") != nullptr) {
       errors.push_back(
@@ -1897,7 +1876,6 @@ inline std::vector<Error> resolve(
       );
     }
   }
-  // The market-price rule: a header and the function it declares, both or neither.
   const auto* fill_header = get("replay.fill_header");
   const auto* fill_function = get("replay.fill_function");
   if ((fill_header == nullptr) != (fill_function == nullptr)) {
@@ -1934,8 +1912,7 @@ inline std::vector<Error> resolve(
       )
     );
   }
-  // A rule, and a broker folder, are C++ compiled into the driver cmdatl runs, so they come from the spec file, never
-  // the command line.
+  // Compiled into the driver, so they come from the spec file, never the command line.
   for (const auto* k : {"replay.fill_header", "replay.fill_function", "bars.adapter"}) {
     if (const auto* e = get(k); e != nullptr && e->origin_.file_.empty()) {
       errors.push_back(
@@ -2048,8 +2025,7 @@ inline std::vector<Error> resolve(
       }
     }
   }
-  // The market stated, or the one the replay infers (`replay::store_market`): crypto-usdt for the binance-testnet store,
-  // crypto for an Upbit store, kr for a KIS, Kiwoom, Toss or KRX store, else us.
+  // Else the market the replay infers (`replay::store_market`).
   const auto effective_market = [&get]() {
     if (const auto* market = get("replay.market")) {
       return market->value_.text();
@@ -2083,9 +2059,7 @@ inline std::vector<Error> resolve(
       )
     );
   }
-  // A session program's edges come from the market's session window. Only US intraday bars are refused: daylight
-  // saving moves the session an hour, and a file spanning both seasons would meet closes in winter and silently miss
-  // them in summer. A market that meets no edge at all (Korean minute bars read as us) fails the replay instead.
+  // US daylight saving moves the session an hour: a file across both seasons would silently miss the summer's closes.
   if (program.session_ && !daily) {
     const auto* market = get("replay.market");
     if (effective_market() == "us") {
@@ -2109,7 +2083,6 @@ inline std::vector<Error> resolve(
     }
   }
 
-  // Orders: an offset prices a limit, so it needs one, whichever layer set either.
   const auto kind = text("orders.type").value_or("market");
   if (kind != "limit") {
     if (const auto* e = get("orders.offset")) {
@@ -2123,7 +2096,6 @@ inline std::vector<Error> resolve(
     }
   }
 
-  // Instruments.
   std::vector<const Entry*> instruments;
   for (const auto& e : merged) {
     if (e.key_.rfind("instruments.", 0) == 0) {
@@ -2159,7 +2131,6 @@ inline std::vector<Error> resolve(
     );
   }
 
-  // Data: each value of the program's `data {}` mapped to a file, and nothing else mapped.
   std::vector<std::string> mapped;
   for (const auto& e : merged) {
     if (const auto split = data_name_key(e.key_)) {
@@ -2207,7 +2178,6 @@ inline std::vector<Error> resolve(
     }
   }
 
-  // Parameters.
   std::vector<std::pair<std::string, std::string>> params;
   for (const auto& e : merged) {
     if (e.key_.rfind("params.", 0) != 0) {
@@ -2266,7 +2236,6 @@ inline std::vector<Error> resolve(
     params.emplace_back("param." + name, value);
   }
 
-  // An evaluation's keys: an evaluation only, on bars already stored.
   std::vector<std::pair<std::string, std::string>> grid;
   if (purpose != Purpose::EVALUATE) {
     for (const auto& e : merged) {
@@ -2295,7 +2264,6 @@ inline std::vector<Error> resolve(
     const auto listed = errors.size();
     read_grid(merged, program, grid, errors);
     const bool grid_read = errors.size() == listed;
-    // The method's own table only; then what the method needs of the settings and the program.
     const auto method = text("evaluate.method").value_or("grid");
     for (const auto& e : merged) {
       const auto table = e.key_.substr(0, e.key_.find('.'));
@@ -2328,7 +2296,6 @@ inline std::vector<Error> resolve(
     if (method == "windows" && sub_daily && get("windows.warmup") == nullptr) {
       errors.push_back(Error::nowhere("on intraday bars the warm-up is yours to give: set windows.warmup"));
     }
-    // Walk-forward: train and test of one kind; two sets or more, and the objective to choose by.
     std::size_t sets = 1;
     for (const auto& g : grid) {
       sets *= static_cast<std::size_t>(std::count(g.second.begin(), g.second.end(), ',')) + 1;
@@ -2782,8 +2749,7 @@ inline Read flatten(const toml::table& root, const std::string& text, const std:
       }
       const auto key = prefix.empty() ? part : prefix + "." + part;
       if (const auto* inner = node.as_table()) {
-        // An option is never a table, even an empty one; an empty [bars.options] is kept, so a source it does not
-        // belong to refuses it.
+        // An empty [bars.options] is kept, so a source it does not belong to refuses it.
         if (key.rfind("bars.options.", 0) == 0) {
           refuse(node.source(), "`" + key + "`: [bars.options] holds options, each a string, a number or a boolean");
         } else if (key == "bars.options" && inner->empty()) {
@@ -2869,8 +2835,7 @@ inline Read read_text(const std::string& text, const std::string& file) {
   }
   toml::table root;
   try {
-    // Without a source path: toml++ copies one into a shared string in a constructor marked noexcept, so an
-    // allocation failing there would end the process.
+    // No source path: toml++ copies one in a noexcept constructor, where a failed allocation ends the process.
     root = toml::parse(std::string_view(text));
   } catch (const TomlInvariant& error) {
     read.errors_.push_back(Error::file(file, std::string("not TOML this version reads (") + error.what() + ")"));

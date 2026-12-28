@@ -601,7 +601,6 @@ TEST_CASE(
     return text;
   };
 
-  // A limit-order spec whose offset makes pricing refuse, from the file or the command line.
   {
     spit(at("limit.toml"), with("type = \"market\"", "type = \"limit\"\noffset = 0.299999999999999999"));
     const auto report = report_of({at("limit.toml")});
@@ -615,7 +614,6 @@ TEST_CASE(
     spit(at("plain.toml"), with("type = \"market\"", ""));
     CHECK(report_of({at("plain.toml"), "orders.type=limit", "orders.offset=0.299999999999999999"}) == report);
   }
-  // A parameter on the command line, as the file's.
   {
     const auto ran = backtest({"params.lookback=30", at("base.toml")});
     REQUIRE(ran.exit_ == 0);
@@ -625,14 +623,12 @@ TEST_CASE(
     CHECK(reply.at("report") == report_of({at("thirty.toml")}));
     CHECK(reply.at("report") != report_of({at("base.toml")}));
   }
-  // A setting on the command line wins over the file's.
   {
     spit(at("changed.toml"), with("cash = 100000", "cash = 250000"));
     const auto report = report_of({at("base.toml"), "replay.cash=250000"});
     CHECK(report == report_of({at("changed.toml")}));
     CHECK(report.as_object().at("opening_equity").as_string() == "250000");
   }
-  // A program with settings only.
   {
     const InDir here(dir.path() / "work");
     const auto ran = backtest(
@@ -646,7 +642,6 @@ TEST_CASE(
     CHECK(reply.at("program").as_string() == at("base.atls"));
     CHECK(reply.at("report") == report_of({at("base.toml")}));
   }
-  // Two backtests of one program at once.
   {
     const auto twenty = report_of({at("base.toml"), "params.lookback=20"});
     const auto forty = report_of({at("base.toml"), "params.lookback=40"});
@@ -706,7 +701,6 @@ TEST_CASE(
     // A series nothing reads changes no trade.
     CHECK(reply_of(ran.out_).at("report") == report_of({at("base.toml")}));
   }
-  // build.algotradelib is refused.
   {
     spit(at("broken.toml"), spec + "\n[build]\nalgotradelib = \"/nonexistent/prefix\"\n");
     const auto ran = backtest({at("broken.toml")});
@@ -714,7 +708,6 @@ TEST_CASE(
     CHECK(code_of(ran.out_) == "spec.invalid");
     CHECK(ran.out_.find("cmdatl env") != std::string::npos);
   }
-  // A build failure.
   {
     // A compiler that is not there: CMake cannot configure a shape that is new for it.
     const ScopedVariable compiler("CXX", "/nonexistent/c++");
@@ -722,13 +715,11 @@ TEST_CASE(
     CHECK(ran.exit_ == 1);
     CHECK(code_of(ran.out_) == "build.failed");
   }
-  // A replay failure: a parameter outside its bounds.
   {
     const auto ran = backtest({at("base.toml"), "params.lookback=1"});
     CHECK(ran.exit_ == 1);
     CHECK(code_of(ran.out_) == "replay.failed");
   }
-  // A program error.
   {
     spit(at("bad.atls"), "params {\n  int x = ;\n}\n");
     auto bad = spec;
@@ -741,7 +732,6 @@ TEST_CASE(
     CHECK(code_of(ran.out_) == "program.invalid");
     CHECK(reply_of(ran.out_).at("errors").as_array().at(0).as_object().at("line").as_int64() == 2);
   }
-  // A spec error.
   {
     spit(at("typo.toml"), spec + "\n[replay]\ncash = 1\n");
     const auto ran = backtest({at("typo.toml")});
@@ -751,8 +741,6 @@ TEST_CASE(
   }
 }
 
-// Compiled only when CMDATL_TEST_DUCKDB named DuckDB's C library at configure time, so a build without it lists no store
-// case rather than one that always skips.
 #if defined(CMDATL_TEST_DUCKDB)
 TEST_CASE("a store backtest links DuckDB from build.duckdb or DUCKDB_ROOT alone", "[acceptance]") {
   const auto equip = equipment();
@@ -860,8 +848,7 @@ TEST_CASE(
   CHECK(evaluated.at("replays").as_int64() == 2);
   CHECK(evaluated.at("fetched").at("series").as_array().at(0).at("rows").as_int64() == 150);
 
-  // An option from the command line, typed by broker.toml, reaches the adapter (a history of 100 bars), and the driver
-  // is the same build: options are the run's data, not its shape.
+  // Options are the run's data, not the build's shape.
   const auto shape_of = [](const std::string& err) {
     const auto at = err.find("cmdatl: building the backtest's driver for ");
     REQUIRE(at != std::string::npos);
@@ -874,8 +861,6 @@ TEST_CASE(
   REQUIRE(ran.exit_ == 0);
   CHECK(reply_of(ran.out_).at("report").at("bars").as_int64() == 100);
   CHECK(shape_of(ran.err_) == shape);
-  // Options broker.toml does not declare, or of another type, or outside its choices, or a required one missing:
-  // refused before anything is built.
   for (
     const auto& words : std::vector<std::vector<std::string>>{
       {"bars.options.history=1.5"}, {"bars.options.colour=red"}, {"bars.options.exchange=XX"}
@@ -907,8 +892,7 @@ TEST_CASE(
   REQUIRE(ran.exit_ == 0);
   CHECK(reply_of(ran.out_).at("report") == first);
 
-  // Fewer bars than the store holds: the replay is exactly this fetch's bars. Descriptor 3 is held by something else
-  // in this process (as on Linux under ctest): the login reaches the driver anyway, and cmdatl leaves it alone.
+  // Descriptor 3 is held by something else in this process, as on Linux under ctest.
   const int held = ::open("/dev/null", O_RDONLY);
   REQUIRE(held >= 0);
   const int saved = ::fcntl(3, F_DUPFD_CLOEXEC, 10);
@@ -947,9 +931,7 @@ TEST_CASE(
   CHECK(ran.out_.find("SECRET-987") == std::string::npos);
   CHECK(ran.err_.find("SECRET-987") == std::string::npos);
 
-  // A login bound to another folder (the same files in a project cloned elsewhere), and one stored before logins were
-  // bound: refused before the login is handed on. The login is read after the build, and its folder is checked against
-  // the one the driver was built from.
+  // A login bound to another folder, and one stored with no folder.
   const auto copy = project.folder("copy", slurp(fixture / "broker.toml"), slurp(fixture / "adapter.hpp"));
   spit(at("login.json"), login_for(copy, "OTHER-SECRET-1"));
   ran = backtest({at("vendor.toml")});
@@ -961,8 +943,6 @@ TEST_CASE(
   CHECK(code_of(ran.out_) == "auth.adapter_mismatch");
   CHECK((ran.out_ + ran.err_).find("OLD-SECRET-1") == std::string::npos);
 
-  // No folder at the path, no path, the path on the command line, a fill rule beside the login, no login, and a spec
-  // without what the fetch needs.
   const auto other = [&](const std::string& lines) {
     spit(
       at("other.toml"),
@@ -1060,7 +1040,6 @@ TEST_CASE("the replay fixtures recorded from atlc run are strategy backtest's by
   const auto fixture = [&dir](const std::string& file) {
     return with_dir(slurp(replay_fixtures() / file), dir.path().string());
   };
-  // The wide tables at the decision close (`replay.fill`), and limits on the KRX grid with their fills.
   const auto wide = backtest({at("wide.toml")});
   REQUIRE(wide.exit_ == 0);
   REQUIRE(reply_of(wide.out_).at("report") == boost::json::parse(fixture("wide.json")));
@@ -1088,8 +1067,7 @@ TEST_CASE("the replay fixtures recorded from atlc run are strategy backtest's by
   const auto ruled = driver_of(ruled_run.err_);
   REQUIRE(!ruled.empty());
   CHECK(ruled != driver);
-  // A pricing the generated strategy refuses stops the driver before it replays (the run spec refuses it first; this
-  // is a C++ caller's guard).
+  // Reached only by a C++ caller: the run spec refuses it first.
   const auto direct = [&driver, &fixture](const std::string& type, const std::string& offset) {
     auto args = lines_of(fixture("limit.args"));
     args.insert(args.begin(), driver.string());
@@ -1177,9 +1155,7 @@ TEST_CASE("every strategy reference the docs and skills name answers from the re
       }
     }
   }
-  // Each `cmdatl strategy reference` with or without a topic, as written; a topic is atlc's file stem, known only to
-  // the atlc that runs, so only the real one can say each exists.
-  // In a code span, or a fenced line that is the command alone.
+  // A topic is atlc's file stem, known only to the atlc that runs.
   const std::regex named(
     "`cmdatl strategy reference( ([a-z][a-z0-9-]*))?`|^cmdatl strategy reference( ([a-z][a-z0-9-]*))?$"
   );
@@ -1361,8 +1337,7 @@ TEST_CASE("a measure that is not one fails the build in one line", "[acceptance]
   }
 }
 
-// Hidden until atlc's published package has `measures {}` (acceptance.sh fails on a skipped case); run it with
-// CMDATL_TEST_ATLC_MEASURES naming such an atlc: `test-cli "[atls-measures]"`. Then it becomes an acceptance case.
+// Hidden until atlc's published package has `measures {}`: acceptance.sh fails on a skipped case.
 TEST_CASE("a program's measures {} come first in the report, before the run spec's", "[.][atls-measures]") {
   const auto equip = equipment();
   const auto atlc = cmdatl::variable("CMDATL_TEST_ATLC_MEASURES");
@@ -1396,7 +1371,6 @@ TEST_CASE("a program's measures {} come first in the report, before the run spec
   CHECK(measures.at("one").to_number<double>() == 1);
   report.as_object().erase("measures");
   CHECK(report == plain);
-  // A spec measure named like the program's is refused before anything is built.
   const auto clash = backtest({with_measures("clash", "measures = ['one']")});
   CHECK(clash.exit_ == 2);
   CHECK(code_of(clash.out_) == "spec.invalid");
@@ -1404,7 +1378,6 @@ TEST_CASE("a program's measures {} come first in the report, before the run spec
     reply_of(clash.out_).at("error").as_object().at("message").as_string() ==
     "`measures`: \"one\" is the program's own measure"
   );
-  // A program's measure that throws fails the replay as the spec's does, naming it.
   const auto fills = dir.path() / "fills.csv";
   const auto thrower = measured_spec(dir, "thrower", "");
   spit(
@@ -1425,8 +1398,6 @@ TEST_CASE("a program's measures {} come first in the report, before the run spec
       .find("the measure b threw: deliberately") != std::string::npos
   );
   CHECK_FALSE(std::filesystem::exists(fills));
-  // On the loops' wide closes, the example with a measure of its total return: bootstrap gives it an interval, and
-  // walk-forward chooses by it as by total_return.
   const auto source = std::filesystem::path(CMDATL_SOURCE_DIR);
   std::filesystem::copy(source / "tests" / "fixtures" / "loops" / "closes.csv", dir.path() / "closes.csv");
   spit(
@@ -1558,7 +1529,6 @@ TEST_CASE("strategy evaluate windows and bootstrap with atlc: spans; history cou
       reply.at("intervals").at("total_return").at("null").as_int64() ==
     3
   );
-  // Whole bars of a long OHLC CSV, joined by changes: a drawn path is replayed.
   const auto changes = evaluate(
     (source / "examples" / "mean-reversion.toml").string(),
     {"evaluate.method=bootstrap", "bootstrap.join=differences", "bootstrap.seed=7", "bootstrap.block=5",

@@ -198,8 +198,7 @@ inline std::optional<std::string> canonical_document(
       if (!field.default_) {
         return "the field " + field.json_ + " is missing";
       }
-      // A built-in broker's loader gives its own default; a folder's document is read by nothing before the run, so
-      // the default is written into it.
+      // Nothing else gives a folder's document its default, so it is written in.
       if (broker.read_ == nullptr) {
         out[field.json_] = *field.default_;
       }

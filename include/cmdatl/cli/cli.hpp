@@ -139,7 +139,6 @@ inline std::optional<Reply> parse_command(
       // One value per occurrence: `--name a --name b`, never `--name a b`.
       added->expected(1, -1)->allow_extra_args(false);
     } else {
-      // One value, never the words after it: those are a variadic positional's (`TARGET --fills F KEY=VALUE`).
       added->expected(1)->allow_extra_args(false);
     }
     if (option.required_) {
@@ -276,13 +275,11 @@ inline Prepared prepare(const std::vector<std::string>& args, const Table& table
   const auto usage_line = "cmdatl " + join(command.path_) + (command_usage.empty() ? "" : " " + command_usage);
   const std::vector<std::string> own(rest.begin() + static_cast<std::ptrdiff_t>(prepared.found_.used_), rest.end());
   if (auto bad = parse_command(command, own, prepared.invocation_)) {
-    // clig.dev: on a usage error, show the command's usage, not only the error.
     bad->body_["usage"] = usage_line;
     prepared.refusal_ = std::move(bad);
     return prepared;
   }
-  // A field no reply of this command can have is a usage error before the command runs, so a typo never stands
-  // between a caller and an outcome (a field missing only after it ran is reported beside the whole reply).
+  // Checked before the command runs, so a mistyped field never hides an outcome.
   std::vector<std::string> asked = globals.rendering_.fields_;
   if (globals.rendering_.value_) {
     asked.push_back(*globals.rendering_.value_);
@@ -297,7 +294,6 @@ inline Prepared prepare(const std::vector<std::string>& args, const Table& table
     prepared.refusal_->body_["usage"] = usage_line;
     return prepared;
   }
-  // `--fields` also selects inside the streamed lines; `--value` reads the final reply only.
   for (const auto& field : asked) {
     if (!declares_field(command, field, &field != &asked.back() || !globals.rendering_.value_)) {
       prepared.refusal_ = error_reply(
@@ -484,7 +480,6 @@ inline int run_on_account(
   try {
     snapshot = load_operator_config();
     if (command.check_account_) {
-      // An unread file names no broker, so its arguments are checked as a whole-share broker's.
       const bool fractions = snapshot->config_ && builtin::takes_fractions(snapshot->config_->broker_);
       if (auto refused = command.check_account_(prepared.invocation_, fractions)) {
         refused->body_["usage"] = "cmdatl " + join(command.path_) + " " + usage(command);
@@ -633,14 +628,12 @@ inline int run(
   if (command.run_config_) {
     return run_on_config(command, prepared, out, err);
   }
-  // A command not built that touches an account has no account to take an environment from: offline.
   const auto env = command.env_ == "account" ? std::string("offline") : command.env_;
   Output output(out, err, rendering, env);
   for (const auto& field : command.streams_) {
     output.add_line_field(field.first);
   }
-  // From here the command may act: nothing below may let an exception reach main, whose fallback says nothing was
-  // sent. A failure to report the outcome is reported as a minimal line and, for a command that may send, exit 4.
+  // From here the command may act: an exception must not reach main, whose fallback says nothing was sent.
   try {
     Reply reply;
     try {

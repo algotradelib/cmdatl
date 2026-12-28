@@ -1,14 +1,5 @@
 #pragma once
 
-// A run's clock and its step guard.
-//
-// The clock is the mock market's: waiting moves the market, never past a bound one day after the last bar (no bar is
-// left to fill against there); asked to wait at the bound it throws `RunBound`, which ends the loop, so a stop whose
-// closing pass cannot finish never spins. After each step the run scans what the market did and the guard runs.
-//
-// The guard latches, at every step: the armed file missing (quiesce), the run's lock no longer at its path (quiesce),
-// SIGINT, SIGTERM or SIGHUP (withdraw), an event line not written (withdraw), and the run's end (withdraw).
-
 #include "../system/files.hpp"
 #include "../system/lock.hpp"
 #include "../system/process.hpp"
@@ -240,7 +231,7 @@ public:
     ) {}
 
 private:
-  // The heartbeat and the guard after every slice, then whether a signal arrived.
+  /** @brief One slice's end: the heartbeat and the guard, then whether a signal arrived. */
   static atl::runner::WakeOnce<std::function<bool()>> slice_of(
     std::function<void()> after_slice, std::function<bool()> signalled
   ) {

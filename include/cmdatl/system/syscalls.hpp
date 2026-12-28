@@ -1,11 +1,6 @@
 #pragma once
 
-// The system calls the account's state files go through, and the points a test may kill the process at.
-//
-// In cmdatl these are the real calls, inline.
-// Only the separate fault-test executable defines CMDATL_FAULT_HOOKS, in every one of its translation units, and gives
-// its own definitions: so no translation unit sees both an inline definition and the test's, and no shipping binary
-// carries a fault switch.
+// CMDATL_FAULT_HOOKS is defined in every translation unit of an executable, or in none.
 
 #include <filesystem>
 #include <system_error>

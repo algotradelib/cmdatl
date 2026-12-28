@@ -1,8 +1,5 @@
 #pragma once
 
-// Strict TOML for cmdatl's own files (the operator's file, a broker folder's `broker.toml`): toml++ with its invariants
-// checked, the checks before it parses, and the validator's helpers, each refusal with its line and column.
-
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -24,10 +21,7 @@ public:
 
 } // namespace cmdatl
 
-// toml++ checks its own invariants with TOML_ASSERT, an abort without NDEBUG and, with it, an assumption the optimizer
-// may build on (`TOML_ASSERT_ASSUME`); a table header such as `[~x]` reaches one in toml++ 3.4.0.
-// Kept as a check that throws, whatever NDEBUG says, so such a document is refused, never an abort or undefined
-// behaviour.
+// toml++ 3.4.0 breaks its own assertion on a header such as `[~x]`: it must throw, whatever NDEBUG says.
 #pragma push_macro("NDEBUG")
 #undef NDEBUG
 #define TOML_ASSERT(expr) ((expr) ? static_cast<void>(0) : throw ::cmdatl::TomlInvariant("toml++ invariant: " #expr))

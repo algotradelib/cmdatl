@@ -1,7 +1,5 @@
 #pragma once
 
-// Generating a spec's header on Windows, included by atlbroker.hpp: not done in this version.
-
 namespace cmdatl {
 
 inline std::optional<Reply> generate_spec(

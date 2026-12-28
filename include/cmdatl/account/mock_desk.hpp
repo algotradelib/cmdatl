@@ -1,9 +1,5 @@
 #pragma once
 
-// The mock desk: the library's mock market kept in a state file in the account's directory, traded through the
-// placement boundary. The market is a pure function of the operator's bars, cash and start and of the changes the file
-// records, so the file is the account's whole market state between commands.
-
 #include "../system/lock.hpp"
 #include "./bars.hpp"
 #include "./operator.hpp"
@@ -117,8 +113,7 @@ inline atl::BarSeries mock_series(const std::string& symbol, const std::vector<D
 }
 
 /**
- * @brief The mock market, account and clock of one account, as its state file leaves them: a desk (the interface the
- *   commands use, written out in `account.hpp`).
+ * @brief The mock market, account and clock of one account, as its state file leaves them: the desk the commands use.
  *
  * Its trading session is the placement boundary (`GuardedSession`) over the library's session on the kept market:
  * every placement passes the armed file, the lock, the order type, the collar and the operator's phases before it can

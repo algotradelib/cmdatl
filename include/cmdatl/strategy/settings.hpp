@@ -1,9 +1,5 @@
 #pragma once
 
-// The settings `strategy backtest` and `run` read, in the order both read them: the words sorted into the
-// program, the run spec and the settings, the run spec and the command line's settings checked key by key, the
-// program's facts from `atlc check FILE --info`, and the settings checked against them.
-
 #include "../core/reply.hpp"
 #include "../core/runs.hpp"
 #include "../core/table.hpp"
@@ -321,7 +317,6 @@ inline std::optional<Reply> check_given(
   if (interrupted()) {
     return interrupted_reply();
   }
-  // A run dispatches no session handler: the driver's own refusal, before the settings' rules.
   if (purpose == spec::Purpose::RUN && checked.info_.program_.session_) {
     auto reply = error_reply(Exit::PROGRAM, "program.live_unsupported", SESSION_UNSUPPORTED, SESSION_UNSUPPORTED_NEXT);
     reply.body_["unsupported"] = "session";

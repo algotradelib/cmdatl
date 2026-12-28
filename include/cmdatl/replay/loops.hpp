@@ -635,7 +635,6 @@ int loops_main(
         );
       }
     }
-    // Stage 1: every set on every training window, no history; the best of each fold by the objective.
     std::vector<Task> tasks;
     for (const auto& f : folds) {
       for (std::size_t g = 0; g < sets; ++g) {
@@ -661,7 +660,6 @@ int loops_main(
       },
       hooks
     );
-    // Stage 2: the choice on the test window, its training window as history; the results kept for the chain.
     struct Tested {
       std::size_t index_{0};
       bool failed_{false}, halted_{false};
@@ -723,7 +721,6 @@ int loops_main(
       try {
         const auto chain = bt::chain_results(results);
         const auto fills = fills_of(prepared->fills_);
-        // The chained tests' own curve gives their periods a year.
         const auto periods =
           prepared->given_periods_ ? prepared->given_periods_ : bt::counted_periods_per_year(chain.equity_);
         const auto input = bt::measure_input(chain, fills, periods);
@@ -790,8 +787,7 @@ int loops_main(
       std::random_device device;
       seed = ((static_cast<std::uint64_t>(device()) << 32) | device()) & ((std::uint64_t{1} << 53) - 1);
     }
-    // A path rebuilds daily bars, and nothing else a program could read: refused here too, for a driver called
-    // without the run spec's checks.
+    // Refused here too, for a driver called without the run spec's checks.
     const bool days = std::all_of(events.begin(), events.end(), [](const atl::strategy::BarEvent& e) {
       return e.interval_ == atl::BarInterval{1, atl::BarUnit::DAY};
     });
@@ -800,13 +796,11 @@ int loops_main(
         "a bootstrap path rebuilds daily bars: no intraday bar and no data {}", "give daily bars, and no data {}"
       );
     }
-    // Each symbol's bar on each period, found by its id (a long source orders a date's bars by time, then symbol):
-    // every symbol one bar on every period, after its open point with `bars.open_point` (every point comes first).
+    // Found by its id: a long source orders a date's bars by time, then symbol.
     const auto symbols = prepared->symbols_.size();
     const auto& ids = prepared->ids_;
     const std::size_t per = prepared->open_point_ ? 2 : 1;
-    // A price at or below zero is never replayed, in the history or on a path: the next bar's open would fill a market
-    // order at it.
+    // The next bar's open would fill a market order at a price at or below zero.
     const auto positive = [](const atl::Bar& b) {
       for (const auto* x : {b.open_ ? &*b.open_ : &b.close_, &b.high_, &b.low_, &b.close_}) {
         if (!atl::decimal_less(atl::Decimal64(0, 0), *x)) {
@@ -897,8 +891,7 @@ int loops_main(
         }
       );
     }
-    // Path `p`: the days drawn for every symbol at once, each symbol's bars rebuilt by the join on its grid; path 0 the
-    // identity.
+    // The days are drawn for every symbol at once; path 0 is the history.
     const auto rebuild = [&join](const std::vector<atl::Bar>& in, const atl::PriceRule& rule, const auto& draw) {
       if (join == "differences") {
         return bt::resample_bars<bt::Differences>(in, rule, draw);

@@ -24,8 +24,7 @@
 #include <cerrno>
 #include <new>
 
-// GCC inlines the replacement deletes into the library's allocations and then reports a mismatch between the new it
-// attributes the pointer to and the `free` it sees (-Wmismatched-new-delete); kept out of line, the pair matches.
+// Kept out of line, or GCC inlines the deletes and reports -Wmismatched-new-delete.
 #if defined(__GNUC__) && !defined(__clang__)
 #define CMDATL_OUT_OF_LINE __attribute__((noinline))
 #else
@@ -151,7 +150,6 @@ bool names_command(const std::string& span, const cmdatl::Table& table) {
     return cmdatl::prepare(words, table, false).action_ != cmdatl::Prepared::Action::REFUSE;
   }
   const auto found = table.resolve(path);
-  // Every option word names a global option or one of the command's own.
   for (const auto& word : words) {
     if (word.size() < 2 || word.front() != '-') {
       continue;
@@ -216,11 +214,9 @@ TEST_CASE("arguments are checked against the command before anything runs") {
   CHECK(code_of(run({"order", "plan", "005930", "--target", "10"}).out_) == "usage.missing_argument");
   CHECK(code_of(run({"env", "--nonsense"}).out_) == "usage.bad_option");
   CHECK(code_of(run({"--format", "yaml", "env"}).out_) == "usage.bad_format");
-  // One value where one is declared: a second plan id or file is refused, not silently dropped.
   const auto two = run({"order", "place", "p1", "p2"});
   CHECK(two.exit_ == 2);
   CHECK(code_of(two.out_) == "usage.bad_option");
-  // At most one run spec and one program among the words: two of either are refused, naming them.
   const auto targets = run({"strategy", "backtest", "a.toml", "params.x=1", "b.toml"});
   CHECK(targets.exit_ == 2);
   CHECK(code_of(targets.out_) == "usage.bad_value");
@@ -236,7 +232,6 @@ TEST_CASE("arguments are checked against the command before anything runs") {
   );
   CHECK(code_of(run({"strategy", "backtest", "params.x=1"}).out_) == "usage.missing_argument");
   CHECK(code_of(run({"strategy", "backtest"}).out_) == "usage.missing_argument");
-  // -P is gone: params.NAME=VALUE replaces it.
   CHECK(code_of(run({"strategy", "backtest", "s.toml", "-P", "a=1"}).out_) == "usage.bad_option");
   // The line that parses runs, reads its settings, and finds no atlc here.
   const ScratchDir dir;
@@ -285,7 +280,6 @@ TEST_CASE("tune and check are gone; new and backtest and reference are the strat
   CHECK(std::find(exits.begin(), exits.end(), boost::json::value(130)) != exits.end());
   CHECK(std::find(exits.begin(), exits.end(), boost::json::value(5)) != exits.end());
   CHECK(declares({"strategy", "new"}, 130, "interrupted"));
-  // Each catalog code's own exit is among the exits of every command that declares it.
   for (const auto& command : table.commands()) {
     for (const auto& code : command.errors_) {
       const auto spec =
@@ -321,7 +315,6 @@ TEST_CASE("a planned command answers that it is not built yet") {
   CHECK(ran.exit_ == 1);
   CHECK(code_of(ran.out_) == "unavailable.not_yet");
   CHECK(reply_of(ran.out_).at("env").as_string() == "offline");
-  // Every command cmdatl lists answers.
   for (const auto& command : cmdatl::command_list()) {
     INFO(cmdatl::join(command.path_));
     CHECK(command.available_);
@@ -350,12 +343,10 @@ TEST_CASE("fields and value select from a reply, nested selections included") {
 TEST_CASE("a field typo never hides what a command did") {
   const auto ran = std::make_shared<int>(0);
   const auto table = acting_table(ran);
-  // A field no reply of the command has: refused before the command runs.
   const auto early = run_with({"trade", "plan", "005930", "--value", "ordr.id"}, table);
   CHECK(early.exit_ == 2);
   CHECK(code_of(early.out_) == "usage.no_such_field");
   CHECK(*ran == 0);
-  // A path missing only after it ran: the whole reply, with a warning, and the command's own exit code.
   const auto late = run_with({"trade", "plan", "005930", "--value", "order.typo"}, table);
   CHECK(*ran == 1);
   CHECK(late.exit_ == 0);
@@ -363,7 +354,6 @@ TEST_CASE("a field typo never hides what a command did") {
   CHECK(reply.at("result").as_string() == "done");
   CHECK(reply.at("order").as_object().at("id").as_string() == "o1");
   CHECK(reply.at("warning").as_object().at("code").as_string() == "usage.no_such_field");
-  // A command cannot set its own env: cmdatl does.
   CHECK(reply.at("env").as_string() == "offline");
   // An index far past any array is a missing field, never a crash.
   const auto huge = run({"schema", "--value", "commands.99999999999999999999999999999999"});
@@ -589,7 +579,6 @@ TEST_CASE("the documentation scanner reads what a shell would, and names only wh
   CHECK(accepts_invocation("cmdatl strategy backtest params.k=1 dip.toml --fills f.csv replay.cash=1e8", table));
   CHECK(!names_command("cmdatl run dip.toml --until", table));
   CHECK(!names_command("cmdatl order --target", table));
-  // Through extraction, as the documentation test reads a Markdown line.
   for (const auto* line : {"Use `cmdatl clock2`.", "Use `cmdatl clock.nonexistent-subcommand`."}) {
     const auto references = inline_references(line);
     REQUIRE(references.size() == 1);

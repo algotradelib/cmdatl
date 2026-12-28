@@ -1,21 +1,5 @@
 #pragma once
 
-// A run: the driver `cmdatl run` builds for one program shape and then becomes, in the caller's foreground.
-//
-// The run's market is the library's mock broker, built in this process from the run's data as cmdatl's replay module
-// reads it, and gone when the process ends: each run is its own market, with its own journal and its own lock, and shares
-// nothing with the agent commands' mock account or with another run. The operator's file decides what may be placed.
-//
-// The driver checks the start refusals in order, builds the market, trades the program through the live wiring
-// (`live.hpp`) behind the placement boundary (`account/session.hpp`) on the market's clock (`clock.hpp`), writes its
-// events to stdout as JSON lines (the start line first), and writes its reply as the last line before it releases its
-// lock.
-// SIGINT, SIGTERM and SIGHUP withdraw: no new placements, the run's resting orders cancelled and confirmed.
-//
-// Nothing on its command line names a limit, a phase, a path or a clock: `run.id`, then the replay's `key=value`
-// arguments, which `main.cpp` turns into the market's inputs (`load`) and the strategy (`make`) through the replay
-// module (`replay/`).
-
 #include "../account/account.hpp"
 #include "../account/operator.hpp"
 #include "../account/session.hpp"
@@ -321,8 +305,7 @@ template <typename Cancelled>
 void scan_orders(
   const atl::mock::Market& market, Ledger& ledger, Cancelled&& cancelled, Guard& guard, bool whole = false
 ) {
-  // Every order the run knows of has finished and the market lists none working: nothing can have changed, and the
-  // history (every order the run ever placed) is not copied at every step.
+  // Nothing can have changed: the history of every order is not copied at every step.
   if (!whole && ledger.seen_.size() == ledger.finished_.size() && market.working_orders().orders_.empty()) {
     return;
   }
@@ -360,7 +343,7 @@ void scan_orders(
 }
 
 /**
- * @brief Runs a program on its own mock market; see the file comment.
+ * @brief Runs a program on its own mock market.
  * @tparam Program The generated strategy.
  * @tparam Load A callable `(const std::vector<std::string>& args) -> Loaded`, throwing `std::invalid_argument` or
  *   `std::out_of_range` for data it refuses; in `main.cpp` it is the replay module's loader and replay settings.
@@ -374,10 +357,8 @@ void scan_orders(
  */
 template <typename Program, typename Load, typename Make>
 int run_main(int argc, char** argv, Load load, Make make) {
-  // SIGINT, SIGTERM and SIGHUP are noted, and the guard withdraws the run at its next step.
   handle_signals();
   json::object base{{"env", "mock"}};
-  // Row 1: the arguments.
   RunArgs args;
   if (const auto problem = read_args(argc, argv, args)) {
     return run_error(base, Exit::USAGE, "usage.bad_value", *problem);
@@ -390,18 +371,15 @@ int run_main(int argc, char** argv, Load load, Make make) {
       "leave out --resume and --wait-open-orders"
     );
   }
-  // Row 2: a run dispatches no session handler.
   if (Program::atls_session) {
     return run_error(
       base, Exit::PROGRAM, "program.live_unsupported", SESSION_UNSUPPORTED, SESSION_UNSUPPORTED_NEXT,
       {{"unsupported", "session"}}
     );
   }
-  // Row 3: the market's settings.
   if (const auto refusal = spec_refusal(args.atlc_, "kr")) {
     return run_error(base, Exit::USAGE, "spec.invalid", refusal->second, "", {{"key", refusal->first}});
   }
-  // Rows 4 and 7: the data, through the replay module's loader.
   Loaded loaded;
   try {
     loaded = load(args.atlc_);
@@ -437,7 +415,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
   if (!first_end) {
     return run_error(base, Exit::USAGE, "spec.invalid", "the run's data holds no bar");
   }
-  // Row 5: the strategy, through the replay module's rules.
   std::vector<atl::InstrumentId> ids;
   for (const auto& instrument : loaded.instruments_) {
     ids.push_back(instrument.id_);
@@ -450,7 +427,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
   } catch (const std::out_of_range& error) {
     return run_error(base, Exit::PROGRAM, "program.invalid", error.what());
   }
-  // Row 6: the warm-up, compared before any arithmetic.
   const std::size_t warmup = strategy->warmup_bars();
   if (warmup > MAX_WARMUP_BARS) {
     return run_error(
@@ -460,13 +436,11 @@ int run_main(int argc, char** argv, Load load, Make make) {
       "shorten the program's warm-up", {{"unsupported", "warmup"}}
     );
   }
-  // Row 8: the operator's file, one snapshot for the whole run.
   const auto snapshot = load_operator_config<Quantities::WHOLE>();
   if (snapshot.state_ != ConfigSnapshot::State::OK) {
     return relay(base, config_reply(snapshot));
   }
   const auto& config = *snapshot.config_;
-  // Row 9: the operator's ceilings against the spec.
   for (const auto& symbol : loaded.symbols_) {
     if (!config.allows(symbol)) {
       return run_error(
@@ -498,7 +472,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
       );
     }
   }
-  // Row 10: the run's own lock, in the directory `cmdatl run` made.
   const auto dir = run_dir(config, args.id_);
   std::error_code ec;
   if (!dir || !std::filesystem::is_directory(*dir, ec)) {
@@ -525,11 +498,9 @@ int run_main(int argc, char** argv, Load load, Make make) {
     if (!write_owner_record(lock, "run " + args.id_)) {
       return relay(base, lock_lost_reply());
     }
-    // Row 11: the armed file.
     if (!std::filesystem::exists(config.armed_path(), ec)) {
       return run_error(base, Exit::REFUSED, "refused.not_armed", "the operator's armed file does not exist");
     }
-    // Row 12, first part: the run's journal, new.
     const auto journal_path = *dir + "/journal.jsonl";
     if (std::filesystem::exists(journal_path, ec)) {
       return run_error(base, Exit::FAILED, "file.unwritable", "the run's directory already holds a journal");
@@ -542,7 +513,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
       );
     }
     EventLog events;
-    // The market: the data, the instruments, the cash and the costs, starting at the first bar's end.
     atl::mock::MarketSettings settings;
     settings.cash_ = atl::Money{loaded.cash_, atl::Currency::krw()};
     settings.start_ = *first_end;
@@ -683,8 +653,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
     idle.start();
 #endif
     Traded traded;
-    // The recovery, loop and finalization lines, written to stderr after trading through the stop-aware writer: a
-    // caller whose stderr shares an unread pipe with stdout cannot hold a stopped run there either.
+    // Through the stop-aware writer: an unread stderr pipe must not hold a stopped run.
     std::ostringstream diagnostics;
     const auto flush_diagnostics = [&diagnostics]() {
       (void)write_line(diagnostics.str(), stderr);
@@ -777,7 +746,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
       default:
         break;
     }
-    // The ending, mapped.
     json::object body = base;
     Exit exit = Exit::OK;
     std::string code;
@@ -791,8 +759,7 @@ int run_main(int argc, char** argv, Load load, Make make) {
       code = std::string("unknown.") + outcome_name(traded.outcome_);
     }
     body["outcome"] = thrown.empty() ? outcome_name(traded.outcome_) : "stopped_by_error";
-    // Every refusal counts: the boundary's and the broker's, the library guard's, and targets atlc could not price;
-    // placements refused once a stop was noted are counted apart and leave the run clean.
+    // Placements refused once a stop was noted are counted apart and leave the run clean.
     const std::size_t guard_refused = traded.report_ ? traded.report_->orders_guard_refused_ : 0;
     body["refused"] = json::object{
       {"boundary", session_refused},
@@ -806,7 +773,6 @@ int run_main(int argc, char** argv, Load load, Make make) {
     ) {
       body["outcome"] = "refused_orders";
     }
-    // The journal as the library restores it, read again from the file.
     const auto view =
       journal_view(session, atl::runner::read_journal_file(journal_path), scope, market_of_word("kr"), 0);
     if (exit == Exit::OK && guard.lock_lost_) {

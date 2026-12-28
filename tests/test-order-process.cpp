@@ -1,6 +1,3 @@
-// The order commands as processes: a session across the mock data's days, commands racing for one account, the
-// exit table's send invariant after every command, and an allocation failing anywhere in an order command.
-
 #include "./order-support.hpp"
 
 #include <cmdatl/cmdatl>
@@ -147,7 +144,6 @@ TEST_CASE(
   const auto log = slurp(fixture.log());
   CHECK(ops_of(log, "place").size() == 5);
   CHECK(limits_in_collar(log, 0.05, day_price));
-  // The formats: jsonl and text answer too.
   Spawned text({"--format", "text", "order", "reconcile"});
   const int text_status = text.wait(60);
   CHECK(WIFEXITED(text_status));
@@ -369,9 +365,7 @@ TEST_CASE(
   const PaperFixture fixture;
   fixture.arm();
   REQUIRE(ask(fixture, {"clock", "advance", "--next-open"}).exit_ == 0);
-  // The journal-open refusal: a second writer holds the journal, so the library's flock refuses. An allocation failing
-  // inside the library's refusal message could leave its descriptor open before algotradelib 66b066c; those iterations
-  // are counted and reported, not passed.
+  // An algotradelib before 66b066c may leave the descriptor open after a failed allocation: counted, not passed.
   long gap = 0;
   long refusal_runs = 0;
   {

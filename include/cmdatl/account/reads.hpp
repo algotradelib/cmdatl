@@ -1,11 +1,5 @@
 #pragma once
 
-// The account commands: `status`, `account`, `quote`, `order list`, `clock` and `clock advance`, as reply builders on
-// an open account.
-// Every read goes through the account's desk (`account.hpp`): its sessions, and what the desk itself answers.
-// A holdings, buying-power or order-list read the broker does not answer throws `Unreadable`.
-// Money and quantities are strings; every instant is KST with its offset.
-
 #include "../core/table.hpp"
 #include "./account.hpp"
 #include "./capabilities.hpp"
@@ -298,8 +292,7 @@ void run_json(BasicAccount<Desk>& account, json::object& body) {
     body["run_holding"] = nullptr;
     return;
   }
-  // A command reads the run as a resume: it is open, there is none (a journal no command started yet included), or
-  // the library names why it cannot be taken up (a damaged one makes the whole read unknown before this).
+  // Read as a resume: the run is open, there is none, or the library names why it cannot be taken up.
   const auto& run = view.run_;
   json::object out{{"id", run ? json::value(run->id_) : json::value(nullptr)}, {"opened", run && run->opened_}};
   if (!run || !run->opened_) {

@@ -1,4 +1,3 @@
-// The external indicator and function of mean-gap.atls: ma's running sum, and a cap from another header.
 #pragma once
 
 #include "clip.hpp"

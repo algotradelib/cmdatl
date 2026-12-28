@@ -1,23 +1,5 @@
 #pragma once
 
-// An account driver's entry, the same for every broker: the logins read from descriptor 3, the run's arguments, the
-// operator file and its limits checked, then the broker's own part (`builtin_account.hpp`, `user_account.hpp`) reads its
-// logins, says which account they drive, and builds the sessions `run_account` trades through.
-//
-// A broker's part is an object with:
-// - `std::string name() const`: the broker the driver was built for; an operator file naming another is refused;
-// - `std::size_t logins() const`: how many documents `cmdatl run` framed;
-// - `std::string market() const`: the market of the account the driver trades (`builtin::MARKETS`), which a run spec
-//   must name before the operator file is read;
-// - `using Caps`: the client's `algotradelib::BrokerCaps`, whose served intervals bound the run spec's `bars.interval`;
-// - `static constexpr bool STATES_BUYING_POWER`: the client's `BrokerCaps::has_buying_power`; without it no run starts unless the operator file writes a run budget
-//   (nothing bounds a buy, and the library's loop holds every placement for a reading it never gets);
-// - `std::optional<int> identify(base, config, documents, effective, market_data)`: reads the logins, checks them
-//   against the operator file, sets `effective.number_` to the account they drive and `market_data` for the start
-//   line; returns the exit after writing the reply, or nothing;
-// - `template <typename Program> int start(AccountRun&, const OperatorConfig& effective, Program&&)`: builds the
-//   sessions and returns `run_account`'s exit.
-
 #include "../account/market.hpp"
 #include "../account/operator.hpp"
 #include "../brokers/derive.hpp"
@@ -44,11 +26,11 @@ namespace atl = algotradelib;
 namespace json = boost::json;
 
 /**
- * @brief Runs a program on a broker's account; see the file comment.
+ * @brief Runs a program on a broker's account.
  * @tparam Program The program.
  * @tparam Symbols A callable from the run's arguments to its symbols.
  * @tparam Make A callable from the run's arguments and instruments to the program.
- * @tparam Broker The broker's part.
+ * @tparam Broker The broker's part, such as `BuiltinAccountBroker`.
  * @param argc The count.
  * @param argv `run.id=ID`, then atlc's arguments.
  * @param symbols_of Gives the run's symbols.
@@ -76,13 +58,11 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   if (const auto refusal = spec_refusal(args.atlc_, broker.market())) {
     return run_error(base, Exit::USAGE, "spec.invalid", refusal->second, "", {{"key", refusal->first}});
   }
-  // The interval, against what the client serves: `cmdatl run` checked a built-in's already; a broker folder's is known
-  // only here. Before the operator file and before any login is parsed.
+  // The interval a broker folder serves is known only here.
   const auto named = atlc_value(args.atlc_, "bars.interval").value_or("1d");
   if (const auto refusal = brokers::interval_refusal(named, Broker::Caps::supports_interval)) {
     return run_error(base, Exit::USAGE, "spec.invalid", *refusal, "", {{"key", "bars.interval"}});
   }
-  // One a run trades, so a known one.
   const auto interval = *atl::bar_interval_named(named);
   // The compiled program decides: on daily bars its book fields are always undefined, while the books can be ready.
   if (replay::reads_books<Program>::value && interval == atl::BarInterval{1, atl::BarUnit::DAY}) {
@@ -234,7 +214,6 @@ int account_main(int argc, char** argv, Symbols symbols_of, Make make, Broker& b
   run.opening_ = args.opening_;
   run.record_depth_ = args.record_depth_;
   if (args.record_depth_) {
-    // The directory `cmdatl run` made for the run, by the operator file's account.
     run.run_dir_ = run_dir(config, args.id_).value_or("");
   }
   try {

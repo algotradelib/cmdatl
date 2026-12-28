@@ -1,5 +1,3 @@
-// Broker folders: finding one by its path, the trust checks, `broker.toml`, and the auth commands on a folder's login,
-// bound to the folder; and atlbroker specs, read through the fake atlc standing in for atlbroker.
 #include <cmdatl/auth/login.hpp>
 #include <cmdatl/strategy/atlbroker.hpp>
 #include <cmdatl/strategy/build.hpp>
@@ -439,7 +437,6 @@ TEST_CASE("broker.toml declares its adapter's options strictly, each refusal at 
   }
   auth::UserBroker broker;
   CHECK(auth::read_broker_toml("x", many, broker));
-  // Each type, optional or required, choices for a string and an integer.
   REQUIRE_FALSE(
     auth::read_broker_toml(
       "x",
@@ -456,14 +453,12 @@ TEST_CASE("broker.toml declares its adapter's options strictly, each refusal at 
   CHECK(broker.options_[1].choices_ == std::vector<json::value>{1, 10});
   CHECK(broker.options_[2].type_ == cmdatl::options::Type::NUMBER);
   CHECK_FALSE(broker.options_[3].required_);
-  // A name of 64 characters, and `_` first.
   REQUIRE_FALSE(
     auth::read_broker_toml(
       "x", head + "name = \"_" + std::string(63, 'a') + "\"\ntype = \"string\"\nrequired = true\n", broker
     )
   );
   CHECK(broker.options_.size() == 1);
-  // A folder without [[options]] declares none.
   REQUIRE_FALSE(auth::read_broker_toml("x", BROKER_TOML, broker));
   CHECK(broker.options_.empty());
 }
@@ -486,7 +481,6 @@ TEST_CASE("auth login binds a broker folder's login to the folder, stores it unc
   CHECK_FALSE(reply.body_.contains("key"));
   CHECK(reply.body_.at("checked").as_bool() == false);
 
-  // A field the folder does not declare, a missing one, and demo for a vendor without one are refused.
   const auto at = folder.string();
   CHECK(
     code(login_with(store, "acme", "real", R"({"appKey":"a","appSecret":"b","x":"c"})", at)) == "auth.bad_document"
@@ -497,7 +491,6 @@ TEST_CASE("auth login binds a broker folder's login to the folder, stores it unc
   REQUIRE(login_with(store, "vendor", "", R"({"api_token":")" + SECRET + R"("})", vendor.string()).exit_ == Exit::OK);
   CHECK(store.items_.count("vendor/real") == 1);
 
-  // A name that is not built in needs its folder; a built-in one takes none; --adapter needs --broker.
   const auto before = store.items_;
   CHECK(code(login_with(store, "nobroker", "", "{}")) == "usage.missing_argument");
   CHECK(code(login_with(store, "kis", "demo", "{}", at)) == "usage.bad_value");
@@ -509,7 +502,6 @@ TEST_CASE("auth login binds a broker folder's login to the folder, stores it unc
   const auto unnamed_reply = auth::login(unnamed, none.fd(), prompts, &store);
   CHECK(code(unnamed_reply) == "usage.missing_argument");
   CHECK(std::string(unnamed_reply.body_.at("error").at("message").as_string()).find("--adapter") != std::string::npos);
-  // No folder at the path, and a folder another user could change.
   CHECK(code(login_with(store, "acme", "real", "{}", (project.root() / "none").string())) == "usage.bad_value");
   ::chmod(folder.c_str(), 0777);
   CHECK(code(login_with(store, "acme", "real", R"({"appKey":"a","appSecret":"b"})", at)) == "adapter.unsafe");
@@ -570,8 +562,7 @@ TEST_CASE("a broker folder's login reaches the adapter only for the folder it is
   CHECK_FALSE(auth::folder_login(stored, "vendor/real", *found.folder_, false, document));
   CHECK(document == R"({"api_token":")" + SECRET + R"("})");
 
-  // The same files in another folder (a project cloned elsewhere), a login stored before logins were bound, and an
-  // envelope that is not cmdatl's: each refused, the stored text never quoted, nothing handed on.
+  // The same files in another folder, a login stored with no folder, and an envelope that is not cmdatl's.
   const auto refused = [&](const std::string& text, const auth::UserBroker& broker) {
     std::string out;
     const auto reply = auth::folder_login(text, "vendor/real", broker, false, out);
@@ -663,7 +654,6 @@ TEST_CASE("an atlbroker spec is read once through atlbroker, and its info makes 
   CHECK(args.rfind("--cmdatl\n--namespace\ncmdatl_generated\n--info\n", 0) == 0);
   CHECK(args.find("--source-name\n" + spec.string() + "\n-o\n") != std::string::npos);
   CHECK(std::filesystem::is_empty(project.root() / "cache" / "cmdatl" / "specs"));
-  // Another header from the same spec is another build.
   atlbroker.header("// generated again\n");
   const auto again = auth::lookup_broker("kisgen", spec.string(), cmdatl::spec_reader());
   REQUIRE(again.folder_);

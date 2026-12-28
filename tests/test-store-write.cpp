@@ -1,5 +1,3 @@
-// The store writer (`replay/store_write.hpp`), compiled with CMDATL_DUCKDB in the store loader's executable: fetched
-// series written as versions, read back by the loader as of each fetch, and the cases it refuses.
 #include <cmdatl/replay/fetch.hpp>
 #include <cmdatl/replay/store_write.hpp>
 
@@ -115,7 +113,6 @@ TEST_CASE("the store writer appends a version only where a bar is new or changed
   CHECK(first.rows_ == 3);
   CHECK(first.new_rows_ == 3);
   CHECK(first.path_ == (root.path() / "bars/source=vendor/interval=1d/symbol=005930/bars.parquet").string());
-  // The same bars again: nothing new.
   CHECK(replay::store_series(root.str(), "vendor", "1d", series_of(0, {"100", "101", "102"}), T0 + 1).new_rows_ == 0);
   // A revision, a new bar, then the revision undone: every change is a version (100, 110, 100 is three).
   CHECK(replay::store_series(root.str(), "vendor", "1d", series_of(1, {"110", "102", "103"}), T0 + 2).new_rows_ == 2);

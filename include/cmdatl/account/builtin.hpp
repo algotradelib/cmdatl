@@ -1,20 +1,5 @@
 #pragma once
 
-// What a run and a command on a built-in broker's account share: the logins checked against the operator's file, and
-// the two sessions with the token store and the calendar cache. Included by the built-in driver and by the command path
-// (`cli/builtin.hpp`), so nothing else compiles a broker's client.
-//
-// Where the traits say a demo account's market data comes from the real login (KIS: a demo host refuses reference data
-// and the holiday calendar, `EGW02006`), it is read with the traits' `no_account()`, which cannot trade, as the
-// library's `example-live-program` does. A command's clients are paced at one request a second, the rate a KIS demo key
-// is refused above (`EGW00201`); a run's take the client's own pace where it has one (Alpaca, Upbit, Binance). Every
-// client reads KRX's tape wherever its config chooses one (`krx::use_krx_tape`).
-// A broker that lists its accounts (Alpaca, Kiwoom, Toss) has its number learned by `auth login` and stored in the
-// login (`brokers::ACCOUNT_NUMBER_KEY`), as KIS's login carries its own; `BuiltinSessions::bind` checks it with the
-// broker and binds the account's session to the account the broker lists, before the account is opened. A broker whose
-// login names no account (Upbit, `brokers::names_account`) has the name the operator gave `auth login` there instead,
-// so two of its logins keep two accounts' state; a login without one is the account named by the broker's word.
-
 #include "../brokers/derive.hpp"
 #include "../brokers/stores.hpp"
 #include "../core/builtins.hpp"
@@ -163,6 +148,7 @@ std::optional<std::string> read_builtin_logins(
     }
     effective.number_ = account_id;
   }
+  // KIS's demo host refuses reference data and the holiday calendar (`EGW02006`).
   if constexpr (algotradelib::BrokerSetup<Traits>::demo_needs_real_market_data) {
     if (!demo) {
       return std::nullopt;
@@ -303,8 +289,7 @@ private:
     namespace atl = algotradelib;
     AccountCheck check;
     auto resolved = atl::resolve_account(*client(), std::nullopt, number);
-    // The library matches without separators; the number names the account's directory and journal, so only the
-    // broker's own spelling is one account.
+    // The library matches without separators; only the broker's own spelling names the directory and the journal.
     if (resolved && resolved.value().display_number_ == number) {
       sessions_.bind(std::move(resolved.value().selector_), instruments_);
       return check;
@@ -336,7 +321,8 @@ private:
   }
 
   /**
-   * @brief Builds a client at a run's pace or a command's.
+   * @brief Builds a client at a run's pace or a command's: one request a second, above which a KIS demo key is refused
+   *   (`EGW00201`).
    * @param config The login's config.
    * @param run Whether it serves a run.
    * @return The client.
@@ -347,7 +333,7 @@ private:
       paced_client<Client>(*tls_, std::move(config), stores_);
   }
 
-  // First, so the clients that borrow it are destroyed before it.
+  /** @brief Declared first, so that it outlives the clients that borrow it. */
   std::unique_ptr<boost::asio::ssl::context> tls_;
   algotradelib::network::ClientStores stores_;
   Sessions sessions_;

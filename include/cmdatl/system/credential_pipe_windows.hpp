@@ -1,7 +1,5 @@
 #pragma once
 
-// Handing logins to a driver on Windows, included by credential_pipe.hpp.
-
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>

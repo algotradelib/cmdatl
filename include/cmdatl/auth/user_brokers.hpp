@@ -1,15 +1,5 @@
 #pragma once
 
-// A broker or data vendor cmdatl was not built for: a folder the user keeps where they like (in a project, or in a git
-// submodule of one), named by its path: `bars.adapter` in a run spec, `account.adapter` in the operator's file,
-// `--adapter` for `auth login`.
-//
-// The folder holds `broker.toml` (what `auth login` asks, and the options its adapter takes) and `adapter.hpp` (the C++
-// a run's or a backtest's driver compiles). It is native code: the checks here keep other users from replacing it (every file and directory in it
-// owned by the user and not writable by group or others, no link; every directory on the way to it owned by the user
-// or root, and not writable by others unless its sticky bit is set), they do not confine it. A built-in name cannot be
-// taken.
-
 #include "../core/options.hpp"
 #include "../core/reply.hpp"
 #include "../core/runs.hpp"

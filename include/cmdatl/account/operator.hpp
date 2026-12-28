@@ -1,11 +1,5 @@
 #pragma once
 
-// The operator's file: TOML named by CMDATL_CONFIG only, one account per file, read once per invocation.
-//
-// Strict in two layers: toml++ refuses what TOML 1.0 forbids (a key or a table defined twice, an unclosed table, a
-// bare word as a value, text that is not UTF-8); the validator below then refuses any key it does not list, any
-// value of another TOML type, and any value outside its range, with the file, the line and the column.
-
 #include "../core/builtins.hpp"
 #include "../core/home.hpp"
 #include "../core/options.hpp"
@@ -858,7 +852,6 @@ std::optional<Refusal> validate(const toml::table& root, OperatorConfig& config)
   }
 
   if (config.broker_ != "mock") {
-    // A broker's account has its own market: a [mock] table would only mislead.
     if (const auto* node = root.get("mock")) {
       return refuse(node->source(), "[mock] describes the mock market; a " + config.broker_ + " account has none");
     }
@@ -960,8 +953,7 @@ ConfigSnapshot load_operator_config() {
   }
   toml::table root;
   try {
-    // Without a source path: toml++ copies one into a shared string in a constructor marked noexcept, so an
-    // allocation failing there would end the process; the messages here name the file themselves.
+    // No source path: toml++ copies one in a noexcept constructor, where a failed allocation ends the process.
     root = toml::parse(std::string_view(text));
   } catch (const TomlInvariant& error) {
     return invalid("the operator's file " + snapshot.path_ + " is not TOML this version reads (" + error.what() + ")");

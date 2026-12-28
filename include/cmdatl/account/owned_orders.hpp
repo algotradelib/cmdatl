@@ -1,7 +1,5 @@
 #pragma once
 
-// Which working orders an account's journal owns, by positive evidence only.
-
 #include "../core/time.hpp"
 #include "./accepted.hpp"
 #include "./account.hpp"

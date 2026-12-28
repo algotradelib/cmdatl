@@ -1,8 +1,5 @@
 #pragma once
 
-// Reading and writing the operator's file, the bars and the account's state files, and where
-// cmdatl's cache is.
-
 #include "./syscalls.hpp"
 
 #include <algotradelib/src/network/folders.hpp>

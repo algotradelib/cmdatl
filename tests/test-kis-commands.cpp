@@ -1,17 +1,3 @@
-// The order commands on a KIS account, on the wire: every command runs as a `kis-command` child (the whole cmdatl
-// command line on KIS's shipped setup, `tests/kis-command.cpp`) against loopback HTTPS servers standing in for KIS.
-// A demo account has two servers, one behind the demo login's client and one behind the real login's, so a request
-// on the wrong session fails by its server; a real account has one. Every login here is made up.
-//
-// Time: the child's live clock starts at 10:00 KST on the day before this machine's date in Seoul, a day the scripted
-// calendar marks open, and moves with the steady clock. That day, not today, so the live clock always runs behind
-// the system clock the KIS client stamps its replies with (between 14 and 38 hours), whatever the hour the test runs.
-// Ahead of it, every holdings read would be stale to the runner, which measures freshness at the later of cmdatl's
-// instant and a quote's stamp; behind it, the runner's own timeouts see restored orders as hours old, which changes
-// none of the outcomes asserted here (each is decided by the listing's sweep or by once()'s checks on cmdatl's clock).
-// The demo list's date and the calendar's anchor are the client's own, from the system clock: the calendar covers
-// both days.
-
 #include "./local_https_server.hpp"
 #include "./support.hpp"
 
@@ -99,7 +85,8 @@ std::string compact_kst_time(cmdatl::Clock::time_point at) {
 }
 
 /**
- * @brief The live clock's start: 10:00 KST on the day before this machine's date in Seoul.
+ * @brief The live clock's start: 10:00 KST on the day before this machine's date in Seoul. It must stay behind the
+ *   system clock, which stamps the KIS client's replies: ahead of it, every holdings read would be stale.
  * @return The instant.
  */
 cmdatl::Clock::time_point trading_morning() {
@@ -384,8 +371,7 @@ public:
     posix_spawn_file_actions_adddup2(&actions, err[1], STDERR_FILENO);
     short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
 #if defined(__APPLE__)
-    // Only what the file actions name is inherited: none of the servers' sockets reaches the child (on glibc
-    // before 2.34, which has no way to say so, the sockets asio opens without close-on-exec are inherited).
+    // glibc before 2.34 cannot close the rest: sockets asio opens without close-on-exec are inherited.
     flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34))
     posix_spawn_file_actions_addclosefrom_np(&actions, 3);
@@ -882,7 +868,7 @@ private:
         R"("scts_mket_lstg_abol_dt":"","kosdaq_mket_lstg_dt":"","prdt_name":"Samsung","prdt_eng_name":"Samsung"}})"
     );
     if (demo_) {
-      // As KIS's demo host answers reference data and the calendar (labs/FINDINGS.md F23).
+      // As KIS's demo host answers reference data and the calendar.
       const std::string unsupported = R"({"rt_cd":"1","msg_cd":"EGW02006","msg1":"모의투자 TR 이 아닙니다."})";
       trading_->script(REFERENCE, 500, unsupported);
       trading_->script(HOLIDAY, 500, unsupported);
@@ -1042,8 +1028,7 @@ TEST_CASE("B1 a buy and its sale are placed on the trading session with the mark
     CHECK(field(body, "ORD_DVSN") == "00");
     CHECK(field(body, "ORD_QTY") == "1");
     CHECK(field(body, "ORD_UNPR") == "70000");
-    // Neither body names the exchange: demo omits it always, and a real order from cmdatl's executor has no venue
-    // (KIS proceeds at KRX for an omitted field); the journal's route says KRX.
+    // KIS proceeds at KRX for an omitted exchange; demo omits it always.
     CHECK(field(body, "EXCG_ID_DVSN_CD") == "<absent>");
     CHECK(field(world.journal().back(), "route") == "KRX");
     if (demo) {
@@ -1100,8 +1085,7 @@ TEST_CASE("B2 a resting order partly filled is withdrawn with its listed number 
     CHECK(field(rows.front().as_object(), "quantity") == "10");
     CHECK(field(rows.front().as_object(), "filled") == "4");
     if (demo) {
-      // Demo has no amendable-order inquiry: today's unfilled orders from the daily inquiry, dated by the client's
-      // own clock (the system's date in Seoul), not by cmdatl's.
+      // Demo has no amendable-order inquiry; the daily one is dated by the client's own clock, not cmdatl's.
       const auto reads = world.trading().requests(DAILY);
       REQUIRE(reads.size() == 1);
       CHECK(reads.front().header("tr_id") == "VTTC0081R");
@@ -1465,8 +1449,7 @@ TEST_CASE("B6 a token that cannot be renewed after the pending line refuses the 
     // The next token request is refused.
     world.trading().script(TOKEN, 403, TOKEN_REFUSED);
     world.clear();
-    // Held at the boundary's quote, after the pending line and every read on the trading session, which used the
-    // stored token; the token is spoiled there, so the order's request is the first to ask for a new one.
+    // The token is spoiled at the boundary's quote, so the order's request is the first to ask for a new one.
     world.market().hold(PRICE, 3);
     auto child = world.start({"order", "place", id});
     REQUIRE(world.market().wait_held(std::chrono::seconds(20)));
@@ -1712,8 +1695,7 @@ TEST_CASE("D4 a pending cancellation names its order and leaves the placement ow
       CHECK(world.outcomes() == std::vector<std::string>{"place pending", "place accepted", "cancel pending"});
       const auto reconcile = world.run({"order", "reconcile"});
       INFO(reconcile.out_);
-      // The cancellation is matched by its order's number, still listed; the placement stays owed and no row is
-      // added for it.
+      // Matched by its order's number; the placement stays owed.
       CHECK(reconcile.exit_ == 3);
       CHECK(reconcile.code() == "refused.awaiting");
       CHECK(owed_of(reconcile) == std::vector<std::string>{"named " + order_id});
@@ -1758,9 +1740,7 @@ TEST_CASE("D4 a pending cancellation names its order and leaves the placement ow
     world.arm();
     const auto order_id = world.placed("10");
     world.clear();
-    // Held at the market session's last quote, after every read on the trading session, which used the stored token;
-    // the token is spoiled there, so the next request on the trading session, the token request the cancellation makes
-    // after its pending line, is held in turn.
+    // The token is spoiled at the last quote, so the cancellation's token request is the next, held in turn.
     world.market().hold(PRICE, 2);
     auto child = world.start({"order", "cancel", "005930"});
     REQUIRE(world.market().wait_held(std::chrono::seconds(20)));

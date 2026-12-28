@@ -1,7 +1,3 @@
-// Holds an account's lock for the tests, as another cmdatl process would: `hold-lock DIR` locks DIR/lock, writes
-// `held` and its process id on stdout, and keeps the lock until it is killed.
-// Not part of cmdatl: no command gives an agent a way to hold the account for as long as it likes.
-
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -10,7 +6,7 @@
 #include <string>
 
 /**
- * @brief The helper's entry point.
+ * @brief Locks `DIR/lock`, writes `held` and its process id, and keeps the lock until it is killed.
  * @param argc The number of arguments.
  * @param argv The account's directory.
  * @return 2 on bad usage, 3 when the lock could not be taken; otherwise it holds until killed.

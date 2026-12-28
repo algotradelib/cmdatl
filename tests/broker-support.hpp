@@ -1,8 +1,5 @@
 #pragma once
 
-// The stand-in for a broker's account: the real KIS login checks on an in-memory store and the library's mock sessions
-// behind the shipped command path (`broker_command_reply`), so no case can reach a broker. Every login here is made up.
-
 #include "./paper-support.hpp"
 
 #include <cmdatl/account/accepted.hpp>

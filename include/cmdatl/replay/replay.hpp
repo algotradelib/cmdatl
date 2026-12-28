@@ -860,7 +860,6 @@ inline std::vector<BarSeries> load_csv_source(const Settings& s) {
     const auto fixed_stamp = cols.fixed_stamp_;
     std::size_t number = 1;
     if (layout == "wide") {
-      // A time column, then one column of closes per symbol.
       while (std::getline(file, line)) {
         ++number;
         trim(line);
@@ -1075,8 +1074,7 @@ inline std::vector<BarSeries> load_store_source(const Settings& s) {
         continue;
       }
       set_stamp(series, stamp_of(cells[1], where), where);
-      // A column's scale pads each value with zeros, which could outgrow a decimal's digits: a plain decimal
-      // (-?[0-9]+\.[0-9]+) loses its fraction's trailing zeros; any other cell reaches the parser as it is.
+      // A column's scale pads each value with zeros, which could outgrow a decimal's digits.
       const auto trimmed = [](std::string cell) {
         const std::size_t sign = !cell.empty() && cell[0] == '-' ? 1 : 0;
         const auto point = cell.find('.');
@@ -1433,12 +1431,6 @@ inline std::vector<atl::strategy::BarEvent> events(const Data& data, const std::
 }
 
 /**
- * @brief The replay settings: cash, currency, instruments, and shorts (the sellable check off); any phase.
- * @param s The settings.
- * @param data The data, for its symbols.
- * @return The configuration.
- */
-/**
  * @brief Whether `Strategy` reads data (`atls_reads_data`, which atlc states for every program); a strategy that
  *   does not state it has no `data {}`.
  */
@@ -1522,7 +1514,6 @@ inline std::vector<DataRow> load_data(
       return static_cast<std::size_t>(it - header.begin());
     };
     const std::size_t t = col(time_col);
-    // The columns read, each with its symbol (empty for a value for every instrument).
     std::vector<std::pair<std::size_t, std::optional<std::string>>> columns;
     std::optional<std::size_t> symbol_at;
     if (wide) {
@@ -1603,6 +1594,12 @@ inline std::vector<DataRow> load_data(
   return out;
 }
 
+/**
+ * @brief The replay settings: cash, currency, instruments, and shorts (the sellable check off); any phase.
+ * @param s The settings.
+ * @param data The data, for its symbols.
+ * @return The configuration.
+ */
 inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& data) {
   const auto market = market_of(s);
   atl::backtest::ReplayConfig replay;
@@ -1610,7 +1607,6 @@ inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& 
   replay.cash_ = decimal_of(s.get_or("replay.cash", won ? "100000000" : "100000"), "replay.cash");
   replay.currency_ = atl::Currency{won ? "KRW" : market == "crypto-usdt" ? "USDT" : "USD"};
   const auto rule = price_rule_of(s, market);
-  // A share is whole, a coin has eight decimals.
   const auto lot =
     decimal_of(s.get_or("replay.lot", market.rfind("crypto", 0) == 0 ? "0.00000001" : "1"), "replay.lot");
   if (lot.coefficient() <= 0) {
@@ -2219,8 +2215,7 @@ auto replay_one(
   // After the final parameter values, though `set` keeps the pricing.
   set_pricing(strategy, with);
   atl::backtest::Backtester<Strategy> engine(std::move(strategy), config, fills);
-  // With `trade_from_`, history ends before the first traded event (a pending history period delivered), and the
-  // strategy's counts then are history's: the report gives what the traded events added.
+  // The strategy's counts before the first traded event are history's: the report leaves them out.
   Counters history;
   bool traded = !config.trade_from_;
   const auto cut_over = [&](std::chrono::system_clock::time_point at) {
@@ -2250,8 +2245,7 @@ auto replay_one(
       cut_over(event.period_end_);
       engine.feed(event);
     }
-    // Values after the last bar but inside the replay are fed too (not after a window's end): nothing decides on
-    // them, and the count says so.
+    // Values after the last bar are fed too, not after a window's end: nothing decides on them.
     if (!replay.window_) {
       feed_rows_until(std::nullopt);
     }
@@ -2264,10 +2258,8 @@ auto replay_one(
   cut_over(std::chrono::system_clock::time_point::max());
   engine.finish();
   const auto result = engine.result();
-  // One summary: the measures' input holds it when there are measures.
   std::optional<atl::backtest::MeasureInput> input;
   std::optional<atl::backtest::Report> summary;
-  // The periods a year are the replay's own: each set, window and path counts its curve.
   const auto periods =
     prepared.given_periods_ ? prepared.given_periods_ : atl::backtest::counted_periods_per_year(result.equity_);
   if (measures.empty()) {
@@ -2387,8 +2379,7 @@ int main(int argc, char** argv, Fills fills_of, Measures measures_of) {
     const auto table = measures_of();
     const auto outcome =
       replay_one<Strategy>(s, prepared, prepared.events_, prepared.config_, Replay{}, fills_of, table, files, stage);
-    // Two names that became one file only when written (a case variant, a dangling link) pass check_outputs; the
-    // report says so. An error asking means not known: no warning.
+    // Two names can become one file only when written (a case variant, a dangling link).
     std::string warning;
     if (const auto fills = s.get("output.fills"), equity = s.get("output.equity"); fills && equity) {
       std::error_code error;
@@ -2478,5 +2469,5 @@ int main(int argc, char** argv) {
 } // namespace replay
 } // namespace cmdatl
 
-// The many-replays evaluation `main` hands `evaluate.method` to.
+// Last: evaluate.hpp uses what is defined above.
 #include "./evaluate.hpp"

@@ -471,7 +471,6 @@ inline Exit write_reply(
     return reply.exit_;
   }
   if (!failed && reply.text_ && rendering.fields_.empty() && !rendering.value_) {
-    // The document as it is, then any other field beside it (an outcome, a note), never hidden by the document.
     out << *reply.text_;
     if (!reply.text_->empty() && reply.text_->back() != '\n') {
       out << "\n";

@@ -1,9 +1,3 @@
-// The account path on a built-in broker, handed to `cmdatl::run` by `main`: the user's word mapped to the library's
-// client at compile time (`with_broker`). Code is compiled only for the brokers cmdatl permits as accounts
-// (`builtin::Facts::account_`); every other broker, and a listed client without a row of the facts, compiles to a
-// refusal, which nothing reaches: the operator's file refuses such a broker first, and `cli.hpp` calls this only for a
-// word with `account_`.
-
 #include <algotradelib/builtin_brokers>
 #include <cmdatl/brokers/connect.hpp>
 #include <cmdatl/cli/builtin.hpp>

@@ -425,7 +425,6 @@ inline std::string brokers_hint() {
  * @return The reply.
  */
 inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, CredentialStore* store) {
-  // The flags given are checked first, so a wrong one is reported as such wherever cmdatl runs.
   std::optional<BrokerLookup> named;
   if (request.adapter_ && !request.broker_) {
     return error_reply(
@@ -621,8 +620,7 @@ inline Reply login(const LoginRequest& request, int in, std::ostream& prompts, C
       return bad_document(e.what());
     }
   }
-  // A broker that lists its accounts: its keys are the account, so the number is learned now (one read) and stored
-  // with the login, as KIS's login carries its own; a paper key read on the live host, or the reverse, is refused here.
+  // One read learns the account number; a paper key on the live host, or the reverse, is refused here.
   if (broker->discovers_ && built_in) {
     prompts << "asking " << broker->display_ << " which account the keys trade (one read, nothing is changed)\n";
     std::string number;

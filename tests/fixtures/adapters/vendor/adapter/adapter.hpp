@@ -1,11 +1,5 @@
 #pragma once
 
-// A broker folder's adapter for tests: a data vendor on the library's DataOnlyTraits, serving a fixed daily history
-// (`history` bars from 2024-01-01, prices to the cent) of any symbol, the last `count` of them. A login whose token
-// starts with `fail` is answered with an HTTP 401 whose text holds the token, as a vendor putting its token in a URL
-// would; one starting with `empty` is answered with no bars. Its options (broker.toml), both required: `exchange`, a
-// string, and `history`, an integer; it has no default of its own.
-
 #include <algotradelib/broker>
 
 #include <boost/json.hpp>

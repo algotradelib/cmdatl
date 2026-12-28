@@ -1,7 +1,5 @@
 #pragma once
 
-// A run's order stream as cmdatl wraps and reports it; the inbox's text is never printed.
-
 #include "../system/process.hpp"
 #include "./events.hpp"
 

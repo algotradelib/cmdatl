@@ -1,8 +1,5 @@
 #pragma once
 
-// What a run's driver and `run` both read: the run id's grammar, atlc's arguments, and the market settings a run
-// refuses.
-
 #include "./builtins.hpp"
 
 #include <algorithm>

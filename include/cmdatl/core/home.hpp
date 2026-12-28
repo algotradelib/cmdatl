@@ -1,7 +1,5 @@
 #pragma once
 
-// Where cmdatl's folders are when no `XDG` variable is set, by system.
-
 namespace cmdatl {
 
 #if defined(_WIN32)

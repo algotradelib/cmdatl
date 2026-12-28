@@ -1,7 +1,3 @@
-// The fault tests: their own executable, built with CMDATL_FAULT_HOOKS in its only translation unit, which defines
-// cmdatl::sys below.
-// So no translation unit sees both the inline system calls and these stand-ins.
-
 #include "./mock-desk-support.hpp"
 #include "./order-support.hpp"
 
@@ -888,7 +884,6 @@ TEST_CASE("a send whose state file flush is not confirmed is unknown.indetermina
     INFO(forked.out_);
     CHECK(forked.exit() == 4);
     CHECK(forked.code() == "unknown.indeterminate");
-    // The line survived: the replay applies it.
     CHECK(ops_of(slurp(fixture.log()), cancel ? "cancel" : "place").size() == 1);
     CHECK(ask(fixture, {"order", "list"}).body_.at("orders").as_array().size() == (cancel ? 0U : 1U));
     CHECK(ask_checked(fixture, {"order", "reconcile"}).exit_ != 0);
@@ -926,7 +921,6 @@ TEST_CASE("the journal's PENDING failing at zero bytes or as a prefix: refused.j
     CHECK(forked.code() == "refused.journal_unwritable");
     CHECK(ops_of(slurp(fixture.log()), "place").empty());
     CHECK(slurp(fixture.journal()) == journal);
-    // Nothing journaled: a new plan works.
     const auto next = plan_id(fixture, "005930", "10", "75000");
     CHECK(ask_checked(fixture, {"order", "place", next}).reason_ == "placed");
   }
@@ -1081,8 +1075,7 @@ TEST_CASE("a former lock holder never publishes its plan book over a newer holde
       const auto id = ready_plan(fixture);
       const auto book_path = fixture.account() / "plans.json";
       const auto former_book = slurp(book_path);
-      // The newer holder's book, made beforehand: while the former holder runs, its market's state file stays locked,
-      // so the newer holder only publishes its book.
+      // Made beforehand: while the former holder runs, its market's state file stays locked.
       const auto new_id = plan_id(fixture, "000660", "1", "180000");
       const auto newer_book = slurp(book_path);
       spit(book_path, former_book);

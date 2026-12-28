@@ -1,11 +1,5 @@
 #pragma once
 
-// The plan book: the plan ids `order plan` issues and `order place` uses once, kept in the account's directory as
-// `plans.json`, each bound to a snapshot of what the plan was made on.
-//
-// The book is a second wall behind the journal's size in the snapshot: a file that fails any check is read as an
-// empty book as a whole, so a damaged entry never becomes an authorization.
-
 #include "../account/bars.hpp"
 #include "../core/time.hpp"
 #include "../system/files.hpp"

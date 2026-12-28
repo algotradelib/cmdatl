@@ -1,11 +1,3 @@
-// Checks that every header under include/cmdatl/ sits in a module and includes only the modules the table allows;
-// the umbrella include/cmdatl/cmdatl is the one file at the root.
-// Usage: check-layout SOURCE_ROOT, or check-layout --self-test for the lexer's own cases.
-// Exit 0 when the tree keeps the table, 1 with one line per problem, 2 on bad usage.
-//
-// Every #include is read, in every #if branch: the table is a policy, not the host's dependency list. Comments,
-// string and character literals and raw strings are skipped, so a commented-out include is not read.
-
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -19,8 +11,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Each module, and the modules its headers may include besides its own. Change it only with the diagram
-// (docs/architecture.png).
+/** @brief Each module and the others its headers may include, as `docs/architecture.png` draws them. */
 const std::map<std::string, std::set<std::string>> ALLOWED{
   {"core", {}},
   {"system", {}},
@@ -36,15 +27,13 @@ const std::map<std::string, std::set<std::string>> ALLOWED{
 
 struct Directive {
   std::size_t line_;
-  // The operand as written (`"x.hpp"`, `<x>`, or a macro), or empty with `problem_` set.
+  /** @brief The operand as written (`"x.hpp"`, `<x>`, or a macro), or empty with `problem_` set. */
   std::string operand_;
-  // A spelling the check does not read, refused rather than skipped.
+  /** @brief A spelling the check does not read, refused rather than skipped. */
   std::string problem_;
 };
 
-// The #include directives of a source text. Spellings the lexer does not model are refused, so nothing is skipped:
-// a line splice (backslash-newline), a carriage return, form feed or vertical tab, the digraph `%:` and a byte-order mark
-// anywhere, and a comment between `#`, `include` and the operand.
+/** @brief The `#include` directives of a source text, in every `#if` branch; one it cannot read is a problem. */
 std::vector<Directive> includes_of(const std::string& text) {
   std::vector<Directive> found;
   std::size_t line = 1;
@@ -94,8 +83,7 @@ std::vector<Directive> includes_of(const std::string& text) {
       line_start = false;
       ++i;
     } else if (c == '"' || c == '\'') {
-      // A literal ends at its closing quote or before the end of its line, which the next pass counts: an
-      // unpaired quote can hide the rest of its own line, never the next one.
+      // An unpaired quote can hide the rest of its own line, never the next one.
       for (++i; i < text.size() && text[i] != c && text[i] != '\n'; ++i) {
         i += text[i] == '\\' && i + 1 < text.size() && text[i + 1] != '\n' ? 1 : 0;
       }
@@ -130,8 +118,7 @@ std::vector<Directive> includes_of(const std::string& text) {
   return found;
 }
 
-// Cases the lexer must read, run by `check-layout --self-test` (ctest `layout-lexer`): each source and the
-// directives it gives, an operand or `!` for a refusal.
+/** @brief Runs the lexer's own cases: each source and the operands it gives, or `!` for a refusal. */
 int self_test() {
   const std::vector<std::pair<std::string, std::vector<std::string>>> cases{
     {"#include \"a.hpp\"\n#include <b>\n", {"\"a.hpp\"", "<b>"}},
@@ -173,13 +160,13 @@ int self_test() {
   return failures == 0 ? 0 : 1;
 }
 
-// The module of a path relative to include/cmdatl/, or empty for a header at its root.
+/** @brief The module of a path relative to `include/cmdatl/`, or empty for a header at its root. */
 std::string module_of(const fs::path& relative) {
   const auto first = relative.begin();
   return std::next(first) == relative.end() ? std::string() : first->string();
 }
 
-// Whether a path lies inside a directory (both normalized), by whole components.
+/** @brief Whether a path lies inside a directory (both normalized), by whole components. */
 bool inside(const fs::path& path, const fs::path& dir) {
   const auto relative = path.lexically_relative(dir);
   return !relative.empty() && *relative.begin() != "..";
@@ -187,6 +174,12 @@ bool inside(const fs::path& path, const fs::path& dir) {
 
 } // namespace
 
+/**
+ * @brief Checks that every header of `SOURCE_ROOT` includes only the modules `ALLOWED` lets it.
+ * @param argc The count.
+ * @param argv The source root, or `--self-test` for the lexer's own cases.
+ * @return 0 when it holds, 1 with one line per problem, 2 on bad usage.
+ */
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--self-test") {
     return self_test();
@@ -203,8 +196,7 @@ int main(int argc, char** argv) {
   }
   std::vector<std::string> problems;
   std::size_t headers = 0;
-  // The umbrella header, include/cmdatl/cmdatl, the one file at the root: it may include every module, and no module
-  // may include it.
+  // The umbrella header may include every module, and no module may include it.
   std::set<std::string> every;
   for (const auto& [module, allowed] : ALLOWED) {
     every.insert(module);

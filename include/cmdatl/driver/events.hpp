@@ -1,11 +1,5 @@
 #pragma once
 
-// A run's events and its reply, both on stdout.
-//
-// One JSON object per line (the journal is the authority; the events describe the run). The reply is the last line,
-// always with `env`, `run`, `result` and `exit`; an event always has `event`. Every write, stderr's included, goes
-// through `write_line`, so once a stop is noted no reader that stopped reading can hold the run.
-
 #include "../core/errors.hpp"
 #include "../core/reply.hpp"
 #include "../core/time.hpp"

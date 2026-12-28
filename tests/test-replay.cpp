@@ -1,7 +1,4 @@
-// The replay module (include/cmdatl/replay/): the settings' rules against hand-written strategies with a generated
-// strategy's interface, the loaders' rules on files written here, the replay through `cmdatl::replay::main` with the
-// hand-written program of run-strategy.hpp, and a generated sweep of hostile settings and files.
-// replay.hpp is included first and alone, so the module is shown to need nothing of cmdatl's or a generated strategy's.
+// First and alone: replay.hpp needs nothing of cmdatl's or a generated strategy's.
 #include <cmdatl/replay/replay.hpp>
 
 #include <cmdatl/replay/fetch.hpp>
@@ -297,8 +294,7 @@ struct Universe {
   }
 };
 
-// Two parameters with a generated strategy's `set`: the value is stored, then every bound is checked against the
-// values so far (`exit` at most `entry`, both in [0, 100]); every call is recorded, refused or not.
+/** @brief Two parameters, `exit` at most `entry`, both in [0, 100]; `set` records, stores, then checks. */
 struct Bounded {
   double entry_ = 50;
   double exit_ = 10;
@@ -400,7 +396,7 @@ TEST_CASE("replay settings: a value that does not parse is refused before any pa
     CHECK(std::string(e.what()) == "param.exit: '1x' is not a number");
   }
   CHECK(junk.calls_.empty());
-  // std::stod's own exceptions, as before: not a number at all, and too large for a double.
+  // std::stod's own exceptions: not a number at all, and too large for a double.
   Bounded empty;
   CHECK_THROWS_AS(replay::set_params(empty, settings({"param.entry=60", "param.exit="})), std::invalid_argument);
   CHECK(empty.calls_.empty());
@@ -628,8 +624,7 @@ TEST_CASE("replay wide tables: dates must increase and the fill reads them") {
   full.open_ = full.close_;
   full.high_ = full.close_;
   full.low_ = full.close_;
-  // Each day as a point at the open (09:30 at UTC-5, 14:30 UTC) and the day's bar at the close (21:00 UTC): every
-  // instrument's point before any day's bar.
+  // The open is 09:30 at UTC-5, 14:30 UTC; the close is 21:00 UTC.
   const auto split = replay::events(full, "us", true);
   REQUIRE(split.size() == 8);
   CHECK(split[0].bar_.timestamp_ == replay::day_of(20200101) + std::chrono::hours(14) + std::chrono::minutes(30));
@@ -756,7 +751,6 @@ TEST_CASE("replay main: the periods a year are counted from the replay's own cur
   );
   CHECK(field(weekly.out_, "unchecked_fill_causality") != "0");
   CHECK(weekly.out_.find("\"limit_fills_bounded\": 1}") != std::string::npos);
-  // A given count wins.
   auto given = on(weeks, "1w");
   given.push_back("replay.periods_per_year=52");
   const auto fixed = replay_main<runtest::Program>(given);
@@ -771,8 +765,7 @@ TEST_CASE("replay main: the periods a year are counted from the replay's own cur
   CHECK(field(one.out_, "periods_per_year") == "null");
   CHECK(field(one.out_, "sharpe_annualized") == "null");
   CHECK(one.out_.find("\"measures\": {\"periods\": null}") != std::string::npos);
-  // A replay with no bar has no count: wide closes all before replay.from, and wide closes with no usable close for
-  // the symbol traded; a given count still wins.
+  // Wide closes all before replay.from, and wide closes with none usable for the symbol traded.
   const auto closes = dir.write("closes.csv", "date,AAA\n20200101,100\n20200102,101\n");
   const auto none = measured({"bars.source=wide", "bars.file=" + closes, "instrument.x=AAA", "replay.from=20210101"});
   INFO(none.err_);
@@ -907,7 +900,6 @@ TEST_CASE("replay main: the measures' values end the report, null when not finit
       ", \"nan\": null, \"inf\": null, \"zero\": -0}\n}\n"
   );
   CHECK(field(plain.out_, "total_return") == "0.075");
-  // Before the warning, when the report has one.
   std::filesystem::create_symlink("target.csv", dir.at("alias.csv"));
   auto both = args;
   both.push_back("output.fills=" + dir.at("target.csv"));
@@ -973,8 +965,7 @@ TEST_CASE("replay main: next-close on open points fills a close's order at the n
   const FreshScript fresh;
   Scratch dir;
   const auto file = dir.write("bars.csv", rising_bars(3));
-  // Bars in order: the first day's open point and day, then the second's: decided at the first day's close (bar 2),
-  // then at the second day's open point (bar 3).
+  // The first day's close is bar 2, the second day's open point bar 3.
   runtest::script().decisions_[2] = runtest::Decision{1, "1", true};
   runtest::script().decisions_[3] = runtest::Decision{2, "1", true};
   const std::vector<std::string> base{
@@ -1113,14 +1104,12 @@ TEST_CASE("replay: a compiled book-reading program is refused without replay.und
   CHECK(refusal({}) == cmdatl::replay::BOOK_REFUSED);
   CHECK(refusal({"replay.undefined_book=false"}) == cmdatl::replay::BOOK_REFUSED);
   CHECK(refusal({"replay.undefined_book=true"}) == 0);
-  // Unreadable settings are main's to report.
   CHECK(refusal({"no-equals"}) == 0);
   char name[] = "driver";
   char* bare[] = {name};
   CHECK(cmdatl::replay::book_refusal<NoBookProgram>(1, bare) == 0);
   CHECK(cmdatl::replay::book_refusal<runtest::Program>(1, bare) == 0);
-  // With the setting the library lets the replay start without books (a library before the fields has nothing to
-  // refuse).
+  // With the setting the library lets the replay start without books.
   const FreshScript fresh;
   Scratch dir;
   const auto file = dir.write("bars.csv", flat_bars({100, 101, 102}));

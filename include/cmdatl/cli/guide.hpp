@@ -1,7 +1,5 @@
 #pragma once
 
-// `cmdatl guide agent|strategy`: the skills' own text, embedded at build time (`cmdatl/guides.hpp`).
-
 #include "../core/reply.hpp"
 
 #include <cmdatl/guides.hpp>

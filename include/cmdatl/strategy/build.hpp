@@ -1,15 +1,5 @@
 #pragma once
 
-// Building a driver: one executable per program shape and kind (a run's driver, or a backtest's), in a cache directory,
-// from the sources cmdatl carries (`cmdatl/driver_files.hpp`) and the program's `atlc build` output, as CmdStan compiles
-// stanc's header.
-//
-// The shape's directory is named by what CMake fixes at configure time and does not track afterwards (the program's
-// path, its indicators setting, the environment CMake reads, the algotradelib package cmdatl was built against, its
-// market-price rule, and for a backtest its kind); everything else is CMake's own dependency tracking. Its lock is held from `atlc build` until the
-// executable has been copied out (into the run's directory, or a backtest's scratch directory), so a driver always
-// executes the build it asked for, and a backtest's replay never holds the lock.
-
 #include "../account/account.hpp"
 #include "../auth/user_brokers.hpp"
 #include "../core/builtins.hpp"
@@ -334,18 +324,15 @@ inline std::vector<std::string> shape_extras(const Request& request) {
   if (request.kind_ == DriverKind::BACKTEST) {
     extra.push_back("backtest");
   }
-  // A broker's driver compiles that broker's client; the mock's does not: each is its own shape.
   if (!request.broker_.empty()) {
     extra.push_back("broker=" + request.broker_);
   }
-  // A broker folder's driver: its name, where it was read, and its files' fingerprint, so an edited adapter is another
-  // shape.
+  // With the files' fingerprint: an edited adapter is another shape.
   if (request.adapter_) {
     extra.push_back(
       "adapter=" + request.adapter_->name_ + ";" + request.adapter_->folder_ + ";" + adapter_digest(*request.adapter_)
     );
   }
-  // Its own shape; without the key the key is unchanged.
   if (streams_orders(request)) {
     extra.push_back("order_stream");
   }
@@ -395,8 +382,7 @@ inline std::string program_header(const Request& request) {
     std::string(backtest ? "#include <utility>\n#include <vector>\n" : "") +
     "\nusing Program = atls::" + request.struct_ + ";\n\n";
   if (request.adapter_) {
-    // The broker folder the driver is built from, each byte escaped: a run's driver refuses an operator file naming
-    // another.
+    // A run's driver refuses an operator file naming another folder.
     out += "#define CMDATL_ADAPTER_FOLDER \"";
     for (const unsigned char c : request.adapter_->folder_) {
       char escaped[5];
@@ -518,14 +504,12 @@ inline std::optional<Reply> build_driver(
       std::string("neither XDG_CACHE_HOME nor ") + HOME_VARIABLE + " names an absolute directory"
     );
   }
-  // The package the driver must be built against: its directory, or its version for CMake to find when that is gone.
   std::error_code ec;
   const bool stored =
     std::filesystem::is_regular_file(std::filesystem::path(request.package_) / "algotradelibConfig.cmake", ec);
   const std::string package = stored ? request.package_ : CMDATL_ALGOTRADELIB_VERSION;
   const bool backtest = request.kind_ == DriverKind::BACKTEST;
-  // A store backtest's CMake project links DuckDB, found where the key says: `build.duckdb`, or `DUCKDB_ROOT`, which
-  // then joins the key and the build's environment.
+  // Where DuckDB is found joins the key and the build's environment.
   const bool store = backtest && request.store_;
   const bool duckdb_root = store && request.duckdb_.empty();
   auto extra = shape_extras(request);
@@ -538,9 +522,7 @@ inline std::optional<Reply> build_driver(
       extra.push_back("duckdb=" + request.duckdb_);
     }
   }
-  // The market-price rule changes `program.hpp`, which make may not see when it is rewritten in the second the last build
-  // ended (make 3.81 compares whole seconds): each rule is its own shape.
-  // The header's bytes too: an edited rule is another shape, so an old build can never run in its place.
+  // make 3.81 compares whole seconds and may miss a rewritten `program.hpp`: each rule is its own shape.
   if (!request.fill_header_.empty()) {
     std::string bytes;
     read_file(request.fill_header_, bytes);
@@ -548,7 +530,6 @@ inline std::optional<Reply> build_driver(
     std::snprintf(digest, sizeof(digest), "%016llx", static_cast<unsigned long long>(fnv1a(bytes)));
     extra.push_back("fill=" + request.fill_header_ + ";" + request.fill_function_ + ";" + digest);
   }
-  // `program.hpp`'s table of measures: the program's names, `|`, the spec's, each list in the report's order.
   if (backtest && !(request.program_measures_.empty() && request.measures_.empty())) {
     std::string names = "measures=";
     for (std::size_t k = 0; k < request.program_measures_.size(); ++k) {
@@ -560,7 +541,6 @@ inline std::optional<Reply> build_driver(
     }
     extra.push_back(names);
   }
-  // The program's header likewise: its path and its bytes, so an edited header is another shape.
   if (!request.header_.empty()) {
     std::string bytes;
     if (!read_file(real_path(request.header_), bytes)) {
@@ -639,7 +619,6 @@ inline std::optional<Reply> build_driver(
       "install a newer atlc"
     );
   }
-  // The inputs, each written only when its bytes changed.
   std::map<std::string, std::string> inputs;
   for (const auto& relative : files_under(next)) {
     std::string text;
@@ -650,8 +629,7 @@ inline std::optional<Reply> build_driver(
     }
     inputs[relative] = std::move(text);
   }
-  // A run's driver takes every carried file but the backtest's own; a backtest's driver takes only those, at the root,
-  // and the modules a fetch includes: replay, brokers (a built-in's connection), core and system.
+  // A backtest's driver takes only its own files and the modules a fetch includes.
   const std::string backtest_prefix = "backtest/";
   const std::string replay_prefix = "cmdatl/replay/";
   for (const auto& file : DRIVER_FILES) {

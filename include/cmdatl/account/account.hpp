@@ -1,8 +1,5 @@
 #pragma once
 
-// The account model: the state directory, the owner lock, the state files and their classification, the journal's
-// read side, and the desk, opened in that order by `Account::open`, the one place an account is opened.
-
 #include "../core/errors.hpp"
 #include "../core/reply.hpp"
 #include "../system/files.hpp"
@@ -207,7 +204,6 @@ JournalView journal_view(
     Executor(atl::live::SessionExecutor<Session>(session, atl::Venue::UNSPECIFIED), memory)
   );
   if (limits.run_budget_) {
-    // Read only: a resume with no transfers writes nothing, and a journal with no run reports it without damage.
     atl::runner::RunOpening opening;
     opening.resume_ = true;
     bound.set_run_opening(opening);
@@ -313,40 +309,6 @@ inline Reply lock_lost_reply() {
   );
 }
 
-// A desk: what the account and order commands are given of an account's broker, and all they use of it.
-// The reads (`reads.hpp`), the order commands, once() and the plan book are templates over it, and take it from the
-// account's `desk()`; an account owns its desk and builds it once its lock is held: `MockDesk` (`mock_desk.hpp`) on
-// the mock account, `BrokerDesk` (`broker_desk.hpp`) over sessions a broker's command path owns.
-//
-// Every desk has:
-//   - `broker_name`: static; the broker, as its messages name it (the mock's also has `env_name`, every reply's `env`).
-//   - `Session`, `session()`: the trading session, the placement boundary (`GuardedSession`) over a session with the
-//     calls of the library's `BlockingSession`: holdings, buying power, the working-order listing, the order history,
-//     placements and cancellations. Every placement and cancellation through it passes the final checks of the
-//     operator's file (the armed file for a placement, the lock for both) before it can reach the broker; on a
-//     broker's desk it is the only session with `place` or `cancel` the desk lends.
-//   - `MarketSession`, `market_session()`: the session quotes, price bands, reference data and the calendar (so the
-//     phase) are read from, each as its own capabilities allow; on a broker's desk a read-only view (`MarketView`), since on a real
-//     account the market session is the trading session.
-//   - `now()`: the instant a reply's figures are as of, and the phase a read shows.
-//   - `live_now()`: the clock that dates the runner's decisions, the journal's lines, and a plan's issue and expiry;
-//     the mock's market clock answers both.
-//   - `sends()`: how many placements and cancellations this process has sent towards the broker, counted before the
-//     outcome is known; once() decides by its growth during a call whether anything may have reached the broker.
-//   - `has_symbol(symbol)`: whether the account's market has the symbol.
-//   - `order_status(id, working)`: what the broker shows for an order it named (`pending`, `filled`, `canceled`), or
-//     nothing, given the working orders read once.
-//   - `accepts_orders_at(symbol, at)`: whether the broker takes an order on the symbol at an instant.
-//
-// A simulated broker also has, with `simulated` true (a desk without them has it false, and a command that reads one
-// does not compile against that desk):
-//   - `paper_cash()`: its cash after every fill and charge, as whole-won text.
-//   - `advance_to(target)`, `next_session_after(at)`, `clock_limit()`, `drain_events()`, `halted()`: its clock, moved
-//     by command (`clock advance`, and the second every order command takes) and answering `Moved`, the next session's
-//     open, the latest instant the clock may reach, what the market did since the last drain (`MockEvent`), and why
-//     the market halted, if it did.
-//   - `data_end()`: the last date its data trades.
-
 /** @brief The desk an account trades through: the library's mock, kept in the account's state file. */
 using AccountDesk = MockDesk;
 
@@ -442,7 +404,6 @@ public:
     Opened opened;
     const auto& config = *snapshot.config_;
     if (config.broker_ != "mock") {
-      // The account and order commands trade the mock desk; a broker's account is traded by `cmdatl run` only.
       opened.refusal_ = error_reply(
         Exit::FAILED, "unsupported.broker",
         "the account and order commands trade the mock broker in this version; a " + config.broker_ +
@@ -876,8 +837,7 @@ private:
     if (present(MOCK_STATE_FILE) && !state_file_ok(MOCK_STATE_FILE, why)) {
       return paper_state_reply("the account's state file is refused: " + why);
     }
-    // Only a fresh account, or a first initialization interrupted before the journal existed, may begin here: the
-    // journal and the state file are a pair, and neither is started afresh beside the other.
+    // The journal and the state file are a pair: neither is started afresh beside the other.
     const bool journal = present("journal.jsonl");
     if (starting && (journal || present("owner.json") || present("plans.json") || (state && state_used()))) {
       return journal_missing_reply(journal ? "empty" : "missing");

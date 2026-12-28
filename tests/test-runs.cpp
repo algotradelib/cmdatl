@@ -1,6 +1,3 @@
-// The run driver in process: `run_main` compiled with a hand-written program, loader and `make` (no atlc header), each
-// run in a forked child with a fixture operator file, its stdout captured, under a watchdog.
-
 #include "./paper-support.hpp"
 #include "./run-strategy.hpp"
 
@@ -559,8 +556,7 @@ TEST_CASE(
     set_script({{2, {10, "1"}}});
     const auto ran = run_child<runtest::Program>(fixture, spec_args());
     INFO(json::serialize(ran.reply_));
-    // The runner's guard holds the 09:00 order (the same phases); it keeps the target and plans it again later, so
-    // the order goes out only once the phase is permitted. The boundary's own phase refusal is the unit case below.
+    // The runner's guard holds the 09:00 order and plans it again once the phase is permitted.
     CHECK(count_of(ran, "placed") >= 1);
     for (const auto& placed : events_of(ran, "placed")) {
       CHECK(std::string(placed.at("at").as_string()).substr(11, 5) >= "15:30");
@@ -695,8 +691,7 @@ TEST_CASE("the finalization stage gives up after its rounds when the history sta
   using Call = algotradelib::mock::Call;
   const PaperFixture fixture(run_parts());
   fixture.arm();
-  // An unfillable buy on the last bar, withdrawn at the end; then the history fails, so the cancellation is never
-  // confirmed.
+  // The history fails after the withdrawal, so the cancellation is never confirmed.
   set_script({{10, {10, "0.96"}}});
   cmdatl::driver::closed_hook() = [](algotradelib::mock::MockClient& client) {
     client.fail_next(Call::ORDER_HISTORY, broker_error(algotradelib::ErrorCategory::TRANSPORT), 1000);
@@ -993,20 +988,17 @@ TEST_CASE("the boundary checks the lock before a cancellation and counts each se
   atl::AmendInstruction whole;
   whole.all_remaining_ = true;
 
-  // Forwarded and accepted: counted.
   const auto first = session.place(buy);
   REQUIRE(first);
   CHECK(session.sends() == 1);
   const auto second = session.place(buy);
   REQUIRE(second);
   CHECK(session.sends() == 2);
-  // Refused here, before forwarding: not counted.
   std::filesystem::remove(dir.path() / "armed");
   CHECK(!session.place(buy));
   CHECK(session.sends() == 2);
   spit(dir.path() / "armed", "");
-  // Decided in a session the market left before this boundary was entered (while the journal was written): the
-  // decision's own session is compared, not one sampled here; refused, not counted.
+  // The decision's own session is compared, not one sampled here.
   const atl::strategy::MarketSession pre_open{atl::strategy::MarketPhase::PRE_OPEN, {}, false};
   const atl::strategy::MarketSession open{atl::strategy::MarketPhase::OPEN, {}, false};
   session.set_session(
@@ -1063,7 +1055,6 @@ TEST_CASE("the boundary checks the lock before a cancellation and counts each se
   CHECK(!session.cancelled(second.value().ref_.primary_));
   CHECK(market.working_orders().orders_.size() == 1);
 
-  // A boundary given no lock cancels nothing.
   auto unlocked = policy;
   unlocked.lock_ = nullptr;
   cmdatl::GuardedSession<atl::BlockingSession<atl::mock::MockClient>> no_lock(inner, unlocked, now, {});
@@ -1168,9 +1159,7 @@ TEST_CASE(
       fixture, spec_args(), [&held, full](pid_t pid, int read_end, int write_end, std::string& text) {
         read_until(read_end, text, "\"event\":\"placed\"");
         if (full) {
-          // While the run is held, the pipe is filled and never read again, as by a caller waiting on the process
-          // without reading its output; then SIGTERM. Every write after the stop must give up, not block. The test
-          // driver keeps an idle stream worker alive (`IdleStream`): the signal must still reach the run thread.
+          // The pipe is filled and never read again, then SIGTERM comes, with an idle stream worker alive.
           const int flags = ::fcntl(write_end, F_GETFL);
           ::fcntl(write_end, F_SETFL, flags | O_NONBLOCK);
           const std::string filler(4096, ' ');

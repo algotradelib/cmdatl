@@ -1,7 +1,5 @@
 #pragma once
 
-// Processes and signals on macOS and Linux, included by process.hpp.
-
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
@@ -572,8 +570,7 @@ inline ChildResult run_child(
     }
     int timeout = CHILD_POLL_MS;
     if (count == 0) {
-      // Both pipes closed and the leader not yet reaped: it usually exits a moment later, so look again soon,
-      // backing off to the usual step for a child that closed its pipes and goes on running.
+      // The leader usually exits a moment after its pipes close: look again soon, then back off.
       timeout = idle_ms;
       idle_ms = std::min(idle_ms * 2, CHILD_POLL_MS);
     }
