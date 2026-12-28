@@ -180,7 +180,7 @@ cmdatl auth login --broker kisgen --env real --adapter brokers/kis.toml
 - What a folder's `broker.toml` says comes from atlbroker's `info`: the login's fields (each asked by its name), the options, the environments and the market.
 - cmdatl finds atlbroker as it finds atlc: `CMDATL_ATLBROKER`, else the operator's file's `atlbroker` key, else `atlbroker` on `PATH`; `cmdatl env` shows the one found.
 - A spec atlbroker refuses is `adapter.invalid`, with atlbroker's diagnostics in `stderr`; nothing is built and no login is read.
-- The login is bound to the spec's path, one per environment the spec declares; a spec with a demo only (Binance's testnet) takes demo, and real is refused.
+- The login is bound to the spec's path, one per environment the spec declares; a spec with a demo only takes demo, and real is refused.
 - A fetch reads the real login where the spec has a real environment, else the demo one.
 - The account is the login's `account_number`; for a spec whose login has none (Upbit's), the broker's name in your file, or the one given at `auth login --account-name NAME`.
   Without a stored login, a second account is a second broker name: other keys under the same name go on with the first account's journal.
