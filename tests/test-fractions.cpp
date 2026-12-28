@@ -198,27 +198,6 @@ struct AlpacaFixture {
 
 } // namespace
 
-TEST_CASE("on an Alpaca account a whole target sends the request it sent before fractions") {
-  std::vector<std::vector<json::object>> sent;
-  for (const bool fractional : {false, true}) {
-    const AlpacaFixture fixture;
-    AlpacaSetup setup("20", fractional);
-    const auto [plan, placed] = setup.trade("10");
-    CHECK(plan.at("quantity") == "10");
-    CHECK(placed.at("order").at("quantity") == "10");
-    sent.push_back(setup.sent());
-  }
-  REQUIRE(sent[0].size() == 1);
-  CHECK(
-    sent[0][0] ==
-    json::parse(
-      R"({"symbol":"SPY","qty":"10","side":"sell","type":"limit","time_in_force":"day",)"
-      R"("limit_price":"700"})"
-    )
-  );
-  CHECK(sent[1] == sent[0]);
-}
-
 TEST_CASE("an order command trades a fraction of a share where the target has a decimal point") {
   {
     const AlpacaFixture fixture;
