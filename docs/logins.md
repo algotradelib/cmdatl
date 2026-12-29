@@ -61,7 +61,7 @@ A login that is not stored is read from its environment variables, as on a serve
 | Upbit | `UPBIT_API_KEY` (the access key), `UPBIT_SECRET_KEY` | none |
 | Binance | `BINANCE_API_KEY`, `BINANCE_SECRET_KEY` (the Ed25519 private key's PEM text, or its base64 line) | `BINANCE_DEMO_API_KEY`, `BINANCE_DEMO_SECRET_KEY` (testnet) |
 
-The library lists every name on [its header's page](https://algotradelib.github.io/cpp/login__variables_8hpp.html).
+The library lists every name on [its header's page](https://algotradelib.github.io/algotradelib/login__variables_8hpp.html).
 
 - The stored login is used first, and the variables only where it is absent or the system has no store.
   A store that is locked or fails stops the command, also when the variables are set.
