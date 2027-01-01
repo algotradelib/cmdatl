@@ -6,7 +6,7 @@
 #include "./session.hpp"
 
 #include <algotradelib/broker>
-#include <algotradelib/krx>
+#include <algotradelib/markets>
 #include <algotradelib/mock>
 #include <algotradelib/strategy>
 
@@ -155,14 +155,7 @@ public:
     std::vector<atl::Instrument> instruments;
     for (const auto& entry : data.bars_) {
       series.push_back(mock_series(entry.first, entry.second));
-      atl::Instrument instrument;
-      instrument.id_ = series.back().instrument_;
-      instrument.name_ = entry.first;
-      instrument.type_ = atl::SecurityType::STOCK;
-      instrument.currency_ = atl::Currency::krw();
-      instrument.lot_size_ = atl::Decimal64(1, 0);
-      instrument.price_rule_ = atl::krx::equity_price_rule();
-      instruments.push_back(std::move(instrument));
+      instruments.push_back(atl::markets::find("kr")->instrument(entry.first));
       for (const auto& bar : entry.second) {
         days_.push_back(bar.day_);
       }

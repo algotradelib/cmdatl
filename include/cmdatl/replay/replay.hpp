@@ -31,7 +31,7 @@
 #include <duckdb.h>
 #endif
 
-#include <algotradelib/krx>
+#include <algotradelib/markets>
 #include <algotradelib/us>
 
 /**
@@ -344,6 +344,11 @@ inline int parse_date(const std::string& text) {
   return date_of(text, "a date setting");
 }
 
+inline const atl::markets::Market& preset_of(const std::string& market) {
+  const auto* found = atl::markets::find(market);
+  return found != nullptr ? *found : *atl::markets::find("us");
+}
+
 /**
  * @brief An instrument of a market preset.
  * @param symbol The symbol.
@@ -353,20 +358,7 @@ inline int parse_date(const std::string& text) {
  *   routes (as an account's instruments, and as Alpaca's, Upbit's and Binance's bar requests require).
  */
 inline atl::Instrument instrument_of(const std::string& symbol, const std::string& market) {
-  atl::Instrument instrument;
-  const bool kr = market == "kr";
-  const bool usdt = market == "crypto-usdt";
-  const bool crypto = market == "crypto" || usdt;
-  const bool won = kr || market == "crypto";
-  instrument.id_ = atl::InstrumentId{
-    won || usdt ? atl::Country::KR : atl::Country::US, kr ? atl::Venue::COMBINED : atl::Venue::UNSPECIFIED, symbol
-  };
-  instrument.name_ = symbol;
-  instrument.type_ = crypto ? atl::SecurityType::CRYPTO : atl::SecurityType::STOCK;
-  instrument.currency_ = atl::Currency{won ? "KRW" : usdt ? "USDT" : "USD"};
-  instrument.lot_size_ = atl::Decimal64::parse("1");
-  instrument.price_rule_ = kr ? atl::krx::equity_price_rule() : atl::PriceRule::unconstrained();
-  return instrument;
+  return preset_of(market).instrument(symbol);
 }
 
 /**
@@ -1122,20 +1114,12 @@ inline atl::strategy::SessionWindow session_of(const std::string& market) {
   if (market == "kr") {
     return atl::strategy::SessionWindow::krx();
   }
-  if (market == "crypto" || market == "crypto-usdt") {
-    atl::strategy::SessionWindow day;
-    day.open_ = std::chrono::minutes(0);
-    day.close_ = std::chrono::hours(24);
-    day.utc_offset_ = std::chrono::minutes(0);
-    day.source_ = "continuous trading, days counted in UTC (cmdatl's crypto preset)";
-    return day;
-  }
-  atl::strategy::SessionWindow us;
-  us.open_ = std::chrono::hours(9) + std::chrono::minutes(30);
-  us.close_ = std::chrono::hours(16);
-  us.utc_offset_ = std::chrono::hours(-5);
-  us.source_ = "US regular session, 09:30-16:00 at UTC-5 (cmdatl's us preset; daylight saving is not modelled)";
-  return us;
+  const auto& preset = preset_of(market);
+  const auto& stated = preset.market_;
+  const char* source = preset.type_ == atl::SecurityType::CRYPTO ?
+    "continuous trading, days counted in UTC (cmdatl's crypto preset)" :
+    "US regular session, 09:30-16:00 at UTC-5 (cmdatl's us preset; daylight saving is not modelled)";
+  return {stated.open_, stated.close_, stated.utc_offset_, source};
 }
 
 /**
@@ -1603,12 +1587,11 @@ inline std::vector<DataRow> load_data(
 inline atl::backtest::ReplayConfig replay_config(const Settings& s, const Data& data) {
   const auto market = market_of(s);
   atl::backtest::ReplayConfig replay;
-  const bool won = market == "kr" || market == "crypto";
-  replay.cash_ = decimal_of(s.get_or("replay.cash", won ? "100000000" : "100000"), "replay.cash");
-  replay.currency_ = atl::Currency{won ? "KRW" : market == "crypto-usdt" ? "USDT" : "USD"};
+  const auto& preset = preset_of(market);
+  replay.cash_ = decimal_of(s.get_or("replay.cash", std::to_string(preset.cash_)), "replay.cash");
+  replay.currency_ = atl::Currency{preset.market_.currency_};
   const auto rule = price_rule_of(s, market);
-  const auto lot =
-    decimal_of(s.get_or("replay.lot", market.rfind("crypto", 0) == 0 ? "0.00000001" : "1"), "replay.lot");
+  const auto lot = decimal_of(s.get_or("replay.lot", preset.lot_size().str()), "replay.lot");
   if (lot.coefficient() <= 0) {
     throw std::invalid_argument("replay.lot must be above 0");
   }
@@ -1651,8 +1634,7 @@ inline atl::backtest::NextBarFillModel fill_model(const Settings& s) {
   atl::backtest::NextBarFillModel model(commission, slippage);
   const auto tax = decimal_of(s.get_or("replay.sell_tax", "0"), "replay.sell_tax");
   if (!(tax == zero)) {
-    model =
-      model.with_sell_tax(atl::backtest::SellTax{tax, market_of(s) == "us" ? atl::Country::US : atl::Country::KR});
+    model = model.with_sell_tax(atl::backtest::SellTax{tax, preset_of(market_of(s)).market_.country_});
   }
   const auto fill = s.get_or("replay.fill", "next-open");
   if (fill == "decision-close") {

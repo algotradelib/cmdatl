@@ -6,8 +6,8 @@
 #include "./operator.hpp"
 
 #include <algotradelib/broker>
+#include <algotradelib/markets>
 #include <algotradelib/strategy>
-#include <algotradelib/us>
 
 #include <chrono>
 #include <cstdint>
@@ -43,27 +43,20 @@ struct AccountMarket {
  */
 inline AccountMarket market_of_word(const std::string& word) {
   namespace atl = algotradelib;
-  AccountMarket market;
-  const auto take = [&market, &word](const atl::BrokerMarket& stated, const char* source) {
-    market.word_ = word;
-    market.country_ = stated.country_;
-    market.venue_ = stated.venue_;
-    market.currency_ = atl::Currency(stated.currency_);
-    market.window_ = {stated.open_, stated.close_, stated.utc_offset_, source};
-  };
-  if (word == "us") {
-    take(
-      atl::us::MARKET, "US regular session, 09:30-16:00 at UTC-5 (cmdatl's us market; daylight saving is not modelled)"
-    );
-  } else if (word == "crypto" || word == "crypto-usdt") {
-    take(
-      {atl::Country::KR, atl::Venue::UNSPECIFIED, atl::Venue::UNSPECIFIED, word == "crypto" ? "KRW" : "USDT"},
-      "continuous trading, days counted in UTC (cmdatl's crypto market)"
-    );
-  } else {
+  const auto* found = atl::markets::find(word);
+  if (found == nullptr || word == "kr") {
+    AccountMarket market;
     market.word_ = "kr";
+    return market;
   }
-  return market;
+  const auto& stated = found->market_;
+  const char* source = word == "us" ?
+    "US regular session, 09:30-16:00 at UTC-5 (cmdatl's us market; daylight saving is not modelled)" :
+    "continuous trading, days counted in UTC (cmdatl's crypto market)";
+  return {
+    word, stated.country_, stated.venue_, atl::Currency(stated.currency_),
+    {stated.open_, stated.close_, stated.utc_offset_, source}
+  };
 }
 
 /**
