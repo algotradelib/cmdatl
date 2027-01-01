@@ -1005,7 +1005,8 @@ inline Reply config_reply(const ConfigSnapshot& snapshot) {
  * @return The root, or nothing.
  */
 inline std::optional<std::string> state_root() {
-  return algotradelib::network::user_folder("XDG_STATE_HOME", STATE_BELOW_HOME, STATE_FOLDER);
+  const auto folder = algotradelib::network::user_folder("XDG_STATE_HOME", STATE_BELOW_HOME, STATE_FOLDER);
+  return folder ? std::optional<std::string>(folder->string()) : std::nullopt;
 }
 
 /**

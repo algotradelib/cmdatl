@@ -575,7 +575,9 @@ inline std::optional<Reply> build_driver(
     if (interrupted()) {
       return interrupted_reply();
     }
-    return error_reply(Exit::FAILED, "cache.unavailable", "the build cache's lock " + lock.path() + " cannot be taken");
+    return error_reply(
+      Exit::FAILED, "cache.unavailable", "the build cache's lock " + lock.path().string() + " cannot be taken"
+    );
   }
   const auto environment = child_environment(
     own_environment(), duckdb_root ? std::vector<std::string>{"DUCKDB_ROOT"} : std::vector<std::string>{}

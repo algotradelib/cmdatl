@@ -24,7 +24,8 @@ namespace cmdatl {
  * @return The folder, or nothing.
  */
 inline std::optional<std::string> cache_folder(const char* name) {
-  return algotradelib::network::cache_folder(std::filesystem::path("cmdatl") / name);
+  const auto folder = algotradelib::network::cache_folder(std::filesystem::path("cmdatl") / name);
+  return folder ? std::optional<std::string>(folder->string()) : std::nullopt;
 }
 
 /**

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -115,7 +116,7 @@ public:
       on_wait(holder);
       return true;
     });
-    const std::string lock = "the account's lock " + path();
+    const std::string lock = "the account's lock " + path().string();
     switch (taken) {
       case Taken::HELD:
         return Outcome::HELD;
@@ -162,7 +163,7 @@ public:
    * @brief The lock file.
    * @return The path.
    */
-  const std::string& path() const noexcept {
+  const std::filesystem::path& path() const noexcept {
     return lock_.path();
   }
 

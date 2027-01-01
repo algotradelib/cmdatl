@@ -140,7 +140,7 @@ inline StoredSeries store_series(
   );
   if (taken != Lock::Outcome::HELD) {
     throw std::runtime_error(
-      "the store's lock " + lock.path() +
+      "the store's lock " + lock.path().string() +
       (taken == Lock::Outcome::OPEN_FAILED ? " cannot be opened" : " cannot be taken")
     );
   }
