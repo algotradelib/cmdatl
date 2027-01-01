@@ -69,14 +69,8 @@ jobs:
 
       - uses: algotradelib/.github/actions/setup-atlc@main
 
-      # Compiled in on Windows, so a user needs no DLL of it.
-      - name: OpenSSL
-        if: runner.os == 'Windows'
-        run: |
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-windows-static-md-release openssl
-          echo "OPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md-release" >> "$GITHUB_ENV"
-
-      # Boost.JSON is compiled in, and CLI11 and toml++ are fetched, so that their licenses are at hand.
+      # Boost.JSON is compiled in, and OpenSSL on Windows.
+      # CLI11 and toml++ are fetched, so that their licenses are at hand.
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/work/cmdatl" \
@@ -97,7 +91,7 @@ jobs:
             done
             if [ "$RUNNER_OS" = Windows ]; then
               printf '\n==== openssl ====\n\n'
-              cat "$OPENSSL_ROOT_DIR/share/openssl/copyright"
+              tr -d '\r' < "C:/Program Files/OpenSSL/license.txt"
             fi
           } > work/cmdatl/THIRD-PARTY-LICENSES
           if [ "$RUNNER_OS" = macOS ]; then
