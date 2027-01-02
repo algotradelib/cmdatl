@@ -77,7 +77,7 @@ cmdatl run probe.toml > run.jsonl # in the foreground: tmux, nohup or a launchd 
   Orders go where they always did; the `start` event's `market_data` names the tape (`KRX`).
 - On daily bars: KIS has once restated the previous day's bar between midnight and 06:00 KST, and a run takes each day's bar at its first read after midnight and keeps it: start a run after 06:00 KST, and expect a run kept overnight to decide on the bar as first read.
 - It reads the trading calendar before it starts and refuses when it cannot (nothing is sent).
-  The calendar KIS gave that day in Seoul is kept in `$XDG_CACHE_HOME/cmdatl/calendars` (else `~/.cache/cmdatl/calendars`), so a later run or read that day makes no holiday inquiry of its own; two that start together can each make one.
+  The calendar KIS gave that day in Seoul is kept in `$XDG_CACHE_HOME/algotradelib/calendars` (else `~/.cache/algotradelib/calendars`), so a later run or read that day makes no holiday inquiry of its own; two that start together can each make one.
 - A read before the start that KIS refuses for its request rate is read again twice at most, a few seconds apart.
   A broker that asks for more than 61 seconds before the next read is not waited for: the run fails at once, and `next` names the wait.
   When KIS refuses the run's access token because it issues one a minute, the run waits 61 seconds once for each login and reads again.
@@ -170,7 +170,7 @@ On the KIS account the operator's file names, `status`, `account`, `quote`, `ord
 - A command holds the lock while it talks to KIS: a few seconds at one request a second, and up to about twenty more for the day's first command, which asks KIS for the calendar (up to 20 pages).
   A run waits up to 10 seconds for a command that holds the account, then ends with `busy.locked` (exit 1) and nothing sent: issue no commands around a run's start, and start the run again if it happens.
 - Ctrl-C stops a read before its next broker request, and an order command before its decision starts (exit 130, `interrupted`); once an order command has its result, a stop leaves it as it is, with `owed` `null`; a request in flight is not cut short: each of its HTTP stages may take 30 seconds, a read is tried again once, an order list may take several pages, and the shared token's lock may be waited for 30 seconds.
-- They share the run's access token, and the trading calendar read that day, through files in `$XDG_CACHE_HOME/cmdatl` (else `~/.cache/cmdatl`).
+- They share the run's access token, and the trading calendar read that day, through files in `$XDG_CACHE_HOME/algotradelib` (else `~/.cache/algotradelib`).
 - Naming a KIS account for them, the operator accepts, as cmdatl cannot enforce it: one writer per account (no other app or machine trades it while the journal owes anything), and that matching by attributes cannot prove an identical order placed by hand at the same time was not cmdatl's.
 - Every command and run on the account uses one state directory, on every day and even when nothing is owed: the lock, the journal, today's count and the plans live in it.
   Its root is `$XDG_STATE_HOME/cmdatl` when that variable names an absolute directory, else `$HOME/.local/state/cmdatl` (on Windows `cmdatl\state` in an absolute `XDG_STATE_HOME`, else in `%LOCALAPPDATA%`), and `cmdatl status` shows the account's directory as `state_dir`.

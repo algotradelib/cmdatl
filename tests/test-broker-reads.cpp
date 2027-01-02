@@ -360,7 +360,7 @@ TEST_CASE("KIS's setup refuses a login that is not the operator file's account, 
 TEST_CASE("KIS's setup builds its sessions without sending, and answers busy beside a run before any request") {
   const KisFixture fixture;
   // The token folder exists and is not private, so the library's store would refuse any request before it is sent.
-  const auto tokens = fixture.paper_.dir() / "cache" / "cmdatl" / "tokens";
+  const auto tokens = fixture.paper_.dir() / "cache" / "algotradelib" / "tokens";
   std::filesystem::create_directories(tokens);
   REQUIRE(::chmod(tokens.c_str(), 0755) == 0);
   std::filesystem::create_directories(fixture.account());
@@ -388,7 +388,7 @@ TEST_CASE("KIS's setup builds its sessions without sending, and answers busy bes
   CHECK(code_of(ran.out_) == "busy.locked");
   CHECK(logins.asked_ == std::vector<std::string>{"kis/demo", "kis/real"});
   CHECK(std::filesystem::is_empty(tokens));
-  CHECK(!std::filesystem::exists(fixture.paper_.dir() / "cache" / "cmdatl" / "calendars"));
+  CHECK(!std::filesystem::exists(fixture.paper_.dir() / "cache" / "algotradelib" / "calendars"));
 }
 
 TEST_CASE("every login refusal of KIS's setup is declared by the four reads") {

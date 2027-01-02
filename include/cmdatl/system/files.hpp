@@ -2,6 +2,7 @@
 
 #include "./syscalls.hpp"
 
+#include <algotradelib/src/core/path_text.hpp>
 #include <algotradelib/src/network/folders.hpp>
 
 #include <cerrno>
@@ -18,25 +19,22 @@
 
 namespace cmdatl {
 
+/** @brief cmdatl's folder in the user's cache. */
+inline constexpr const char* CACHE_FOLDER = "cmdatl";
+static_assert(CACHE_FOLDER != algotradelib::network::SHARED_CACHE, "cmdatl needs a cache folder of its own");
+
 /**
  * @brief A folder of cmdatl's cache: `cmdatl/<name>` in the user's cache (`network::cache_folder`).
  * @param name The folder's name, such as `drivers`.
  * @return The folder, or nothing.
  */
 inline std::optional<std::string> cache_folder(const char* name) {
-  const auto folder = algotradelib::network::cache_folder(std::filesystem::path("cmdatl") / name);
+  const auto folder = algotradelib::network::cache_folder(std::filesystem::path(CACHE_FOLDER) / name);
   return folder ? std::optional<std::string>(folder->string()) : std::nullopt;
 }
 
-/**
- * @brief The folder of the broker access tokens every cmdatl process on one key shares; the library names its files.
- * @return `cache_folder("tokens")`.
- */
-inline std::optional<std::string> token_folder() {
-  return cache_folder("tokens");
-}
-
 using algotradelib::network::make_private_folders;
+using algotradelib::network::token_folder;
 
 /**
  * @brief What the operator does after the token store refused: `chmod` only when the reason is that the folder or a
@@ -46,7 +44,8 @@ using algotradelib::network::make_private_folders;
  * @return The text.
  */
 inline std::string token_store_next(const std::string& reason, const std::string& then) {
-  const auto folder = token_folder().value_or("the token folder");
+  const auto named = token_folder();
+  const auto folder = named ? algotradelib::path_text(*named) : std::string("the token folder");
   if (reason.find("not private") != std::string::npos) {
     return "the operator makes " + folder + " private (chmod 700 on it, chmod 600 on each file in it), then " + then;
   }

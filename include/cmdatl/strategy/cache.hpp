@@ -19,7 +19,7 @@ namespace cmdatl {
 namespace cache {
 
 /** @brief The folders of cmdatl's cache that `cache size` measures. */
-inline constexpr const char* BUCKETS[] = {"drivers", "backtests", "calendars", "tokens"};
+inline constexpr const char* BUCKETS[] = {"drivers", "backtests"};
 
 /** @brief The folders inside a shape that a clean removes: what the next build makes again. */
 inline constexpr const char* CLEARED_FOLDERS[] = {"src", "next", "build"};

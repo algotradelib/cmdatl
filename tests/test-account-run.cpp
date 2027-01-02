@@ -3298,8 +3298,8 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
   ScratchDir dir;
   {
     const ScopedVariable cache("XDG_CACHE_HOME", (dir.path() / "cache").string());
-    const auto folder = dir.path() / "cache" / "cmdatl" / "tokens";
-    CHECK(cmdatl::token_folder() == folder.string());
+    const auto folder = dir.path() / "cache" / "algotradelib" / "tokens";
+    CHECK(cmdatl::token_folder() == folder);
     const auto store = cmdatl::run_client_stores().tokens_;
     const auto id = atl::network::token_identity("kis", "demo", "KEY");
     {
@@ -3307,7 +3307,7 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
       REQUIRE(held);
       REQUIRE(!store->publish(id, {"fake-token", std::chrono::system_clock::now() + std::chrono::hours(1)}));
     }
-    for (const auto& made : {dir.path() / "cache", dir.path() / "cache" / "cmdatl", folder}) {
+    for (const auto& made : {dir.path() / "cache", dir.path() / "cache" / "algotradelib", folder}) {
       INFO(made);
       REQUIRE(std::filesystem::is_directory(made));
       CHECK(
@@ -3332,7 +3332,7 @@ TEST_CASE("a run's token folder is under the cache and private and its store ref
   {
     const ScopedVariable cache("XDG_CACHE_HOME", "relative");
     const ScopedVariable home("HOME", dir.path().string());
-    CHECK(cmdatl::token_folder() == (dir.path() / ".cache" / "cmdatl" / "tokens").string());
+    CHECK(cmdatl::token_folder() == dir.path() / ".cache" / "algotradelib" / "tokens");
   }
   {
     const ScopedVariable cache("XDG_CACHE_HOME", std::nullopt);

@@ -30,7 +30,7 @@ cmdatl auth logout --broker kis --env demo
   Where no dialog can be shown, any locked keyring answers `auth.store_locked` for a login that is not found, and before a change.
   A login kept in two keyrings is refused: remove one with the keyring's own program.
 - On Windows a login holds at most 2,560 bytes, and a session without credentials (some SSH logins) has no store.
-- A run saves each key's access token in `$XDG_CACHE_HOME/cmdatl/tokens/`, else `~/.cache/cmdatl/tokens/` (on Windows `%LOCALAPPDATA%\cmdatl\tokens`): one file per broker, environment and key, and every run on that key uses it until the token expires.
+- A run saves each key's access token in `$XDG_CACHE_HOME/algotradelib/tokens/`, else `~/.cache/algotradelib/tokens/` (on Windows `%LOCALAPPDATA%\algotradelib\tokens`): one file per broker, environment and key, and every run on that key uses it until the token expires, in pyatl and ratl too.
 - An Alpaca, Kiwoom or Toss login also stores the number of the account its keys trade, which `auth login` asks the broker for (one read); a login the broker refuses, or one for the other environment, is not stored (`auth.account_unread`).
   A Kiwoom login stored before this, which has no number, is refused when its account is used, with the `auth login` to run again.
 - A broker that names no account number (Upbit, Binance) has the account named by its word, `upbit` or `binance`.

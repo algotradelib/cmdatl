@@ -1121,12 +1121,6 @@ TEST_CASE("cache dir names the cache, and cache size counts each folder's files 
   const auto& backtests = reply.at("backtests").as_object();
   CHECK(backtests.at("bytes").as_int64() == 10);
   CHECK(backtests.at("entries").as_int64() == 2);
-  for (const auto* missing : {"calendars", "tokens"}) {
-    const auto& folder = reply.at(missing).as_object();
-    CHECK(folder.at("bytes").as_int64() == 0);
-    CHECK(folder.at("entries").as_int64() == 0);
-    CHECK(!folder.contains("error"));
-  }
   CHECK(reply.at("bytes").as_int64() == 110);
   // Root reads the folder anyway: then nothing to check.
   const auto locked = root / "backtests" / "a1b2c3";

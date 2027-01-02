@@ -553,7 +553,7 @@ TEST_CASE("auth logout and a replacing login remove the old login's saved token 
   namespace network = algotradelib::network;
   const ScratchDir dir;
   const ScopedVariable cache("XDG_CACHE_HOME", (dir.path() / "cache").string());
-  const auto folder = dir.path() / "cache" / "cmdatl" / "tokens";
+  const auto folder = dir.path() / "cache" / "algotradelib" / "tokens";
   std::filesystem::create_directories(folder);
   std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
   network::FileTokenStore tokens(folder.string());

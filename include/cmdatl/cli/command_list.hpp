@@ -708,7 +708,7 @@ inline std::vector<Command> command_list() {
     .runs([](const Invocation&, const Table&, Output&) {
       return cache::dir_reply();
     }));
-  add(make_command({"cache", "size"}, "Cache", "how large each folder of the cache is; reads only")
+  add(make_command({"cache", "size"}, "Cache", "how large the builds and the backtests' copies are; reads only")
     .describe(
       "Counts each folder's regular files, links never followed. When a part cannot be read the reply is "
       "cache.unavailable (exit 1), with the counts and each folder's error kept, so a partial count never reads as a "
@@ -723,9 +723,7 @@ inline std::vector<Command> command_list() {
       "part could not be read; a missing folder is 0 bytes"
     )
     .returns("backtests", "the backtests' copies of their builds, as drivers")
-    .returns("calendars", "the market calendars a broker's reads cached, as drivers")
-    .returns("tokens", "the brokers' access tokens, as drivers")
-    .returns("bytes", "the four folders' bytes together")
+    .returns("bytes", "the two folders' bytes together")
     .error("cache.unavailable")
     .runs([](const Invocation&, const Table&, Output&) {
       return cache::size_reply();

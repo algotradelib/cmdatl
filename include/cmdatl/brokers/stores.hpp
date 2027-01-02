@@ -12,14 +12,12 @@ using algotradelib::network::paced_client;
 using algotradelib::network::run_paced_client;
 
 /**
- * @brief The stores a built-in client is constructed with: `network::file_stores` on `token_folder()` and
- *   `cache_folder("calendars")`; without a cache folder a store names none and refuses at its first use.
+ * @brief The stores a built-in client is constructed with: the library's shared ones; without a cache folder they
+ *   refuse at their first use.
  * @return The token store and the calendar cache.
  */
 inline algotradelib::network::ClientStores run_client_stores() {
-  return algotradelib::network::file_stores(
-    token_folder().value_or(std::string()), cache_folder("calendars").value_or(std::string())
-  );
+  return algotradelib::network::file_stores();
 }
 
 } // namespace cmdatl

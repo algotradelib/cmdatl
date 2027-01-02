@@ -748,7 +748,7 @@ public:
    *   `tests/kis-command.cpp`): the next request on that client asks KIS for a token.
    */
   void spoil_token() const {
-    for (const auto& entry : std::filesystem::directory_iterator(dir_.path() / "cache" / "cmdatl" / "tokens")) {
+    for (const auto& entry : std::filesystem::directory_iterator(dir_.path() / "cache" / "algotradelib" / "tokens")) {
       if (entry.path().extension() == ".token") {
         std::filesystem::remove(entry.path());
       }

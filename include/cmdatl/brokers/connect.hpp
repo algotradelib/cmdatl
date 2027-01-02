@@ -45,7 +45,7 @@ struct Connection {
  * @tparam Client The broker's blocking client.
  * @param login The login (the library's JSON document).
  * @param options `{}`: a built-in takes none (the spec refused any).
- * @return The connection: paced at one request a second, KRX's tape where the config chooses one, on cmdatl's token
+ * @return The connection: paced at one request a second, KRX's tape where the config chooses one, on the shared token
  *   store and calendar cache.
  * @throws std::exception for an unreadable login, one of the other environment, or options (`fetch_main` shows a fixed
  *   text).

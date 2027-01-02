@@ -217,7 +217,7 @@ It writes the store, so it needs DuckDB as a broker folder's fetch does (`build.
 - For `kis`, `kiwoom` and `toss` the symbols are KRX short codes from `[instruments]` (`005930`), with no `A` prefix or tape suffix; a code the broker cannot address fails the fetch before its request (`fetch.failed`, `reached_broker: false`).
 - KIS and Kiwoom bars are KRX's tape alone (a daily bar closes at 15:30), Toss's KRX and NXT combined (it offers no other); the store names the tape: `source=kis-krx`, `source=kiwoom-krx`, `source=toss`.
 - KIS `1m` is refused: its minute history comes back a day at a time, which a fetch by count cannot page.
-- The fetch shares the token store a run or a command uses (`$XDG_CACHE_HOME/cmdatl/tokens`, else `~/.cache/cmdatl/tokens`), so it reuses a token instead of asking a new one, and paces itself at one request a second.
+- The fetch shares the token store a run or a command uses (`$XDG_CACHE_HOME/algotradelib/tokens`, else `~/.cache/algotradelib/tokens`), so it reuses a token instead of asking a new one, and paces itself at one request a second.
 - Toss daily bars were observed raw with `adjusted=false` across 2017-2018 (identical to KIS's and Kiwoom's over the 2018 split); a Toss daily series before 2017 is unobserved, and its `1m` history starts 2022-11-23.
 - Known limits: KIS daily rows read between about 00:03 and 09:00 KST come without opens, which the store refuses (`fetch.failed`); KIS restates the day just ended between midnight and 06:00, so the store can keep two versions of it; a Kiwoom `1m` fetch reaching past about a year fails with `PROTOCOL`; `kis/real` is also a KIS demo run's market-data login, and each process paces only itself, so the two can meet KIS's `EGW00201`; `fetched_at` is this machine's clock.
 

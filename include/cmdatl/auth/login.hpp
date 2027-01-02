@@ -358,7 +358,7 @@ inline std::optional<std::string> remove_token(const Broker& broker, const std::
     reason = failed->message_;
   }
   auto warning = "the saved access token of " + name + " may still be usable until it expires (" + reason +
-    "); saved tokens are in " + *folder;
+    "); saved tokens are in " + algotradelib::path_text(*folder);
   if (reason.find("not private") != std::string::npos) {
     warning += ", which the operator makes private (chmod 700 on it, chmod 600 on each file in it)";
   }
